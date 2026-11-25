@@ -25,7 +25,7 @@ app.use("/api", (req, res, next) => {
   res.header("Access-Control-Allow-Origin", req.headers.origin || "*");
   res.header(
     "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, x-customer-token, x-pickup-token, x-autofill-token",
+    "Content-Type, Authorization, x-staff-token, x-customer-token, x-pickup-token, x-autofill-token",
   );
   res.header(
     "Access-Control-Allow-Methods",

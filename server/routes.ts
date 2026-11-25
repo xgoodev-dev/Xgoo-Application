@@ -1096,8 +1096,13 @@ export async function registerRoutes(
       });
     } catch (error) {
       console.error("Google staff auth error:", error);
-      res.status(401).json({
-        message: error instanceof Error ? error.message : "Failed to authenticate with Google",
+      const raw = error instanceof Error ? error.message : "";
+      const databaseDown =
+        /ENOTFOUND|ENOIDENTIFIER|tenant\/user|ECONNREFUSED|connection terminated|timeout/i.test(raw);
+      res.status(databaseDown ? 503 : 401).json({
+        message: databaseDown
+          ? "Could not reach the XGoo database. Try email sign-in, or wait a moment and try Google again."
+          : raw || "Failed to authenticate with Google",
       });
     }
   });
@@ -1290,6 +1295,7 @@ export async function registerRoutes(
     displayName: z.string().trim().min(1).max(255),
     role: z.enum(["staff", "branch_manager"]).default("staff"),
     branchId: z.string().uuid().nullable().optional(),
+    password: z.string().trim().min(6).max(72).optional().or(z.literal("")),
   });
 
   const staffMemberUpdateSchema = z.object({
@@ -1728,14 +1734,19 @@ export async function registerRoutes(
       }
 
       const normalizedEmail = validated.email.trim().toLowerCase();
+      const password = validated.password?.trim() || "";
+      const passwordHash = password ? await bcrypt.hash(password, 10) : undefined;
       let authUser = await storage.getUserByEmail(normalizedEmail);
       let invitationSent = false;
       if (!authUser) {
         authUser = await storage.createUser({
           email: normalizedEmail,
           firstName: validated.displayName,
+          ...(passwordHash ? { passwordHash } : {}),
         });
         invitationSent = true;
+      } else if (passwordHash) {
+        authUser = (await storage.updateUser(authUser.id, { passwordHash })) || authUser;
       }
       if (!authUser) {
         return res.status(500).json({ message: "Failed to create staff identity" });

@@ -23,7 +23,8 @@ export function StaffManagement() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState("staff");
+  const [role, setRole] = useState("branch_manager");
+  const [password, setPassword] = useState("");
   const [branchId, setBranchId] = useState(managerStoreId || unassignedBranch);
 
   const { data: members = [], isLoading } = useQuery<OfficeMember[]>({
@@ -48,22 +49,27 @@ export function StaffManagement() {
         email,
         displayName,
         role: isCommandWorkspace ? role : "staff",
+        password: password.trim() || undefined,
         branchId: isCommandWorkspace
           ? branchId === unassignedBranch ? null : branchId
           : managerStoreId,
       }),
     onSuccess: () => {
+      const storeAssigned = isCommandWorkspace
+        ? branchId !== unassignedBranch
+        : Boolean(managerStoreId);
       toast({
-        title: "Staff member added",
-        description: isCommandWorkspace
-          ? "Access is linked across XGoo Command. An invitation was sent when required."
-          : `Access is limited to this ${XGOO_MODULES.hub.name} store.`,
+        title: storeAssigned ? `${XGOO_MODULES.hub.name} account created` : "Staff member added",
+        description: password.trim()
+          ? `They can sign in to ${XGOO_MODULES.hub.name} with this email and password, or with Google.`
+          : `They can sign in to ${XGOO_MODULES.hub.name} with Google using this email.`,
       });
       refresh();
       setDialogOpen(false);
       setEmail("");
       setDisplayName("");
-      setRole("staff");
+      setPassword("");
+      setRole("branch_manager");
       setBranchId(unassignedBranch);
     },
     onError: (error: Error) =>
@@ -241,6 +247,20 @@ export function StaffManagement() {
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="staff-password">Hub password (optional)</Label>
+              <Input
+                id="staff-password"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="At least 6 characters, or leave blank for Google only"
+              />
+              <p className="text-xs text-muted-foreground">
+                Assign a store so they can open {XGOO_MODULES.hub.name}. They sign in at the Hub login with this email.
+              </p>
             </div>
             {isCommandWorkspace ? (
             <div className="grid gap-4 sm:grid-cols-2">

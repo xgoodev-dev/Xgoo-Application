@@ -11,6 +11,16 @@ export interface AuthUser {
 
 export const STAFF_TOKEN_KEY = "xgoo_staff_token";
 
+function persistStaffCookie(token: string | null) {
+  if (typeof document === "undefined") return;
+  if (!token) {
+    document.cookie = `${STAFF_TOKEN_KEY}=; path=/; max-age=0; SameSite=Lax`;
+    return;
+  }
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${STAFF_TOKEN_KEY}=${encodeURIComponent(token)}; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax${secure}`;
+}
+
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -23,14 +33,17 @@ export function useAuth() {
 
     const token = localStorage.getItem(STAFF_TOKEN_KEY);
     if (!token) {
+      persistStaffCookie(null);
       setUser(null);
       setIsLoading(false);
       return;
     }
 
+    persistStaffCookie(token);
     try {
       const res = await fetch("/api/auth/me", {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "x-staff-token": token },
+        credentials: "include",
       });
       if (res.ok) {
         const data = await res.json();
@@ -53,6 +66,7 @@ export function useAuth() {
   const login = useCallback((token: string, authUser: AuthUser) => {
     if (typeof window !== "undefined") {
       localStorage.setItem(STAFF_TOKEN_KEY, token);
+      persistStaffCookie(token);
     }
     setUser(authUser);
     setIsLoading(false);
@@ -61,6 +75,7 @@ export function useAuth() {
   const logout = useCallback(async () => {
     if (typeof window !== "undefined") {
       localStorage.removeItem(STAFF_TOKEN_KEY);
+      persistStaffCookie(null);
     }
     setUser(null);
     try {

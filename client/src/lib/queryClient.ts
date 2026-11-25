@@ -2,13 +2,13 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { STAFF_TOKEN_KEY } from "@/hooks/use-auth";
 
 export async function getAuthHeaders(): Promise<Record<string, string>> {
-  if (typeof window !== "undefined") {
-    const token = localStorage.getItem(STAFF_TOKEN_KEY);
-    if (token) {
-      return { Authorization: `Bearer ${token}` };
-    }
-  }
-  return {};
+  if (typeof window === "undefined") return {};
+  const token = localStorage.getItem(STAFF_TOKEN_KEY);
+  if (!token) return {};
+  return {
+    Authorization: `Bearer ${token}`,
+    "x-staff-token": token,
+  };
 }
 
 async function throwIfResNotOk(res: Response) {

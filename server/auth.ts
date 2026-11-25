@@ -21,6 +21,27 @@ export function verifyStaffToken(token: string): StaffTokenPayload {
   return jwt.verify(token, JWT_SECRET) as StaffTokenPayload;
 }
 
+export function readStaffBearer(req: Request): string | null {
+  const header = req.headers.authorization;
+  if (typeof header === "string" && header.toLowerCase().startsWith("bearer ")) {
+    const token = header.slice("Bearer ".length).trim();
+    if (token) return token;
+  }
+
+  const alt = req.headers["x-staff-token"];
+  const fromAlt = Array.isArray(alt) ? alt[0] : alt;
+  if (fromAlt?.trim()) return fromAlt.trim();
+
+  const cookie = req.headers.cookie || "";
+  const match = cookie.match(/(?:^|;\s*)xgoo_staff_token=([^;]+)/);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
 // Backward-compatibility shim for any legacy references to supabaseAdmin
 export const supabaseAdmin = {
   auth: {
@@ -50,14 +71,9 @@ export const supabaseAdmin = {
 };
 
 export async function isAuthenticated(req: Request, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith("Bearer ")) {
-    return res.status(401).json({ message: "A valid Bearer authorization header is required" });
-  }
-
-  const token = authHeader.slice("Bearer ".length).trim();
+  const token = readStaffBearer(req);
   if (!token) {
-    return res.status(401).json({ message: "Authorization token is missing" });
+    return res.status(401).json({ message: "A valid Bearer authorization header is required" });
   }
 
   try {

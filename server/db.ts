@@ -74,10 +74,13 @@ export function fixSupabasePoolerUrl(raw: string): string {
   if (!match) return normalized;
 
   const [, proto, user, rest] = match;
-  if (user === "postgres") {
-    return `${proto}postgres.${projectRef}:${rest}`;
-  }
-  return normalized;
+  const nextUser = user === "postgres" ? `postgres.${projectRef}` : user;
+  // Shared regional poolers reject tenants on stale aws-0 hosts; current projects live on aws-1.
+  const nextRest = rest.replace(
+    /@aws-0-([a-z0-9-]+)\.pooler\.supabase\.com/i,
+    "@aws-1-$1.pooler.supabase.com",
+  );
+  return `${proto}${nextUser}:${nextRest}`;
 }
 
 export function getDatabaseHost(connectionString: string): string {
@@ -191,6 +194,7 @@ function shouldEnableSsl(url: string): boolean {
   return true;
 }
 
+const useSsl = shouldEnableSsl(connectionString);
 const pool = new Pool({
   connectionString,
   max: isServerless ? 1 : 10,
@@ -198,11 +202,7 @@ const pool = new Pool({
   connectionTimeoutMillis: isServerless ? 15000 : 20000,
   // Supabase / PgBouncer transaction pooler on serverless requires prepared statements off.
   ...(isServerless ? { allowExitOnIdle: true, prepare: false as const } : {}),
-  ...(shouldEnableSsl(connectionString)
-    ? {
-        ssl: { rejectUnauthorized: false },
-      }
-    : {}),
+  ssl: useSsl ? { rejectUnauthorized: false } : false,
 });
 
 pool.on("error", (err) => {
