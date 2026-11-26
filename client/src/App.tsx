@@ -67,6 +67,7 @@ import {
   InternationalCourierChargesPage,
   InternationalCourierHyderabadPage,
 } from "@/pages/service-landing";
+import { GoogleTagManager } from "@/components/analytics/GoogleTagManager";
 import { MetaPixel } from "@/components/analytics/MetaPixel";
 import { WhatsAppFloatingButton } from "@/components/marketing/WhatsAppFloatingButton";
 
@@ -106,10 +107,13 @@ function CommandOnlyRedirect() {
 }
 
 function AuthenticatedApp() {
+  const { isLoading } = useStaffAccess();
   const sidebarStyle = {
     "--sidebar-width": "16rem",
     "--sidebar-width-icon": "3.5rem",
   };
+
+  if (isLoading) return <LoadingScreen />;
 
   return (
     <SidebarProvider style={sidebarStyle as React.CSSProperties}>
@@ -271,6 +275,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <TooltipProvider>
+          <GoogleTagManager />
           <MetaPixel />
           <Router />
           <WhatsAppFloatingButton />

@@ -45,6 +45,7 @@ import {
 import { CommandStoreOverview } from "@/components/command/CommandStoreOverview";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
+import { emptyHubDashboardStats, scopeHubRecords } from "@/lib/hub-store-scope";
 import { apiRequest } from "@/lib/queryClient";
 import { quotationForEnquiry, type EnquiryWithQuote } from "@/lib/enquiry-quote";
 import { isCustomerBookingOrder } from "@/lib/booking-orders";
@@ -226,17 +227,23 @@ function RecentShipmentRow({ shipment }: { shipment: ShipmentWithRelations }) {
 }
 
 export default function DashboardPage() {
-  const { isCommandWorkspace } = useStaffAccess();
+  const { isCommandWorkspace, branchId } = useStaffAccess();
   const chartFrom = format(subDays(new Date(), 29), "yyyy-MM-dd");
   const chartTo = format(new Date(), "yyyy-MM-dd");
 
   const { data: stats, isLoading: statsLoading } = useQuery<DashboardStats>({
     queryKey: ["/api/dashboard/stats"],
+    staleTime: 0,
   });
 
   const { data: recentShipments, isLoading: shipmentsLoading } = useQuery<ShipmentWithRelations[]>({
     queryKey: ["/api/shipments"],
+    staleTime: 0,
   });
+  const hubShipments = scopeHubRecords(recentShipments, { isCommandWorkspace, branchId });
+  const hubStats = !isCommandWorkspace && hubShipments.length === 0
+    ? emptyHubDashboardStats()
+    : stats;
 
   const { data: bookingRequests, isLoading: requestsLoading } = useQuery<EnquiryWithQuote[]>({
     queryKey: ["/api/booking-requests"],
@@ -262,24 +269,27 @@ export default function DashboardPage() {
     },
   });
 
-  const trendData =
-    reportData?.dateWise.map((row) => ({
+  const hubReportEmpty = !isCommandWorkspace && hubShipments.length === 0;
+  const trendData = hubReportEmpty
+    ? []
+    : reportData?.dateWise.map((row) => ({
       date: format(new Date(row.date), "MMM d"),
       revenue: parseFloat(row.revenue) || 0,
       bookings: row.bookings,
     })) ?? [];
 
-  const statusPieData = stats
+  const statusPieData = hubStats
     ? [
-        { name: "booked", value: stats.statusCounts.booked, fill: "var(--color-booked)" },
-        { name: "picked_up", value: stats.statusCounts.picked_up, fill: "var(--color-picked_up)" },
-        { name: "in_transit", value: stats.statusCounts.in_transit, fill: "var(--color-in_transit)" },
-        { name: "delivered", value: stats.statusCounts.delivered, fill: "var(--color-delivered)" },
+        { name: "booked", value: hubStats.statusCounts.booked, fill: "var(--color-booked)" },
+        { name: "picked_up", value: hubStats.statusCounts.picked_up, fill: "var(--color-picked_up)" },
+        { name: "in_transit", value: hubStats.statusCounts.in_transit, fill: "var(--color-in_transit)" },
+        { name: "delivered", value: hubStats.statusCounts.delivered, fill: "var(--color-delivered)" },
       ].filter((d) => d.value > 0)
     : [];
 
-  const partnerBarData =
-    reportData?.partnerWise.slice(0, 6).map((p) => ({
+  const partnerBarData = hubReportEmpty
+    ? []
+    : reportData?.partnerWise.slice(0, 6).map((p) => ({
       name: p.partnerName.length > 12 ? `${p.partnerName.slice(0, 12)}…` : p.partnerName,
       bookings: p.bookings,
       revenue: parseFloat(p.revenue) || 0,
@@ -346,7 +356,7 @@ export default function DashboardPage() {
               href="/bookings"
               icon={Inbox}
               label="Bookings"
-              badge={stats?.pendingBookingRequests}
+              badge={hubStats?.pendingBookingRequests}
               testId="button-quick-booking-requests"
               bgClassName="from-amber-500/25 to-amber-500/5 border-amber-500/25"
               iconClassName="text-amber-500"
@@ -401,26 +411,26 @@ export default function DashboardPage() {
           <>
             <StatsCard
               title="Today's Bookings"
-              value={stats?.todayBookings?.toString() || "0"}
+              value={hubStats?.todayBookings?.toString() || "0"}
               subtitle="Shipments booked today"
               icon={Package}
             />
             <StatsCard
               title="Today's Revenue"
-              value={formatCurrency(stats?.todayRevenue || "0")}
+              value={formatCurrency(hubStats?.todayRevenue || "0")}
               subtitle="Total collected"
               icon={IndianRupee}
             />
             <StatsCard
               title="Pending Payments"
-              value={formatCurrency(stats?.pendingPayments || "0")}
+              value={formatCurrency(hubStats?.pendingPayments || "0")}
               subtitle="Credit outstanding"
               icon={Clock}
             />
             <StatsCard
               title="Monthly Bookings"
-              value={stats?.monthlyBookings?.toString() || "0"}
-              subtitle={`${formatCurrency(stats?.monthlyRevenue || "0")} revenue`}
+              value={hubStats?.monthlyBookings?.toString() || "0"}
+              subtitle={`${formatCurrency(hubStats?.monthlyRevenue || "0")} revenue`}
               icon={TrendingUp}
             />
           </>
@@ -615,7 +625,7 @@ export default function DashboardPage() {
         </Card>
       )}
 
-      {(stats?.pendingBookingRequests ?? 0) > 0 || (stats?.todayBookingRequests ?? 0) > 0 ? (
+      {(hubStats?.pendingBookingRequests ?? 0) > 0 || (hubStats?.todayBookingRequests ?? 0) > 0 ? (
         <Card className="border-amber-200 bg-amber-50/50 dark:bg-zinc-900 dark:border-zinc-700">
           <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -625,8 +635,8 @@ export default function DashboardPage() {
               <div>
                 <p className="font-semibold">New bookings</p>
                 <p className="text-sm text-muted-foreground">
-                  {stats?.pendingBookingRequests || 0} pending
-                  {(stats?.todayBookingRequests ?? 0) > 0 && ` · ${stats?.todayBookingRequests} today`}
+                  {hubStats?.pendingBookingRequests || 0} pending
+                  {(hubStats?.todayBookingRequests ?? 0) > 0 && ` · ${hubStats?.todayBookingRequests} today`}
                 </p>
               </div>
             </div>
@@ -712,9 +722,9 @@ export default function DashboardPage() {
                   </div>
                 ))}
               </div>
-            ) : recentShipments && recentShipments.length > 0 ? (
+            ) : hubShipments.length > 0 ? (
               <div>
-                {recentShipments.slice(0, 5).map((shipment) => (
+                {hubShipments.slice(0, 5).map((shipment) => (
                   <RecentShipmentRow key={shipment.id} shipment={shipment} />
                 ))}
               </div>

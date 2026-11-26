@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ import { TechPartnerCredit } from "@/components/marketing/TechPartnerCredit";
 import { XGOO_BRAND, XGOO_CUSTOMER_MODULES, XGOO_MODULES } from "@/components/marketing/site-info";
 import { PageSeo } from "@/components/seo/PageSeo";
 import { SEO_PAGES } from "@/lib/seo";
-import { setOpsWorkspace } from "@/lib/ops-workspace";
+import { getOpsWorkspace, setOpsWorkspace } from "@/lib/ops-workspace";
 import { useAuth } from "@/hooks/use-auth";
 import { triggerGoogleSignIn } from "@/lib/google-auth";
 
@@ -117,13 +117,21 @@ export default function AuthPage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const moduleParam = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("module");
-  const opsModule = moduleParam === "command" ? XGOO_MODULES.command : XGOO_MODULES.hub;
+  const opsModule =
+    moduleParam === "command"
+      ? XGOO_MODULES.command
+      : moduleParam === "hub"
+        ? XGOO_MODULES.hub
+        : getOpsWorkspace() === "command"
+          ? XGOO_MODULES.command
+          : XGOO_MODULES.hub;
+  const intendedWorkspace = opsModule.id === "command" ? "command" : "hub";
   const { isAuthenticated, login } = useAuth();
   const { toast } = useToast();
 
-  useEffect(() => {
-    setOpsWorkspace(opsModule.id === "command" ? "command" : "hub");
-  }, [opsModule.id]);
+  useLayoutEffect(() => {
+    setOpsWorkspace(intendedWorkspace);
+  }, [intendedWorkspace]);
 
   useEffect(() => {
     if (isAuthenticated) setLocation("/dashboard");
@@ -150,8 +158,8 @@ export default function AuthPage() {
           variant: "destructive",
         });
       } else {
+        setOpsWorkspace(intendedWorkspace);
         login(data.token, data.user);
-        setOpsWorkspace(opsModule.id === "command" ? "command" : "hub");
         setLocation("/dashboard");
       }
     } catch (err) {
@@ -182,7 +190,7 @@ export default function AuthPage() {
 
   async function handleGoogleSignIn() {
     setLoading(true);
-    setOpsWorkspace(opsModule.id === "command" ? "command" : "hub");
+    setOpsWorkspace(intendedWorkspace);
     try {
       const googleToken = await triggerGoogleSignIn();
       const res = await fetch("/api/auth/google", {
@@ -198,6 +206,7 @@ export default function AuthPage() {
           variant: "destructive",
         });
       } else {
+        setOpsWorkspace(intendedWorkspace);
         login(data.token, data.user);
         setLocation("/dashboard");
       }

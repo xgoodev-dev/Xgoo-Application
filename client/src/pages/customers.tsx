@@ -93,6 +93,7 @@ export default function CustomersPage() {
 
   const { data: customers, isLoading } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
+    staleTime: 0,
   });
 
   const form = useForm<CustomerFormData>({

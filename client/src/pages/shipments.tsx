@@ -52,6 +52,8 @@ import {
   type PartnerSyncStatus,
 } from "@shared/partner-sync";
 import type { ShipmentWithRelations } from "@shared/schema";
+import { useStaffAccess } from "@/hooks/use-staff-access";
+import { scopeHubRecords } from "@/lib/hub-store-scope";
 
 const statusColors: Record<string, string> = {
   booked:
@@ -137,9 +139,12 @@ export default function ShipmentsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: shipments, isLoading } = useQuery<ShipmentWithRelations[]>({
+  const { isCommandWorkspace, branchId } = useStaffAccess();
+  const { data: shipmentRows, isLoading } = useQuery<ShipmentWithRelations[]>({
     queryKey: ["/api/shipments"],
+    staleTime: 0,
   });
+  const shipments = scopeHubRecords(shipmentRows, { isCommandWorkspace, branchId });
 
   const updateStatusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: string }) => {

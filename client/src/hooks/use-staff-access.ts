@@ -12,6 +12,7 @@ export type StaffAccess = {
 export function useStaffAccess() {
   const query = useQuery<StaffAccess>({
     queryKey: ["/api/staff/me"],
+    staleTime: 0,
   });
   const [workspace, setWorkspace] = useState(getOpsWorkspace);
   useEffect(() => subscribeOpsWorkspace(() => setWorkspace(getOpsWorkspace())), []);

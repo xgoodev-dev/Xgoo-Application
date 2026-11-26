@@ -1309,6 +1309,21 @@ export async function registerRoutes(
     return req.staffRole === "super_admin";
   }
 
+  type HubDataScope = { officeId: string; branchId?: string | null };
+
+  async function resolveHubDataScope(req: any): Promise<HubDataScope> {
+    const officeId = await getOrCreateOffice(req.user.id);
+    if (isSuperAdmin(req)) return { officeId };
+    const assigned = (req.staffMember as { branchId?: string | null } | undefined)?.branchId;
+    return { officeId, branchId: assigned || null };
+  }
+
+  function hubCanAccessStoreRecord(scope: HubDataScope, recordBranchId?: string | null) {
+    if (scope.branchId === undefined) return true;
+    if (!scope.branchId) return false;
+    return recordBranchId === scope.branchId;
+  }
+
   function superAdminOnly(req: any, res: Response, next: NextFunction) {
     if (!isSuperAdmin(req)) {
       return res.status(403).json({ message: "Super Admin access is required" });
@@ -1319,10 +1334,8 @@ export async function registerRoutes(
   function hubStaffCanEditBranch(req: any, branch: { id: string; isPrimary?: boolean | null }): boolean {
     if (isSuperAdmin(req)) return true;
     const member = req.staffMember as { branchId?: string | null; status?: string } | undefined;
-    if (!member || member.status !== "active") return false;
-    if (member.branchId && member.branchId === branch.id) return true;
-    if (!member.branchId && branch.isPrimary) return true;
-    return false;
+    if (!member || member.status !== "active" || !member.branchId) return false;
+    return member.branchId === branch.id;
   }
 
   async function normalizeBranchLocation<T extends {
@@ -1726,6 +1739,9 @@ export async function registerRoutes(
         validated.role = "staff";
         validated.branchId = context.branchId;
       }
+      if (context.isSuperAdmin && !validated.branchId) {
+        return res.status(400).json({ message: "Assign this Hub account to a store" });
+      }
       if (validated.branchId) {
         const branch = await storage.getBranch(validated.branchId);
         if (!branch || branch.officeId !== office.id) {
@@ -1792,6 +1808,9 @@ export async function registerRoutes(
       if (!context.isSuperAdmin) {
         validated.role = "staff";
         validated.branchId = context.branchId;
+      }
+      if (context.isSuperAdmin && validated.branchId === null) {
+        return res.status(400).json({ message: "Assign this Hub account to a store" });
       }
       if (validated.branchId) {
         const branch = await storage.getBranch(validated.branchId);
@@ -2550,10 +2569,17 @@ export async function registerRoutes(
   // Branch routes
   app.get("/api/branches", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
-      const branchList = await storage.getBranchesByOffice(officeId);
-      res.json(branchList);
+      const scope = await resolveHubDataScope(req);
+      const branchList = await storage.getBranchesByOffice(scope.officeId);
+      if (scope.branchId === undefined) {
+        res.json(branchList);
+        return;
+      }
+      if (!scope.branchId) {
+        res.json([]);
+        return;
+      }
+      res.json(branchList.filter((branch) => branch.id === scope.branchId));
     } catch (error) {
       console.error("Error fetching branches:", error);
       res.status(500).json({ message: "Failed to fetch branches" });
@@ -3086,9 +3112,8 @@ export async function registerRoutes(
   // Dashboard stats
   app.get("/api/dashboard/stats", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
-      const stats = await storage.getDashboardStats(officeId);
+      const scope = await resolveHubDataScope(req);
+      const stats = await storage.getDashboardStats(scope.officeId, scope.branchId);
       res.json(stats);
     } catch (error) {
       console.error("Error fetching dashboard stats:", error);
@@ -3099,9 +3124,8 @@ export async function registerRoutes(
   // Customer routes
   app.get("/api/customers", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
-      const customers = await storage.getCustomersByOffice(officeId);
+      const scope = await resolveHubDataScope(req);
+      const customers = await storage.getCustomersByOffice(scope.officeId, scope.branchId);
       res.json(customers);
     } catch (error) {
       console.error("Error fetching customers:", error);
@@ -3891,12 +3915,12 @@ export async function registerRoutes(
   // Shipment routes
   app.get("/api/shipments/search", isAuthenticated, async (req: any, res) => {
     try {
-      const officeId = await getOrCreateOffice(req.user.id);
+      const scope = await resolveHubDataScope(req);
       const q = String(req.query.q || "").trim();
       if (q.length < 2) return res.json([]);
       const [foundShipments, foundRequests] = await Promise.all([
-        storage.searchShipments(officeId, q),
-        storage.searchBookingRequests(officeId, q),
+        storage.searchShipments(scope.officeId, q, scope.branchId),
+        storage.searchBookingRequests(scope.officeId, q, scope.branchId),
       ]);
       res.json(buildHubSearchHits(foundShipments, foundRequests));
     } catch (error) {
@@ -3907,9 +3931,8 @@ export async function registerRoutes(
 
   app.get("/api/shipments", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
-      const shipments = await storage.getShipmentsByOffice(officeId);
+      const scope = await resolveHubDataScope(req);
+      const shipments = await storage.getShipmentsByOffice(scope.officeId, scope.branchId);
       res.json(shipments);
     } catch (error) {
       console.error("Error fetching shipments:", error);
@@ -3919,12 +3942,11 @@ export async function registerRoutes(
 
   app.get("/api/shipments/:id", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
       const { id } = req.params;
-      const officeId = await getOrCreateOffice(userId);
+      const scope = await resolveHubDataScope(req);
 
       const shipment = await storage.getShipment(id);
-      if (!shipment || shipment.officeId !== officeId) {
+      if (!shipment || shipment.officeId !== scope.officeId || !hubCanAccessStoreRecord(scope, shipment.branchId)) {
         return res.status(404).json({ message: "Shipment not found" });
       }
       res.json(shipment);
@@ -4001,7 +4023,15 @@ export async function registerRoutes(
         parseBookingChannel(bodyBookingChannel) ||
         bookingChannelFromSource(linkedBooking?.source) ||
         "SR";
-      let branchId = bodyBranchId || req.staffMember?.branchId || linkedBooking?.branchId || null;
+      const hubScope = isSuperAdmin(req)
+        ? { officeId, branchId: undefined as string | null | undefined }
+        : { officeId, branchId: (req.staffMember?.branchId as string | null | undefined) || null };
+      if (!isSuperAdmin(req) && !hubScope.branchId) {
+        return res.status(403).json({ message: "This Hub account is not assigned to a store." });
+      }
+      let branchId = isSuperAdmin(req)
+        ? bodyBranchId || linkedBooking?.branchId || null
+        : hubScope.branchId;
       if (branchId) {
         const store = await storage.getBranch(branchId);
         if (!store || store.officeId !== officeId) {
@@ -4116,7 +4146,8 @@ export async function registerRoutes(
 
       // Verify ownership
       const existing = await storage.getShipment(id);
-      if (!existing || existing.officeId !== officeId) {
+      const storeScope = await resolveHubDataScope(req);
+      if (!existing || existing.officeId !== officeId || !hubCanAccessStoreRecord(storeScope, existing.branchId)) {
         return res.status(403).json({ message: "Access denied" });
       }
 
@@ -4162,7 +4193,8 @@ export async function registerRoutes(
       const officeId = await getOrCreateOffice(userId);
 
       const shipment = await storage.getShipment(id);
-      if (!shipment || shipment.officeId !== officeId) {
+      const storeScope = await resolveHubDataScope(req);
+      if (!shipment || shipment.officeId !== officeId || !hubCanAccessStoreRecord(storeScope, shipment.branchId)) {
         return res.status(404).json({ message: "Shipment not found" });
       }
 
@@ -4187,7 +4219,8 @@ export async function registerRoutes(
       const officeId = await getOrCreateOffice(userId);
 
       const existing = await storage.getShipment(id);
-      if (!existing || existing.officeId !== officeId) {
+      const storeScope = await resolveHubDataScope(req);
+      if (!existing || existing.officeId !== officeId || !hubCanAccessStoreRecord(storeScope, existing.branchId)) {
         return res.status(403).json({ message: "Access denied" });
       }
 
@@ -4842,8 +4875,7 @@ export async function registerRoutes(
   // Reports routes
   app.get("/api/reports", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
+      const scope = await resolveHubDataScope(req);
       const { from, to } = req.query;
 
       // Validate date parameters
@@ -4853,7 +4885,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "From and to dates are required in YYYY-MM-DD format" });
       }
 
-      const reportData = await storage.getReportData(officeId, fromResult.data, toResult.data);
+      const reportData = await storage.getReportData(scope.officeId, fromResult.data, toResult.data, scope.branchId);
       res.json(reportData);
     } catch (error) {
       console.error("Error fetching reports:", error);
@@ -4863,8 +4895,8 @@ export async function registerRoutes(
 
   app.get("/api/reports/export", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
+      const scope = await resolveHubDataScope(req);
+      const officeId = scope.officeId;
       const { type, from, to } = req.query;
 
       // Validate parameters
@@ -4879,7 +4911,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: "From and to dates are required in YYYY-MM-DD format" });
       }
 
-      const reportData = await storage.getReportData(officeId, fromResult.data, toResult.data);
+      const reportData = await storage.getReportData(officeId, fromResult.data, toResult.data, scope.branchId);
 
       let csvContent = "";
       let filename = "";
@@ -4920,11 +4952,24 @@ export async function registerRoutes(
   // Quotation routes
   app.get("/api/quotations", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
+      const scope = await resolveHubDataScope(req);
       await ensurePickupTables();
-      const quotations = await storage.getQuotationsByOffice(officeId);
-      res.json(quotations);
+      const quotations = await storage.getQuotationsByOffice(scope.officeId);
+      if (scope.branchId === undefined) {
+        res.json(quotations);
+        return;
+      }
+      if (!scope.branchId) {
+        res.json([]);
+        return;
+      }
+      const requests = await storage.getBookingRequestsByOffice(scope.officeId, scope.branchId);
+      const requestIds = new Set(requests.map((request) => request.id));
+      res.json(
+        quotations.filter(
+          (quote) => Boolean(quote.bookingRequestId) && requestIds.has(quote.bookingRequestId as string),
+        ),
+      );
     } catch (error) {
       console.error("Error fetching quotations:", error);
       res.status(500).json({ message: "Failed to fetch quotations" });
@@ -5026,11 +5071,11 @@ export async function registerRoutes(
   // Booking Request routes (for authenticated users)
   app.get("/api/booking-requests", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
+      const scope = await resolveHubDataScope(req);
+      const officeId = scope.officeId;
       const requests = await storage.getBookingRequestsByOffice(
         officeId,
-        req.staffMember?.branchId,
+        scope.branchId,
       );
       await ensurePickupTables();
       let quotes: Awaited<ReturnType<typeof storage.getQuotationsByOffice>> = [];
@@ -5051,17 +5096,13 @@ export async function registerRoutes(
           .map((quote) => [quote.pickupJobId as string, quote]),
       );
       try {
-        const displayJobs = await storage.getPickupJobsByOffice(officeId, req.staffMember?.branchId);
-        const allJobs = req.staffMember?.branchId
-          ? await storage.getPickupJobsByOffice(officeId)
-          : displayJobs;
+        const displayJobs = await storage.getPickupJobsByOffice(officeId, scope.branchId);
         const displayJobsByRequest = new Map(displayJobs.map((job) => [job.bookingRequestId, job]));
-        const allJobsByRequest = new Map(allJobs.map((job) => [job.bookingRequestId, job]));
         const partners = await storage.getPickupPartnersByOffice(officeId);
         const partnersById = new Map(partners.map((partner) => [partner.id, partner]));
         res.json(
           requests.map((request) => {
-            const job = displayJobsByRequest.get(request.id) || allJobsByRequest.get(request.id);
+            const job = displayJobsByRequest.get(request.id);
             const partner = job?.partnerId ? partnersById.get(job.partnerId) : undefined;
             const quote =
               (job?.quotationId ? quotesById.get(job.quotationId) : undefined) ||
@@ -5122,11 +5163,11 @@ export async function registerRoutes(
       const officeId = await getOrCreateOffice(userId);
 
       const request = await storage.getBookingRequest(id);
+      const scope = await resolveHubDataScope(req);
       if (
         !request ||
         request.officeId !== officeId ||
-        (req.staffMember?.branchId &&
-          request.branchId !== req.staffMember.branchId)
+        !hubCanAccessStoreRecord(scope, request.branchId)
       ) {
         return res.status(404).json({ message: "Booking request not found" });
       }
@@ -5145,11 +5186,11 @@ export async function registerRoutes(
       const officeId = await getOrCreateOffice(userId);
 
       const existing = await storage.getBookingRequest(id);
+      const scope = await resolveHubDataScope(req);
       if (
         !existing ||
         existing.officeId !== officeId ||
-        (req.staffMember?.branchId &&
-          existing.branchId !== req.staffMember.branchId)
+        !hubCanAccessStoreRecord(scope, existing.branchId)
       ) {
         return res.status(403).json({ message: "Access denied" });
       }

@@ -25,7 +25,7 @@ export function StaffManagement() {
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState("branch_manager");
   const [password, setPassword] = useState("");
-  const [branchId, setBranchId] = useState(managerStoreId || unassignedBranch);
+  const [branchId, setBranchId] = useState(managerStoreId || "");
 
   const { data: members = [], isLoading } = useQuery<OfficeMember[]>({
     queryKey: ["/api/staff-members"],
@@ -50,14 +50,10 @@ export function StaffManagement() {
         displayName,
         role: isCommandWorkspace ? role : "staff",
         password: password.trim() || undefined,
-        branchId: isCommandWorkspace
-          ? branchId === unassignedBranch ? null : branchId
-          : managerStoreId,
+        branchId: isCommandWorkspace ? branchId : managerStoreId,
       }),
     onSuccess: () => {
-      const storeAssigned = isCommandWorkspace
-        ? branchId !== unassignedBranch
-        : Boolean(managerStoreId);
+      const storeAssigned = isCommandWorkspace ? Boolean(branchId) : Boolean(managerStoreId);
       toast({
         title: storeAssigned ? `${XGOO_MODULES.hub.name} account created` : "Staff member added",
         description: password.trim()
@@ -70,7 +66,7 @@ export function StaffManagement() {
       setDisplayName("");
       setPassword("");
       setRole("branch_manager");
-      setBranchId(unassignedBranch);
+      setBranchId("");
     },
     onError: (error: Error) =>
       toast({ title: "Could not add staff", description: error.message, variant: "destructive" }),
@@ -184,18 +180,23 @@ export function StaffManagement() {
                       {isCommandWorkspace ? (
                       <Select
                         value={member.branchId || unassignedBranch}
-                        onValueChange={(value) =>
+                        onValueChange={(value) => {
+                          if (value === unassignedBranch) return;
                           updateMember.mutate({
                             id: member.id,
-                            patch: { branchId: value === unassignedBranch ? null : value },
-                          })
-                        }
+                            patch: { branchId: value },
+                          });
+                        }}
                       >
                         <SelectTrigger className="w-full lg:w-52">
-                          <SelectValue placeholder="All branches" />
+                          <SelectValue placeholder="Assign store" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={unassignedBranch}>All stores</SelectItem>
+                          {!member.branchId ? (
+                            <SelectItem value={unassignedBranch} disabled>
+                              Assign store
+                            </SelectItem>
+                          ) : null}
                           {branches.map((branch) => (
                             <SelectItem key={branch.id} value={branch.id}>
                               {branch.name}
@@ -276,10 +277,12 @@ export function StaffManagement() {
               </div>
               <div className="space-y-2">
                 <Label>Store</Label>
-                <Select value={branchId} onValueChange={setBranchId}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                <Select value={branchId || unassignedBranch} onValueChange={(value) => setBranchId(value === unassignedBranch ? "" : value)}>
+                  <SelectTrigger><SelectValue placeholder="Select store" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={unassignedBranch}>All stores</SelectItem>
+                    <SelectItem value={unassignedBranch} disabled>
+                      Select store
+                    </SelectItem>
                     {branches.map((branch) => (
                       <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>
                     ))}
@@ -290,7 +293,7 @@ export function StaffManagement() {
             ) : null}
             <Button
               className="w-full"
-              disabled={!displayName.trim() || !email.trim() || addMember.isPending}
+              disabled={!displayName.trim() || !email.trim() || (isCommandWorkspace && !branchId) || addMember.isPending}
               onClick={() => addMember.mutate()}
             >
               {addMember.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}

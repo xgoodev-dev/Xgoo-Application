@@ -27,8 +27,9 @@ import xgooLogo from "@assets/XGoo-Logo-Build_20251130_080529_0001_1770959369961
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { useAuth } from "@/hooks/use-auth";
-import { clearOpsWorkspace } from "@/lib/ops-workspace";
+import { workspaceLoginPath } from "@/lib/ops-workspace";
 import { clearCommandStore } from "@/lib/command-store";
+import { queryClient } from "@/lib/queryClient";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Sidebar,
@@ -225,10 +226,11 @@ export function AppSidebar() {
   };
 
   const handleLogout = async () => {
-    clearOpsWorkspace();
+    const loginPath = workspaceLoginPath(isCommandWorkspace ? "command" : "hub");
     clearCommandStore();
+    queryClient.clear();
     await logout();
-    setLocation("/");
+    setLocation(loginPath);
   };
 
   return (

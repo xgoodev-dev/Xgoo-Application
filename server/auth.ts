@@ -88,23 +88,16 @@ export async function isAuthenticated(req: Request, res: Response, next: NextFun
     const userId = payload.id;
 
     const member = await storage.getOfficeMemberByUserId(userId);
-    if (member?.status === "active") {
+    const isSuperAdminEmail = email === superAdminEmail;
+    if (isSuperAdminEmail) {
+      (req as any).staffMember = member?.status === "active" ? member : undefined;
+      (req as any).staffRole = "super_admin";
+    } else if (member?.status === "active") {
       (req as any).staffMember = member;
       (req as any).staffRole = member.role;
     } else {
-      const isSuperAdmin = email === superAdminEmail;
       let ownerOffice = await storage.getOfficeByUserId(userId);
-      
-      // If super admin logs in for the first time, check if ownerOffice exists or link it
-      if (isSuperAdmin && !ownerOffice) {
-        // Check if there is an office created for this email or default office
-        const memberByEmail = await storage.getUserByEmail(email);
-        if (memberByEmail) {
-          ownerOffice = await storage.getOfficeByUserId(memberByEmail.id);
-        }
-      }
-
-      if (!ownerOffice && !isSuperAdmin) {
+      if (!ownerOffice) {
         return res.status(403).json({
           message: "This account is not an active XGoo staff member. Ask the Super Admin for access.",
         });

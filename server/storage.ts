@@ -100,6 +100,18 @@ function likeContainsPattern(query: string): string | null {
   return `%${q}%`;
 }
 
+/** undefined = Command (all stores); null = Hub with no store (empty); string = that Hub only. */
+function officeAndStore(
+  officeColumn: Parameters<typeof eq>[0],
+  officeId: string,
+  storeColumn: Parameters<typeof eq>[0],
+  storeId?: string | null,
+) {
+  if (storeId === null) return and(eq(officeColumn, officeId), sql`false`);
+  if (storeId) return and(eq(officeColumn, officeId), eq(storeColumn, storeId));
+  return eq(officeColumn, officeId);
+}
+
 let customerIntakeColumnsReady: Promise<void> | null = null;
 let customerAccountTypeReady: Promise<void> | null = null;
 let bookingPackageColumnsReady: Promise<void> | null = null;
@@ -493,7 +505,7 @@ export interface IStorage {
   ): Promise<Branch | undefined>;
 
   // Customer operations
-  getCustomersByOffice(officeId: string): Promise<Customer[]>;
+  getCustomersByOffice(officeId: string, branchId?: string | null): Promise<Customer[]>;
   getCustomer(id: string): Promise<Customer | undefined>;
   createCustomer(customer: InsertCustomer): Promise<Customer>;
   updateCustomer(id: string, customer: Partial<InsertCustomer>): Promise<Customer | undefined>;
@@ -543,9 +555,9 @@ export interface IStorage {
   ): Promise<Array<PricingQuoteResult & { partnerName: string; partnerCode: string }>>;
 
   // Shipment operations
-  getShipmentsByOffice(officeId: string): Promise<ShipmentWithRelations[]>;
-  searchShipments(officeId: string, query: string): Promise<ShipmentWithRelations[]>;
-  searchBookingRequests(officeId: string, query: string): Promise<BookingRequest[]>;
+  getShipmentsByOffice(officeId: string, branchId?: string | null): Promise<ShipmentWithRelations[]>;
+  searchShipments(officeId: string, query: string, branchId?: string | null): Promise<ShipmentWithRelations[]>;
+  searchBookingRequests(officeId: string, query: string, branchId?: string | null): Promise<BookingRequest[]>;
   getShipment(id: string): Promise<ShipmentWithRelations | undefined>;
   allocateBookingNumber(input: {
     channel?: string | null;
@@ -648,7 +660,7 @@ export interface IStorage {
   getDefaultBookingOffice(): Promise<Office | undefined>;
 
   // Dashboard stats
-  getDashboardStats(officeId: string): Promise<{
+  getDashboardStats(officeId: string, branchId?: string | null): Promise<{
     todayBookings: number;
     todayRevenue: string;
     pendingPayments: string;
@@ -673,7 +685,7 @@ export interface IStorage {
   }>>;
 
   // Reports
-  getReportData(officeId: string, from: string, to: string): Promise<{
+  getReportData(officeId: string, from: string, to: string, branchId?: string | null): Promise<{
     dateWise: Array<{ date: string; bookings: number; revenue: string }>;
     customerWise: Array<{ customerId: string; customerName: string; bookings: number; revenue: string }>;
     partnerWise: Array<{ partnerId: string; partnerName: string; bookings: number; revenue: string }>;
@@ -933,9 +945,23 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Customer operations
-  async getCustomersByOffice(officeId: string): Promise<Customer[]> {
+  async getCustomersByOffice(officeId: string, branchId?: string | null): Promise<Customer[]> {
     await ensureCustomerIntakeColumns();
-    return db.select().from(customers).where(eq(customers.officeId, officeId)).orderBy(desc(customers.createdAt));
+    if (branchId === null) return [];
+    if (!branchId) {
+      return db.select().from(customers).where(eq(customers.officeId, officeId)).orderBy(desc(customers.createdAt));
+    }
+    const linked = await db
+      .selectDistinct({ customerId: shipments.customerId })
+      .from(shipments)
+      .where(and(eq(shipments.officeId, officeId), eq(shipments.branchId, branchId), isNotNull(shipments.customerId)));
+    const ids = linked.map((row) => row.customerId).filter((id): id is string => Boolean(id));
+    if (ids.length === 0) return [];
+    return db
+      .select()
+      .from(customers)
+      .where(and(eq(customers.officeId, officeId), inArray(customers.id, ids)))
+      .orderBy(desc(customers.createdAt));
   }
 
   async getCustomer(id: string): Promise<Customer | undefined> {
@@ -1302,15 +1328,16 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Shipment operations
-  async getShipmentsByOffice(officeId: string): Promise<ShipmentWithRelations[]> {
+  async getShipmentsByOffice(officeId: string, branchId?: string | null): Promise<ShipmentWithRelations[]> {
     await ensureXgooOrderIdColumns();
     await ensureHubBookingColumns();
+    if (branchId === null) return [];
     const results = await db
       .select()
       .from(shipments)
       .leftJoin(customers, eq(shipments.customerId, customers.id))
       .leftJoin(courierPartners, eq(shipments.courierPartnerId, courierPartners.id))
-      .where(eq(shipments.officeId, officeId))
+      .where(officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId))
       .orderBy(desc(shipments.bookedAt));
 
     return results.map((row) => ({
@@ -1320,11 +1347,11 @@ export class DatabaseStorage implements IStorage {
     }));
   }
 
-  async searchShipments(officeId: string, query: string): Promise<ShipmentWithRelations[]> {
+  async searchShipments(officeId: string, query: string, branchId?: string | null): Promise<ShipmentWithRelations[]> {
     await ensureXgooOrderIdColumns();
     await ensureHubBookingColumns();
     const pattern = likeContainsPattern(query);
-    if (!pattern) return [];
+    if (!pattern || branchId === null) return [];
     const results = await db
       .select()
       .from(shipments)
@@ -1332,7 +1359,7 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(courierPartners, eq(shipments.courierPartnerId, courierPartners.id))
       .where(
         and(
-          eq(shipments.officeId, officeId),
+          officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId),
           or(
             ilike(shipments.bookingNumber, pattern),
             ilike(shipments.awbNumber, pattern),
@@ -1351,17 +1378,17 @@ export class DatabaseStorage implements IStorage {
     }));
   }
 
-  async searchBookingRequests(officeId: string, query: string): Promise<BookingRequest[]> {
+  async searchBookingRequests(officeId: string, query: string, branchId?: string | null): Promise<BookingRequest[]> {
     await ensureBookingPackageColumns();
     await ensureXgooOrderIdColumns();
     const pattern = likeContainsPattern(query);
-    if (!pattern) return [];
+    if (!pattern || branchId === null) return [];
     return db
       .select()
       .from(bookingRequests)
       .where(
         and(
-          eq(bookingRequests.officeId, officeId),
+          officeAndStore(bookingRequests.officeId, officeId, bookingRequests.branchId, branchId),
           or(
             ilike(bookingRequests.requestNumber, pattern),
             ilike(bookingRequests.xgooOrderId, pattern),
@@ -1646,17 +1673,11 @@ export class DatabaseStorage implements IStorage {
   ): Promise<BookingRequest[]> {
     await ensureBookingPackageColumns();
     await ensureXgooOrderIdColumns();
+    if (branchId === null) return [];
     return db
       .select()
       .from(bookingRequests)
-      .where(
-        branchId
-          ? and(
-              eq(bookingRequests.officeId, officeId),
-              eq(bookingRequests.branchId, branchId),
-            )
-          : eq(bookingRequests.officeId, officeId),
-      )
+      .where(officeAndStore(bookingRequests.officeId, officeId, bookingRequests.branchId, branchId))
       .orderBy(desc(bookingRequests.createdAt));
   }
 
@@ -2420,7 +2441,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Dashboard stats
-  async getDashboardStats(officeId: string): Promise<{
+  async getDashboardStats(officeId: string, branchId?: string | null): Promise<{
     todayBookings: number;
     todayRevenue: string;
     pendingPayments: string;
@@ -2438,6 +2459,8 @@ export class DatabaseStorage implements IStorage {
     const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
     const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0, 23, 59, 59, 999);
 
+    const storeScope = officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId);
+
     // Today's stats
     const todayStats = await db
       .select({
@@ -2447,7 +2470,7 @@ export class DatabaseStorage implements IStorage {
       .from(shipments)
       .where(
         and(
-          eq(shipments.officeId, officeId),
+          storeScope,
           gte(shipments.bookedAt, today),
           lte(shipments.bookedAt, todayEnd)
         )
@@ -2462,7 +2485,7 @@ export class DatabaseStorage implements IStorage {
       .from(shipments)
       .where(
         and(
-          eq(shipments.officeId, officeId),
+          storeScope,
           gte(shipments.bookedAt, monthStart),
           lte(shipments.bookedAt, monthEnd)
         )
@@ -2475,7 +2498,7 @@ export class DatabaseStorage implements IStorage {
         count: count(),
       })
       .from(shipments)
-      .where(eq(shipments.officeId, officeId))
+      .where(storeScope)
       .groupBy(shipments.status);
 
     const statusCounts: Record<string, number> = {
@@ -2498,22 +2521,29 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(payments, eq(shipments.id, payments.shipmentId))
       .where(
         and(
-          eq(shipments.officeId, officeId),
+          storeScope,
           sql`${payments.id} IS NULL OR ${payments.paymentStatus} = 'pending'`
         )
       );
 
+    const requestScope = officeAndStore(
+      bookingRequests.officeId,
+      officeId,
+      bookingRequests.branchId,
+      branchId,
+    );
+
     const pendingRequests = await db
       .select({ count: count() })
       .from(bookingRequests)
-      .where(and(eq(bookingRequests.officeId, officeId), eq(bookingRequests.status, "pending")));
+      .where(and(requestScope, eq(bookingRequests.status, "pending")));
 
     const todayRequests = await db
       .select({ count: count() })
       .from(bookingRequests)
       .where(
         and(
-          eq(bookingRequests.officeId, officeId),
+          requestScope,
           gte(bookingRequests.createdAt, today),
           lte(bookingRequests.createdAt, todayEnd)
         )
@@ -2617,7 +2647,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Reports
-  async getReportData(officeId: string, from: string, to: string): Promise<{
+  async getReportData(officeId: string, from: string, to: string, branchId?: string | null): Promise<{
     dateWise: Array<{ date: string; bookings: number; revenue: string }>;
     customerWise: Array<{ customerId: string; customerName: string; bookings: number; revenue: string }>;
     partnerWise: Array<{ partnerId: string; partnerName: string; bookings: number; revenue: string }>;
@@ -2626,6 +2656,8 @@ export class DatabaseStorage implements IStorage {
     const fromDate = new Date(from);
     const toDate = new Date(to);
     toDate.setHours(23, 59, 59, 999);
+    const storeScope = officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId);
+    const inRange = and(storeScope, gte(shipments.bookedAt, fromDate), lte(shipments.bookedAt, toDate));
 
     // Date-wise
     const dateWise = await db
@@ -2635,13 +2667,7 @@ export class DatabaseStorage implements IStorage {
         revenue: sum(shipments.totalAmount),
       })
       .from(shipments)
-      .where(
-        and(
-          eq(shipments.officeId, officeId),
-          gte(shipments.bookedAt, fromDate),
-          lte(shipments.bookedAt, toDate)
-        )
-      )
+      .where(inRange)
       .groupBy(sql`DATE(${shipments.bookedAt})`)
       .orderBy(desc(sql`DATE(${shipments.bookedAt})`));
 
@@ -2655,13 +2681,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(shipments)
       .innerJoin(customers, eq(shipments.customerId, customers.id))
-      .where(
-        and(
-          eq(shipments.officeId, officeId),
-          gte(shipments.bookedAt, fromDate),
-          lte(shipments.bookedAt, toDate)
-        )
-      )
+      .where(inRange)
       .groupBy(customers.id, customers.name)
       .orderBy(desc(sum(shipments.totalAmount)));
 
@@ -2675,13 +2695,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(shipments)
       .innerJoin(courierPartners, eq(shipments.courierPartnerId, courierPartners.id))
-      .where(
-        and(
-          eq(shipments.officeId, officeId),
-          gte(shipments.bookedAt, fromDate),
-          lte(shipments.bookedAt, toDate)
-        )
-      )
+      .where(inRange)
       .groupBy(courierPartners.id, courierPartners.name)
       .orderBy(desc(sum(shipments.totalAmount)));
 
@@ -2692,13 +2706,7 @@ export class DatabaseStorage implements IStorage {
         totalRevenue: sum(shipments.totalAmount),
       })
       .from(shipments)
-      .where(
-        and(
-          eq(shipments.officeId, officeId),
-          gte(shipments.bookedAt, fromDate),
-          lte(shipments.bookedAt, toDate)
-        )
-      );
+      .where(inRange);
 
     const totalBookings = summaryData[0]?.totalBookings || 0;
     const totalRevenue = summaryData[0]?.totalRevenue || "0";
@@ -3293,14 +3301,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getPickupJobsByOffice(officeId: string, branchId?: string | null): Promise<PickupJob[]> {
+    if (branchId === null) return [];
     return db
       .select()
       .from(pickupJobs)
-      .where(
-        branchId
-          ? and(eq(pickupJobs.officeId, officeId), eq(pickupJobs.branchId, branchId))
-          : eq(pickupJobs.officeId, officeId),
-      )
+      .where(officeAndStore(pickupJobs.officeId, officeId, pickupJobs.branchId, branchId))
       .orderBy(desc(pickupJobs.createdAt));
   }
 

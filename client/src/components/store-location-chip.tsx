@@ -14,9 +14,9 @@ import type { BranchWithServiceAreas, Office } from "@shared/schema";
 import { useQuery } from "@tanstack/react-query";
 
 function storeLabel(branch?: BranchWithServiceAreas | null, office?: Office | null) {
-  if (!branch) return office?.name || "Store location not set";
+  if (!branch) return "Store not assigned";
   const place = [branch.address, branch.city, branch.pincode].filter(Boolean).join(", ");
-  return [branch.name, place].filter(Boolean).join(" · ") || office?.name || "Store location not set";
+  return [branch.name, place].filter(Boolean).join(" · ") || office?.name || "Store not assigned";
 }
 
 export function StoreLocationChip({ className }: { className?: string }) {

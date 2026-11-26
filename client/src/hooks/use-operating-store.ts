@@ -7,14 +7,14 @@ import type { BranchWithServiceAreas } from "@shared/schema";
 function pickStore(
   stores: BranchWithServiceAreas[],
   preferredId: string | null | undefined,
+  allowFallback: boolean,
 ): BranchWithServiceAreas | null {
   if (!stores.length) return null;
-  return (
-    stores.find((store) => store.id === preferredId) ||
-    stores.find((store) => store.isPrimary) ||
-    stores[0] ||
-    null
-  );
+  if (preferredId) {
+    return stores.find((store) => store.id === preferredId) || (allowFallback ? stores[0] : null) || null;
+  }
+  if (!allowFallback) return null;
+  return stores.find((store) => store.isPrimary) || stores[0] || null;
 }
 
 export function useOperatingStore() {
@@ -27,7 +27,10 @@ export function useOperatingStore() {
 
   const stores = branches || [];
   const preferredId = isCommandWorkspace ? commandStoreId : branchId;
-  const store = useMemo(() => pickStore(stores, preferredId), [stores, preferredId]);
+  const store = useMemo(
+    () => pickStore(stores, preferredId, isCommandWorkspace),
+    [stores, preferredId, isCommandWorkspace],
+  );
 
   useEffect(() => {
     if (!isCommandWorkspace || !store) return;

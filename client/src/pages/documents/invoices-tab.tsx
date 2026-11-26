@@ -16,6 +16,8 @@ import {
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ShipmentWithRelations } from "@shared/schema";
+import { useStaffAccess } from "@/hooks/use-staff-access";
+import { scopeHubRecords } from "@/lib/hub-store-scope";
 
 function formatCurrency(amount: string | number) {
   const num = typeof amount === "string" ? parseFloat(amount) : amount;
@@ -29,9 +31,12 @@ function formatCurrency(amount: string | number) {
 export function DocumentsInvoicesTab() {
   const [search, setSearch] = useState("");
 
-  const { data: shipments, isLoading } = useQuery<ShipmentWithRelations[]>({
+  const { isCommandWorkspace, branchId } = useStaffAccess();
+  const { data: shipmentRows, isLoading } = useQuery<ShipmentWithRelations[]>({
     queryKey: ["/api/shipments"],
+    staleTime: 0,
   });
+  const shipments = scopeHubRecords(shipmentRows, { isCommandWorkspace, branchId });
 
   const filtered = (shipments || []).filter((s) => {
     if (!search) return true;

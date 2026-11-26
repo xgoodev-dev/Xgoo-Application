@@ -178,7 +178,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
         paragraphs: [
           `We use information to create and secure accounts, process bookings, dispatch ${PICKUP} partners, inspect and quote, pack, raise shipments, print labels, track movement, issue bills, prevent fraud, and improve the service.`,
           "We send transactional messages by WhatsApp, SMS, email, phone, or push notification about OTP sign-in, quotations, pickup status, AWB, and delivery. After a shipment is raised, the sender may receive amount and tracking; the receiver receives tracking without the amount.",
-          "We may use limited website analytics and advertising measurement (including Meta Pixel) on public marketing pages. Staff dashboards after login and the native apps do not load that marketing pixel.",
+          "We may use limited website analytics and advertising measurement (including Google Tag Manager and Meta Pixel) on the website. Native apps do not load those marketing tags.",
         ],
       },
       {
@@ -194,7 +194,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
         heading: "6. Cookies and local storage",
         paragraphs: [
           "The website uses cookies or local storage for sign-in sessions, guest or module preferences, and essential UI (for example sidebar state). Native apps store session tokens in secure on-device storage (Expo SecureStore).",
-          "Public website pages may set Meta Pixel cookies for ads measurement. You can block cookies in your browser; the site may then offer a more limited experience. Native apps do not use that advertising cookie.",
+          "The website may set Google Tag Manager and Meta Pixel cookies for analytics and ads measurement. You can block cookies in your browser; the site may then offer a more limited experience. Native apps do not use those advertising cookies.",
         ],
       },
       {
