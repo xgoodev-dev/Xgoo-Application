@@ -1,3 +1,18 @@
+const GTM_CONTAINER_ID = "GTM-WQ3JCQHQ";
+
+const GTM_HEAD_SNIPPET = `<script async src="https://www.googletagmanager.com/gtm.js?id=${GTM_CONTAINER_ID}"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+    </script>`;
+
+/** Google's tag wizard expects this snippet immediately after <head>. */
+export function injectGoogleTag(html: string): string {
+  if (html.includes(`gtm.js?id=${GTM_CONTAINER_ID}`)) return html;
+  return html.replace(/<head([^>]*)>/i, `<head$1>\n    ${GTM_HEAD_SNIPPET}`);
+}
+
 /** Browser-safe values injected as window.__APP_CONFIG__ (same pattern as Google Client ID). */
 export function getPublicAppConfig() {
   return {
@@ -16,9 +31,10 @@ export function getPublicAppConfig() {
 }
 
 export function injectPublicAppConfig(html: string): string {
+  const withGtm = injectGoogleTag(html);
   const configScript = `<script>window.__APP_CONFIG__ = ${JSON.stringify(getPublicAppConfig())};</script>`;
-  if (html.includes("</head>")) {
-    return html.replace("</head>", `${configScript}</head>`);
+  if (withGtm.includes("</head>")) {
+    return withGtm.replace("</head>", `${configScript}</head>`);
   }
-  return `${configScript}${html}`;
+  return `${configScript}${withGtm}`;
 }
