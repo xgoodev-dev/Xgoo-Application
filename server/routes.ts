@@ -19,6 +19,11 @@ import OpenAI from "openai";
 import express from "express";
 import {
   geocodeIndianPincode,
+  isoCountryCode,
+  isUsPostalCode,
+  lookupIndianPincode,
+  lookupInternationalPostal,
+  resolvePostalCountry,
   searchIndianAddresses,
   searchInternationalAddresses,
   reverseGeocodeLatLng,
@@ -47,6 +52,7 @@ import { appBannerSettingsSchema, publishedAppBanners } from "@shared/app-banner
 import { buildPartnerSyncPayload, PARTNER_SYNC_STATUSES } from "@shared/partner-sync";
 import { isDelhiveryPartner } from "@shared/delhivery";
 import { isWorldFirstPartner } from "@shared/world-first";
+import { findWorldFirstMaster, WORLD_FIRST_DESTINATIONS } from "@shared/world-first-masters";
 import {
   getDelhiveryConfigFromEnv,
   trackDelhiveryShipment,
@@ -55,13 +61,16 @@ import {
   updateDelhiveryEwayBill,
   cancelDelhiveryShipment,
   editDelhiveryShipment,
+  checkDelhiveryPincode,
 } from "./integrations/delhivery";
+import { listDelhiveryPickupLocations } from "./integrations/delhivery-one-mcp";
 import {
   ensureWorldFirstShipmentColumns,
   getWorldFirstConfigFromEnv,
   printWorldFirstAwb,
   trackWorldFirstShipment,
   worldFirstConfigPublicStatus,
+  checkWorldFirstDestination,
 } from "./integrations/world-first";
 import { erpCourierPublicStatus } from "./integrations/erp-courier-portal";
 import {
@@ -82,6 +91,7 @@ import {
   testPartnerConnection,
   validateBooking,
 } from "./booking/service";
+import { pullPartnerShipmentsIntoHub } from "./partner-import";
 import { BOOKING_METHODS, defaultBookingMethodForPartner } from "@shared/booking-engine";
 import {
   CUSTOMER_OTP_TEMPLATE_NAME,
@@ -110,7 +120,13 @@ import {
   sanitizeWhatsAppMediaFields,
   whatsAppSettingsSchema,
 } from "@shared/whatsapp";
-import { buildCustomerTracking, buildCustomerTrackingSummary } from "@shared/customer-tracking";
+import {
+  buildCustomerTracking,
+  buildCustomerTrackingSummary,
+  mergeLiveCourierTracking,
+  trackingFromCourierOnly,
+} from "@shared/customer-tracking";
+import { lookupConnectedCourierTracking } from "./public-courier-track";
 import {
   configFromSettings,
   createWhatsAppAuthenticationOtpTemplate,
@@ -394,6 +410,10 @@ const shipmentCreateSchema = z.object({
   partnerProduct: z.string().optional().nullable(),
   partnerVendor: z.string().optional().nullable(),
   partnerService: z.string().optional().nullable(),
+  originCode: z.string().optional().nullable(),
+  destinationCode: z.string().optional().nullable(),
+  senderContactName: z.string().optional().nullable(),
+  receiverContactName: z.string().optional().nullable(),
   customsDocumentType: z.enum(["csb4", "csb5"]).optional().nullable(),
   incoTerms: z.string().optional().nullable(),
   invoiceNumber: z.string().optional().nullable(),
@@ -3135,10 +3155,13 @@ export async function registerRoutes(
 
   app.post("/api/customers", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.id;
-      const officeId = await getOrCreateOffice(userId);
+      const scope = await resolveHubDataScope(req);
       const validated = customerCreateSchema.parse(req.body);
-      const customer = await storage.createCustomer({ ...validated, officeId });
+      const customer = await storage.createCustomer({
+        ...validated,
+        officeId: scope.officeId,
+        ...(scope.branchId ? { branchId: scope.branchId } : {}),
+      });
       res.json(customer);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -3146,6 +3169,30 @@ export async function registerRoutes(
       }
       console.error("Error creating customer:", error);
       res.status(500).json({ message: "Failed to create customer" });
+    }
+  });
+
+  app.post("/api/customers/upsert", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const validated = customerCreateSchema.pick({
+        name: true,
+        phone: true,
+        email: true,
+        address: true,
+        city: true,
+        state: true,
+        pincode: true,
+        gstNumber: true,
+      }).parse(req.body);
+      const customer = await storage.upsertOfficeCustomer(scope.officeId, scope.branchId, validated);
+      res.json(customer);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Validation error", errors: error.errors });
+      }
+      console.error("Error upserting customer:", error);
+      res.status(500).json({ message: "Failed to save contact" });
     }
   });
 
@@ -3940,6 +3987,23 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/shipments/pull-from-partners", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const days = Number(req.body?.days);
+      const summary = await pullPartnerShipmentsIntoHub({
+        officeId: scope.officeId,
+        branchId: scope.branchId,
+        days: Number.isFinite(days) && days > 0 ? days : 365,
+      });
+      res.json(summary);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not pull partner shipments";
+      console.error("Partner shipment pull error:", error);
+      res.status(502).json({ message });
+    }
+  });
+
   app.get("/api/shipments/:id", isAuthenticated, async (req: any, res) => {
     try {
       const { id } = req.params;
@@ -4069,6 +4133,10 @@ export async function registerRoutes(
         partnerProduct: blankToNull(shipmentFields.partnerProduct),
         partnerVendor: blankToNull(shipmentFields.partnerVendor),
         partnerService: blankToNull(shipmentFields.partnerService),
+        originCode: blankToNull(shipmentFields.originCode),
+        destinationCode: blankToNull(shipmentFields.destinationCode),
+        senderContactName: blankToNull(shipmentFields.senderContactName),
+        receiverContactName: blankToNull(shipmentFields.receiverContactName),
         customsDocumentType: isInternational ? shipmentFields.customsDocumentType || "csb5" : null,
         incoTerms: isInternational ? blankToNull(shipmentFields.incoTerms) : null,
         invoiceNumber: blankToNull(shipmentFields.invoiceNumber),
@@ -4277,6 +4345,45 @@ export async function registerRoutes(
     res.json(delhiveryConfigPublicStatus());
   });
 
+  app.get("/api/integrations/delhivery/pickup-locations", isAuthenticated, async (_req: any, res) => {
+    try {
+      const result = await listDelhiveryPickupLocations();
+      res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load Delhivery pickup locations";
+      console.error("Delhivery pickup locations error:", error);
+      res.status(502).json({ message, locations: [], source: "env" });
+    }
+  });
+
+  app.get("/api/integrations/delhivery/serviceability", isAuthenticated, async (req: any, res) => {
+    try {
+      const pincode = String(req.query.pincode || req.query.pin || "").replace(/\D/g, "").slice(0, 6);
+      if (!/^\d{6}$/.test(pincode)) {
+        return res.status(400).json({
+          serviceable: false,
+          prepaid: false,
+          cod: false,
+          city: null,
+          state: null,
+          hub: null,
+          message: "Enter a 6-digit destination pincode.",
+        });
+      }
+      const config = getDelhiveryConfigFromEnv();
+      if (!config) {
+        return res.status(400).json({ message: "Delhivery API is not configured on the server." });
+      }
+      const payment = String(req.query.payment || "prepaid").toLowerCase() === "cod" ? "cod" : "prepaid";
+      const info = await checkDelhiveryPincode(config, pincode, payment);
+      res.json(info);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Delhivery serviceability check failed";
+      console.error("Delhivery serviceability error:", error);
+      res.status(502).json({ serviceable: false, message });
+    }
+  });
+
   app.get("/api/integrations/world-first/status", isAuthenticated, async (_req: any, res) => {
     try {
       await ensureWorldFirstShipmentColumns();
@@ -4360,6 +4467,82 @@ export async function registerRoutes(
       const message = error instanceof Error ? error.message : "World First Print AWB failed";
       console.error("World First print error:", error);
       res.status(502).json({ message });
+    }
+  });
+
+  app.get("/api/integrations/world-first/serviceability", isAuthenticated, async (req: any, res) => {
+    try {
+      const config = getWorldFirstConfigFromEnv();
+      if (!config) {
+        return res.status(400).json({ message: "World First API is not configured on the server." });
+      }
+      const country = String(req.query.country || req.query.destination || "").trim();
+      const pincode = String(req.query.pincode || req.query.pin || "").trim();
+      if (!country) {
+        return res.status(400).json({
+          serviceable: false,
+          destination: null,
+          city: null,
+          message: "Choose a destination country.",
+        });
+      }
+      const dest = await checkWorldFirstDestination(config, country);
+      if (!dest.ok) {
+        return res.json({
+          serviceable: false,
+          destination: dest.label,
+          city: null,
+          state: null,
+          message: dest.message,
+        });
+      }
+      const countryIso = resolvePostalCountry(
+        dest.code || country || dest.label,
+        pincode,
+      );
+      let place: { city?: string; state?: string; pincode?: string } | null = null;
+      if (pincode) {
+        try {
+          place =
+            countryIso === "IN"
+              ? await lookupIndianPincode(pincode)
+              : countryIso
+                ? await lookupInternationalPostal(countryIso, pincode)
+                : null;
+          if (!place && isUsPostalCode(pincode) && countryIso !== "US") {
+            place = await lookupInternationalPostal("US", pincode);
+          }
+        } catch {
+          place = null;
+        }
+      }
+      const resolvedIso =
+        place && isUsPostalCode(pincode) && (countryIso === "IN" || !countryIso) ? "US" : countryIso;
+      const inferredCountry = resolvedIso
+        ? findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, resolvedIso)
+        : undefined;
+      const destLabel =
+        inferredCountry && isoCountryCode(dest.code || country) === "IN" && resolvedIso === "US"
+          ? `${inferredCountry.name} (${inferredCountry.code})`
+          : dest.label;
+      const city = place?.city || null;
+      const state = place?.state || null;
+      const pinLabel = [city, state, pincode].filter(Boolean).join(", ");
+      return res.json({
+        serviceable: true,
+        destination: destLabel,
+        city,
+        state,
+        message: pincode
+          ? pinLabel
+            ? `${destLabel} · ${pinLabel}`
+            : `${destLabel} · pincode ${pincode}`
+          : dest.message,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "World First serviceability check failed";
+      console.error("World First serviceability error:", error);
+      res.status(502).json({ serviceable: false, message });
     }
   });
 
@@ -5526,9 +5709,73 @@ export async function registerRoutes(
     }
   });
 
-  // Public track for this office: request # (BR…), booking #, or AWB
-  async function resolvePublicTrack(officeId: string, raw: string) {
-    const shipmentDirect = await storage.getShipmentByOfficeAndTracking(officeId, raw);
+  async function liveTrackForShipment(shipment: {
+    courierPartnerId?: string | null;
+    courierPartner?: { code?: string | null; name?: string | null } | null;
+    awbNumber?: string | null;
+    externalAwb?: string | null;
+    channelOrderId?: string | null;
+  }) {
+    const partner =
+      shipment.courierPartner ||
+      (shipment.courierPartnerId ? await storage.getPartner(shipment.courierPartnerId) : undefined);
+    const hint = partner
+      ? isDelhiveryPartner(partner.code, partner.name)
+        ? "delhivery"
+        : isWorldFirstPartner(partner.code, partner.name)
+          ? "world-first"
+          : null
+      : null;
+    const awb = (shipment.externalAwb || shipment.awbNumber || shipment.channelOrderId || "").trim();
+    if (!awb) return null;
+    return lookupConnectedCourierTracking(awb, hint);
+  }
+
+  function shipmentTrackPayload(
+    shipment: {
+      bookingNumber: string;
+      awbNumber?: string | null;
+      externalAwb?: string | null;
+      xgooOrderId?: string | null;
+      channelOrderId?: string | null;
+      status: string;
+      senderCity?: string | null;
+      receiverCity?: string | null;
+      serviceType: string;
+      weight: string;
+      bookedAt?: Date | null;
+      pickedUpAt?: Date | null;
+      deliveredAt?: Date | null;
+    },
+    tracking: ReturnType<typeof trackingFromBookingRequest>,
+    live?: Awaited<ReturnType<typeof lookupConnectedCourierTracking>>,
+  ) {
+    const merged = live ? mergeLiveCourierTracking(tracking, live) : tracking;
+    return {
+      kind: "shipment" as const,
+      bookingNumber: shipment.bookingNumber,
+      awbNumber: live?.awb || shipment.awbNumber || shipment.externalAwb || null,
+      orderId: shipment.xgooOrderId || shipment.channelOrderId || null,
+      status: merged.overallStatus,
+      senderCity: live?.origin || shipment.senderCity,
+      receiverCity: live?.destination || shipment.receiverCity,
+      serviceType: shipment.serviceType,
+      weight: shipment.weight,
+      bookedAt: shipment.bookedAt,
+      pickedUpAt: shipment.pickedUpAt,
+      deliveredAt: shipment.deliveredAt,
+      courierName: live?.courierName || null,
+      liveSource: live?.courier || null,
+      tracking: merged,
+    };
+  }
+
+  // Public track: Hub booking/order/AWB, then live Delhivery and World First APIs.
+  async function resolvePublicTrack(officeId: string | null, raw: string) {
+    const shipmentDirect = officeId
+      ? (await storage.getShipmentByOfficeAndTracking(officeId, raw)) ||
+        (await storage.getShipmentByTracking(raw))
+      : await storage.getShipmentByTracking(raw);
     if (shipmentDirect) {
       const tracking = trackingFromBookingRequest(
         {
@@ -5543,57 +5790,54 @@ export async function registerRoutes(
         },
         shipmentDirect,
       );
+      const live = await liveTrackForShipment(shipmentDirect);
+      return shipmentTrackPayload(shipmentDirect, tracking, live);
+    }
+
+    const br = officeId ? await storage.getBookingRequestByOfficeAndRequestNumber(officeId, raw) : undefined;
+    if (br?.convertedShipmentId) {
+      const s = await storage.getShipment(br.convertedShipmentId);
+      if (s) {
+        const tracking = trackingFromBookingRequest(br, s);
+        const live = await liveTrackForShipment(s);
+        return shipmentTrackPayload(s, tracking, live);
+      }
+    }
+    if (br) {
+      const tracking = trackingFromBookingRequest(br, null);
       return {
-        kind: "shipment" as const,
-        bookingNumber: shipmentDirect.bookingNumber,
-        awbNumber: shipmentDirect.awbNumber,
-        status: shipmentDirect.status,
-        senderCity: shipmentDirect.senderCity,
-        receiverCity: shipmentDirect.receiverCity,
-        serviceType: shipmentDirect.serviceType,
-        weight: shipmentDirect.weight,
-        bookedAt: shipmentDirect.bookedAt,
-        pickedUpAt: shipmentDirect.pickedUpAt,
-        deliveredAt: shipmentDirect.deliveredAt,
+        kind: "booking_request" as const,
+        requestNumber: br.requestNumber,
+        status: br.status,
+        senderCity: br.senderCity,
+        receiverCity: br.receiverCity,
+        createdAt: br.createdAt,
+        message:
+          "Your request is with the office. When it becomes a shipment, full tracking will appear here.",
+        courierName: null,
+        liveSource: null,
         tracking,
       };
     }
 
-    const br = await storage.getBookingRequestByOfficeAndRequestNumber(officeId, raw);
-    if (!br) return null;
-
-    if (br.convertedShipmentId) {
-      const s = await storage.getShipment(br.convertedShipmentId);
-      if (s) {
-        const tracking = trackingFromBookingRequest(br, s);
-        return {
-          kind: "shipment" as const,
-          bookingNumber: s.bookingNumber,
-          awbNumber: s.awbNumber,
-          status: s.status,
-          senderCity: s.senderCity,
-          receiverCity: s.receiverCity,
-          serviceType: s.serviceType,
-          weight: s.weight,
-          bookedAt: s.bookedAt,
-          pickedUpAt: s.pickedUpAt,
-          deliveredAt: s.deliveredAt,
-          tracking,
-        };
-      }
-    }
-
-    const tracking = trackingFromBookingRequest(br, null);
+    const live = await lookupConnectedCourierTracking(raw);
+    if (!live) return null;
     return {
-      kind: "booking_request" as const,
-      requestNumber: br.requestNumber,
-      status: br.status,
-      senderCity: br.senderCity,
-      receiverCity: br.receiverCity,
-      createdAt: br.createdAt,
-      message:
-        "Your request is with the office. When it becomes a shipment, full tracking will appear here.",
-      tracking,
+      kind: "shipment" as const,
+      bookingNumber: live.orderNumber || live.awb,
+      awbNumber: live.awb,
+      orderId: live.orderNumber,
+      status: live.status,
+      senderCity: live.origin,
+      receiverCity: live.destination,
+      serviceType: live.courier === "world-first" ? "air" : "surface",
+      weight: "",
+      bookedAt: null,
+      pickedUpAt: null,
+      deliveredAt: null,
+      courierName: live.courierName,
+      liveSource: live.courier,
+      tracking: trackingFromCourierOnly(live),
     };
   }
 

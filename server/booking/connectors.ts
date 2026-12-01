@@ -48,16 +48,26 @@ export const delhiveryApiConnector: CourierConnector = {
     }
 
     const destPin = (ctx.shipment.receiverPincode ?? "").trim();
-    await ctx.log("serviceability", `Checking Delhivery serviceability for ${destPin}`);
-    const pinCheck = await checkDelhiveryPincode(config, destPin);
+    const paymentMode = ctx.shipment.orderPaymentType === "cod" ? "cod" : "prepaid";
+    await ctx.log("serviceability", `Checking Delhivery ${paymentMode} serviceability for ${destPin}`);
+    const pinCheck = await checkDelhiveryPincode(config, destPin, paymentMode);
     if (!pinCheck.serviceable) {
       return { ok: false, status: "booking_failed", error: pinCheck.message };
     }
 
-    await ctx.log("connecting", `Creating Delhivery order at ${config.pickupLocation}`);
-    const result = await createDelhiveryShipment(config, {
+    const pickupName = (ctx.shipment.pickupLocationName || config.pickupLocation).trim();
+    if (!pickupName) {
+      return {
+        ok: false,
+        status: "booking_failed",
+        error: "Select a Delhivery pickup location before booking.",
+      };
+    }
+    const bookingConfig = { ...config, pickupLocation: pickupName };
+    await ctx.log("connecting", `Creating Delhivery order at ${pickupName}`);
+    const result = await createDelhiveryShipment(bookingConfig, {
       shipment: ctx.shipment,
-      pickupLocation: config.pickupLocation,
+      pickupLocation: pickupName,
     });
     await ctx.log("booked", `Delhivery assigned waybill ${result.waybill}`);
 
@@ -73,9 +83,9 @@ export const delhiveryApiConnector: CourierConnector = {
       await ctx.log("label", message, "warn");
     }
 
-    if (!config.skipPickup) {
+    if (!bookingConfig.skipPickup) {
       try {
-        const pickup = await requestDelhiveryPickup(config, ctx.shipment.numberOfPieces ?? 1);
+        const pickup = await requestDelhiveryPickup(bookingConfig, ctx.shipment.numberOfPieces ?? 1);
         await ctx.log(
           "pickup",
           pickup.pickupId

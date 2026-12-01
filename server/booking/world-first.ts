@@ -8,6 +8,7 @@ import {
 import type { CourierPartner } from "@shared/schema";
 import type { ConnectorContext, ConnectorResult, CourierConnector } from "./connector";
 import {
+  checkWorldFirstDestination,
   createWorldFirstShipment,
   getWorldFirstConfigFromEnv,
   pingWorldFirstApi,
@@ -103,6 +104,16 @@ export const worldFirstApiConnector: CourierConnector = {
         "warn",
       );
       return worldFirstBrowserConnector.createShipment(ctx);
+    }
+
+    const destination =
+      (ctx.shipment.destinationCountry || ctx.shipment.receiverCountry || ctx.shipment.receiverCity || "").trim();
+    if (destination) {
+      await ctx.log("serviceability", `Checking World First destination ${destination}`);
+      const dest = await checkWorldFirstDestination(config, destination);
+      if (!dest.ok) {
+        return { ok: false, status: "booking_failed", error: dest.message };
+      }
     }
 
     await ctx.log("connecting", `Creating World First AWB at ${config.baseUrl}`);

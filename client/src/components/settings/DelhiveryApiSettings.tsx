@@ -15,12 +15,30 @@ type DelhiveryStatus = {
   clientName: string | null;
   skipPickup: boolean;
   environment: "production" | "staging" | string;
+  mcpConfigured?: boolean;
+};
+
+type DelhiveryPickupLocation = {
+  name: string;
+  address: string;
+  phone: string;
+  pin: string;
+  status: string;
+};
+
+type DelhiveryPickupLocationsResponse = {
+  locations: DelhiveryPickupLocation[];
+  source: "mcp" | "env";
+  message?: string;
 };
 
 export function DelhiveryApiSettings() {
   const { toast } = useToast();
   const { data: status, isLoading } = useQuery<DelhiveryStatus>({
     queryKey: ["/api/integrations/delhivery/status"],
+  });
+  const { data: pickupCatalog } = useQuery<DelhiveryPickupLocationsResponse>({
+    queryKey: ["/api/integrations/delhivery/pickup-locations"],
   });
   const { data: partners } = useQuery<CourierPartner[]>({
     queryKey: ["/api/partners"],
@@ -54,8 +72,8 @@ export function DelhiveryApiSettings() {
               Delhivery booking API
             </CardTitle>
             <CardDescription>
-              XGoo books Delhivery shipments with the REST API token from Delhivery One. The MCP JSON
-              in that same screen is for Cursor only and cannot create bookings.
+              XGoo books Delhivery shipments with the REST API token, and loads pickup addresses from
+              Delhivery One MCP so Hub shows registered warehouses instead of the store name.
             </CardDescription>
           </div>
           {status ? (
@@ -72,11 +90,11 @@ export function DelhiveryApiSettings() {
           <div className="flex gap-2 rounded-md border border-green-200 bg-green-50 p-3 text-green-900 dark:border-green-900/40 dark:bg-green-950/30 dark:text-green-200">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              Token and warehouse are in <code className="text-xs">.env</code> ({status.environment},
-              pickup <span className="font-medium">{status.pickupLocation}</span>
-              {status.clientName ? `, client ${status.clientName}` : ""}). That does not prove Delhivery
-              answered — use Test Delhivery connection. New Booking with Delhivery selected books the AWB
-              in the same step.
+              Token is in <code className="text-xs">.env</code> ({status.environment}
+              {status.clientName ? `, client ${status.clientName}` : ""}). Pickup locations come from
+              Delhivery One{status.mcpConfigured ? " MCP" : ""}
+              {status.pickupLocation ? ` (default warehouse ${status.pickupLocation})` : ""}. Test the
+              connection, then New Booking lists those warehouses.
             </p>
           </div>
         ) : (
@@ -88,6 +106,24 @@ export function DelhiveryApiSettings() {
             </p>
           </div>
         )}
+
+        {pickupCatalog?.locations?.length ? (
+          <div className="rounded-md border bg-muted/30 p-3">
+            <p className="mb-2 text-sm font-medium">
+              Pickup locations from Delhivery One ({pickupCatalog.source})
+            </p>
+            <ul className="space-y-2 text-sm">
+              {pickupCatalog.locations.map((row) => (
+                <li key={row.name}>
+                  <p className="font-medium">{row.name}</p>
+                  {row.address ? <p className="text-xs text-muted-foreground">{row.address}</p> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : pickupCatalog?.message ? (
+          <p className="text-sm text-amber-800 dark:text-amber-200">{pickupCatalog.message}</p>
+        ) : null}
 
         <ol className="list-decimal space-y-2 pl-5 text-muted-foreground">
           <li>

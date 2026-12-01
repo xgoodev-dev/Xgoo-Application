@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { UseFormReturn } from "react-hook-form";
 import {
   Box,
@@ -43,8 +44,16 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { ItemDescriptionLookup } from "./item-description-lookup";
+import {
+  CourierServiceabilityStatus,
+  extractIndianPincode,
+  useDelhiveryServiceability,
+} from "./courier-serviceability";
 import type { HubBookingFormData } from "./hub-booking-schema";
-import type { BranchWithServiceAreas, Office } from "@shared/schema";
+import type { BranchWithServiceAreas, Customer, Office } from "@shared/schema";
+import { SavedPartyLookup } from "@/components/bookings/saved-party-lookup";
+import { partyPayloadFromForm, upsertSavedParty } from "@/lib/saved-party";
+import { useToast } from "@/hooks/use-toast";
 
 const PACKAGING_TYPES = [
   { value: "cardboard", label: "Cardboard" },
@@ -75,26 +84,47 @@ function gmToKg(gm: string) {
   return String(n / 1000);
 }
 
-function applyPickupBranch(
+export type DelhiveryPickupLocation = {
+  name: string;
+  address: string;
+  addressLine1: string;
+  city: string;
+  state: string;
+  pin: string;
+  phone: string;
+  contactPerson: string;
+  status: string;
+  facilityCode: string | null;
+};
+
+type DelhiveryPickupLocationsResponse = {
+  locations: DelhiveryPickupLocation[];
+  source: "mcp" | "env";
+  message?: string;
+};
+
+function applyPickupWarehouse(
   form: UseFormReturn<HubBookingFormData>,
-  branch: BranchWithServiceAreas | undefined,
-  office: Office | undefined,
+  location: DelhiveryPickupLocation,
   sellerName?: string | null,
 ) {
-  if (!branch) return;
-  form.setValue("pickupLocationName", branch.name, { shouldDirty: true });
-  form.setValue("senderAddress", branch.address || office?.address || "", { shouldDirty: true });
-  form.setValue("senderCity", branch.city || office?.city || "", { shouldDirty: true });
-  form.setValue("senderState", branch.state || office?.state || "", { shouldDirty: true });
-  form.setValue("senderPincode", branch.pincode || office?.pincode || "", { shouldDirty: true });
-  if (branch.phone) form.setValue("senderPhone", branch.phone, { shouldDirty: true });
-  if (branch.email) form.setValue("senderEmail", branch.email, { shouldDirty: true });
-  form.setValue("senderName", sellerName || office?.name || branch.name, { shouldDirty: true });
+  form.setValue("pickupLocationName", location.name, { shouldDirty: true });
+  if (location.addressLine1 || location.address) {
+    form.setValue("senderAddress", location.addressLine1 || location.address, { shouldDirty: true });
+  }
+  if (location.city) form.setValue("senderCity", location.city, { shouldDirty: true });
+  if (location.state) form.setValue("senderState", location.state, { shouldDirty: true });
+  if (location.pin) form.setValue("senderPincode", location.pin, { shouldDirty: true });
+  if (location.phone) form.setValue("senderPhone", location.phone.replace(/^\+91/, ""), { shouldDirty: true });
+  form.setValue(
+    "senderName",
+    sellerName || location.contactPerson || location.name,
+    { shouldDirty: true },
+  );
 }
 
 export function DelhiveryOrderForm({
   form,
-  branches,
   office,
   sellerName,
   delhiveryPickupLocation,
@@ -107,11 +137,15 @@ export function DelhiveryOrderForm({
   submitting,
   submitLabel,
   submitPendingLabel,
+  customers,
+  onCustomerSelect,
   onRefreshRate,
 }: {
   form: UseFormReturn<HubBookingFormData>;
-  branches: BranchWithServiceAreas[] | undefined;
+  branches?: BranchWithServiceAreas[];
   office: Office | undefined;
+  customers?: Customer[];
+  onCustomerSelect?: (customer: Customer, party: "sender" | "receiver") => void;
   sellerName?: string | null;
   delhiveryPickupLocation?: string | null;
   boxRows: DelhiveryBoxRow[];
@@ -130,6 +164,14 @@ export function DelhiveryOrderForm({
   const [pickupQuery, setPickupQuery] = useState("");
   const [customerOpen, setCustomerOpen] = useState(false);
   const [billingSame, setBillingSame] = useState(true);
+  const [savingCustomer, setSavingCustomer] = useState(false);
+  const autoAppliedPickup = useRef(false);
+  const { toast } = useToast();
+
+  const { data: pickupCatalog, isLoading: pickupLoading } = useQuery<DelhiveryPickupLocationsResponse>({
+    queryKey: ["/api/integrations/delhivery/pickup-locations"],
+  });
+  const warehouses = pickupCatalog?.locations ?? [];
 
   const pickupName = form.watch("pickupLocationName");
   const senderName = form.watch("senderName");
@@ -143,48 +185,61 @@ export function DelhiveryOrderForm({
   const receiverPincode = form.watch("receiverPincode");
   const receiverCity = form.watch("receiverCity");
   const paymentType = form.watch("orderPaymentType");
+  const delhiveryPayment = paymentType === "cod" ? "cod" : "prepaid";
+  const { data: serviceability, isFetching: serviceabilityLoading } = useDelhiveryServiceability(
+    receiverPincode || "",
+    delhiveryPayment,
+  );
+  const appliedServicePin = useRef("");
   const serviceType = form.watch("serviceType");
   const products = form.watch("products");
   const weight = form.watch("weight");
   const numberOfPieces = form.watch("numberOfPieces");
 
+  useEffect(() => {
+    const pin = extractIndianPincode(receiverAddress || "");
+    if (pin && (form.getValues("receiverPincode") || "").replace(/\D/g, "").length !== 6) {
+      form.setValue("receiverPincode", pin, { shouldDirty: true });
+    }
+  }, [form, receiverAddress]);
+
+  useEffect(() => {
+    const pin = (receiverPincode || "").replace(/\D/g, "").slice(0, 6);
+    if (!serviceability?.serviceable || pin.length !== 6) return;
+    if (appliedServicePin.current === pin) return;
+    appliedServicePin.current = pin;
+    if (serviceability.city) form.setValue("receiverCity", serviceability.city, { shouldDirty: true });
+    if (serviceability.state) form.setValue("receiverState", serviceability.state, { shouldDirty: true });
+  }, [form, receiverPincode, serviceability]);
+
+  useEffect(() => {
+    if (!warehouses.length || autoAppliedPickup.current) return;
+    const current = (form.getValues("pickupLocationName") || "").trim().toLowerCase();
+    const match =
+      warehouses.find((row) => row.name.toLowerCase() === current) ||
+      warehouses.find((row) => row.name.toLowerCase() === (delhiveryPickupLocation || "").trim().toLowerCase()) ||
+      warehouses[0];
+    if (!match) return;
+    applyPickupWarehouse(form, match, sellerName);
+    autoAppliedPickup.current = true;
+  }, [warehouses, delhiveryPickupLocation, form, sellerName]);
+
   const pickupOptions = useMemo(() => {
-    const rows: { name: string; address: string; phone?: string; branch?: BranchWithServiceAreas }[] = [];
-    const seen = new Set<string>();
-    if (delhiveryPickupLocation && !seen.has(delhiveryPickupLocation.toLowerCase())) {
-      seen.add(delhiveryPickupLocation.toLowerCase());
-      const match = branches?.find((branch) => branch.name.toLowerCase() === delhiveryPickupLocation.toLowerCase());
-      rows.push({
-        name: delhiveryPickupLocation,
-        address: match
-          ? [match.address, match.city, match.pincode].filter(Boolean).join(", ")
-          : office
-            ? [office.address, office.city, office.pincode].filter(Boolean).join(", ")
-            : "",
-        phone: match?.phone || office?.phone || undefined,
-        branch: match,
-      });
-    }
-    for (const branch of branches || []) {
-      if (seen.has(branch.name.toLowerCase())) continue;
-      seen.add(branch.name.toLowerCase());
-      rows.push({
-        name: branch.name,
-        address: [branch.address, branch.city, branch.pincode].filter(Boolean).join(", "),
-        phone: branch.phone || undefined,
-        branch,
-      });
-    }
     const q = pickupQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(
-      (row) => row.name.toLowerCase().includes(q) || row.address.toLowerCase().includes(q),
+    if (!q) return warehouses;
+    return warehouses.filter(
+      (row) =>
+        row.name.toLowerCase().includes(q) ||
+        row.address.toLowerCase().includes(q) ||
+        row.pin.includes(q) ||
+        row.phone.includes(q),
     );
-  }, [branches, delhiveryPickupLocation, office, pickupQuery]);
+  }, [pickupQuery, warehouses]);
 
   const consigneeComplete = Boolean(
     receiverName?.trim() && receiverPhone?.trim() && receiverAddress?.trim() && receiverPincode?.trim(),
   );
+  const destinationReady = consigneeComplete && serviceability?.serviceable === true;
   const consigneeLabel = consigneeComplete
     ? `${receiverName} · ${receiverAddress}${receiverPincode ? ` · ${receiverPincode}` : ""}`
     : "";
@@ -235,8 +290,7 @@ export function DelhiveryOrderForm({
                               type="button"
                               className="w-full rounded-md px-2 py-2 text-left hover:bg-accent"
                               onClick={() => {
-                                if (row.branch) applyPickupBranch(form, row.branch, office, sellerName);
-                                else form.setValue("pickupLocationName", row.name, { shouldDirty: true });
+                                applyPickupWarehouse(form, row, sellerName);
                                 setPickupOpen(false);
                               }}
                             >
@@ -246,10 +300,22 @@ export function DelhiveryOrderForm({
                             </button>
                           </li>
                         ))}
-                        {pickupOptions.length === 0 ? (
-                          <li className="px-2 py-3 text-sm text-muted-foreground">No pickup location matches.</li>
+                        {pickupLoading ? (
+                          <li className="px-2 py-3 text-sm text-muted-foreground">Loading Delhivery pickup locations…</li>
+                        ) : pickupOptions.length === 0 ? (
+                          <li className="px-2 py-3 text-sm text-muted-foreground">
+                            {pickupCatalog?.message || "No Delhivery pickup location matches."}
+                          </li>
                         ) : null}
                       </ul>
+                      <a
+                        href="https://one.delhivery.com/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 block px-2 py-2 text-sm text-[#FF4907] hover:underline"
+                      >
+                        + Add new pickup location
+                      </a>
                     </PopoverContent>
                   </Popover>
                 </div>
@@ -263,6 +329,15 @@ export function DelhiveryOrderForm({
                       className="bg-muted/40"
                       data-testid="input-delhivery-consignee-summary"
                     />
+                    <SavedPartyLookup
+                      compact
+                      customers={customers}
+                      testId="saved-delhivery-consignee"
+                      placeholder="Search saved consignees"
+                      onSelect={(customer) => onCustomerSelect?.(customer, "receiver")}
+                      getSavePayload={() => partyPayloadFromForm(form.getValues(), "receiver")}
+                      onSaved={(customer) => onCustomerSelect?.(customer, "receiver")}
+                    />
                     <Button
                       type="button"
                       variant="outline"
@@ -273,12 +348,18 @@ export function DelhiveryOrderForm({
                       {consigneeComplete ? "Edit details" : "Add details +"}
                     </Button>
                   </div>
+                  {(receiverPincode || "").replace(/\D/g, "").length === 6 ? (
+                    <CourierServiceabilityStatus
+                      loading={serviceabilityLoading}
+                      status={serviceability}
+                    />
+                  ) : null}
                 </div>
               </div>
               <div className="mt-4 flex justify-end">
                 <Button
                   type="button"
-                  disabled={!consigneeComplete}
+                  disabled={!destinationReady}
                   onClick={() => setOpenSections((prev) => Array.from(new Set([...prev, "order"])))}
                   data-testid="button-delhivery-proceed"
                 >
@@ -592,7 +673,7 @@ export function DelhiveryOrderForm({
             <Calculator className="mr-2 h-4 w-4" />
             Rate calculator
           </Button>
-          <Button type="submit" disabled={submitting} data-testid="button-create-booking">
+          <Button type="submit" disabled={submitting || !destinationReady} data-testid="button-create-booking">
             {submitting ? submitPendingLabel : submitLabel}
           </Button>
         </div>
@@ -605,6 +686,14 @@ export function DelhiveryOrderForm({
             <SheetDescription>Address details used for this Delhivery consignee.</SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-4">
+            <SavedPartyLookup
+              customers={customers}
+              testId="saved-delhivery-sheet"
+              placeholder="Search saved consignees"
+              onSelect={(customer) => onCustomerSelect?.(customer, "receiver")}
+              getSavePayload={() => partyPayloadFromForm(form.getValues(), "receiver")}
+              onSaved={(customer) => onCustomerSelect?.(customer, "receiver")}
+            />
             <p className="flex items-center gap-2 text-sm font-semibold">
               <MapPin className="h-4 w-4" />
               Address Details
@@ -659,7 +748,13 @@ export function DelhiveryOrderForm({
                 <FormItem>
                   <FormLabel>Address</FormLabel>
                   <FormControl>
-                    <Textarea {...field} placeholder="Enter address" className="resize-none" data-testid="input-delhivery-customer-address" />
+                    <Textarea
+                      {...field}
+                      autoComplete="street-address"
+                      placeholder="Enter address"
+                      className="resize-none"
+                      data-testid="input-delhivery-customer-address"
+                    />
                   </FormControl>
                   <p className="text-xs text-muted-foreground">This will be used in the invoices that you will print</p>
                   <FormMessage />
@@ -673,10 +768,21 @@ export function DelhiveryOrderForm({
                 <FormItem>
                   <FormLabel>Pincode</FormLabel>
                   <FormControl>
-                    <Input {...field} placeholder="Enter pincode" data-testid="input-delhivery-customer-pin" />
+                    <Input
+                      {...field}
+                      autoComplete="postal-code"
+                      inputMode="numeric"
+                      placeholder="Enter pincode"
+                      data-testid="input-delhivery-customer-pin"
+                    />
                   </FormControl>
                 </FormItem>
               )}
+            />
+            <CourierServiceabilityStatus
+              loading={serviceabilityLoading && (receiverPincode || "").replace(/\D/g, "").length === 6}
+              status={(receiverPincode || "").replace(/\D/g, "").length === 6 ? serviceability : null}
+              idleLabel="Enter the 6-digit pincode to check Delhivery serviceability."
             />
             <FormField
               control={form.control}
@@ -701,11 +807,32 @@ export function DelhiveryOrderForm({
             </Button>
             <Button
               type="button"
-              disabled={!consigneeComplete}
-              onClick={() => setCustomerOpen(false)}
+              disabled={!destinationReady || savingCustomer}
+              onClick={() => {
+                void (async () => {
+                  const payload = partyPayloadFromForm(form.getValues(), "receiver");
+                  if (payload) {
+                    setSavingCustomer(true);
+                    try {
+                      const saved = await upsertSavedParty(payload);
+                      onCustomerSelect?.(saved, "receiver");
+                    } catch (error) {
+                      toast({
+                        title: "Could not save consignee",
+                        description: error instanceof Error ? error.message : "Details are still on this form.",
+                        variant: "destructive",
+                      });
+                      setSavingCustomer(false);
+                      return;
+                    }
+                    setSavingCustomer(false);
+                  }
+                  setCustomerOpen(false);
+                })();
+              }}
               data-testid="button-delhivery-save-customer"
             >
-              Add customer details
+              {savingCustomer ? "Saving..." : "Save customer details"}
             </Button>
           </SheetFooter>
         </SheetContent>

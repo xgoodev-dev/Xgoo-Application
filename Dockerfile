@@ -34,7 +34,8 @@ ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
     VITE_DEFAULT_OFFICE_SLUG=$VITE_DEFAULT_OFFICE_SLUG \
     VITE_SITE_URL=$VITE_SITE_URL \
     VITE_META_PIXEL_ID=$VITE_META_PIXEL_ID \
-    VITE_WHATSAPP_NUMBER=$VITE_WHATSAPP_NUMBER
+    VITE_WHATSAPP_NUMBER=$VITE_WHATSAPP_NUMBER \
+    NODE_OPTIONS=--max-old-space-size=2048
 
 # Build: Vite compiles client → dist/public, esbuild bundles server → dist/index.cjs
 RUN npm run build
@@ -46,12 +47,12 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3005
 
-# Install only production deps (skip devDeps and optional native modules)
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --omit=optional && npm cache clean --force
-
-# Copy the compiled application from builder
+# Copy from builder first so this stage cannot run in parallel with Vite
+# (parallel npm ci + vite was OOMing the Dokploy host and showing as Cancelled).
+COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY --from=builder /app/dist ./dist
+
+RUN npm ci --omit=dev --omit=optional && npm cache clean --force
 
 # Create uploads directory and set permissions for node non-root user
 RUN mkdir -p /app/uploads && chown -R node:node /app

@@ -1,0 +1,606 @@
+import { randomUUID } from "crypto";
+
+export interface DelhiveryPickupLocation {
+  name: string;
+  address: string;
+  addressLine1: string;
+  city: string;
+  state: string;
+  pin: string;
+  phone: string;
+  contactPerson: string;
+  status: string;
+  facilityCode: string | null;
+}
+
+export interface DelhiveryPickupLocationsResult {
+  locations: DelhiveryPickupLocation[];
+  source: "mcp" | "env";
+  message?: string;
+}
+
+interface D1McpConfig {
+  clientId: string;
+  clientSecret: string;
+  authUrl: string;
+  realm: string;
+  clientCms: string;
+  mcpUrl: string;
+  userEmail: string;
+}
+
+let cachedToken: { value: string; expiresAt: number } | null = null;
+let cachedLocations: { at: number; result: DelhiveryPickupLocationsResult } | null = null;
+
+const LOCATIONS_TTL_MS = 60_000;
+
+function envTrim(name: string): string {
+  return process.env[name]?.trim() || "";
+}
+
+export function getDelhiveryOneMcpConfig(): D1McpConfig | null {
+  const clientId = envTrim("D1_CLIENT_ID");
+  const clientSecret = envTrim("D1_CLIENT_SECRET");
+  const authUrl = envTrim("D1_AUTH_URL");
+  const realm = envTrim("D1_REALM");
+  const clientCms = envTrim("D1_CLIENT_CMS");
+  const mcpUrl = envTrim("D1_MCP_URL");
+  if (!clientId || !clientSecret || !authUrl || !realm || !clientCms || !mcpUrl) return null;
+  if (!authUrl.startsWith("https://") || !mcpUrl.startsWith("https://")) return null;
+  return {
+    clientId,
+    clientSecret,
+    authUrl: authUrl.replace(/\/$/, ""),
+    realm,
+    clientCms,
+    mcpUrl,
+    userEmail: envTrim("D1_USER_EMAIL") || "--",
+  };
+}
+
+export function delhiveryOneMcpConfigured(): boolean {
+  return Boolean(getDelhiveryOneMcpConfig());
+}
+
+function parseSseOrJson(text: string): Record<string, unknown> {
+  for (const line of text.split("\n")) {
+    if (line.startsWith("data: ")) {
+      return JSON.parse(line.slice(6)) as Record<string, unknown>;
+    }
+  }
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+async function mintD1AccessToken(config: D1McpConfig): Promise<string> {
+  if (cachedToken && Date.now() < cachedToken.expiresAt - 30_000) {
+    return cachedToken.value;
+  }
+  const tokenUrl = `${config.authUrl}/realms/${config.realm}/protocol/openid-connect/token`;
+  const res = await fetch(tokenUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const parsed = (await res.json()) as { access_token?: string; expires_in?: number; error?: string };
+  if (!res.ok || !parsed.access_token) {
+    throw new Error(`Delhivery One sign-in failed (${res.status}).`);
+  }
+  cachedToken = {
+    value: parsed.access_token,
+    expiresAt: Date.now() + (parsed.expires_in ?? 300) * 1000,
+  };
+  return parsed.access_token;
+}
+
+async function callD1McpTool(
+  config: D1McpConfig,
+  name: string,
+  arguments_: Record<string, unknown>,
+): Promise<unknown> {
+  const token = await mintD1AccessToken(config);
+  const res = await fetch(config.mcpUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "x-hq-client-id": config.clientCms,
+      "X-UCP-User-Email": config.userEmail,
+      "X-UCP-Realm": config.realm,
+      "X-Request-ID": randomUUID(),
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: arguments_ },
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Delhivery One MCP returned HTTP ${res.status}.`);
+  }
+  const payload = parseSseOrJson(text);
+  const error = payload.error as { message?: string } | undefined;
+  if (error?.message) throw new Error(error.message);
+  const result = payload.result as { content?: Array<{ text?: string }>; isError?: boolean } | undefined;
+  const content = result?.content?.[0]?.text;
+  if (!content) return result ?? payload;
+  if (result?.isError) throw new Error(content);
+  try {
+    return JSON.parse(content) as unknown;
+  } catch {
+    return content;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function asString(value: unknown): string {
+  if (value == null) return "";
+  return String(value).trim();
+}
+
+function normalizeFacility(row: unknown): DelhiveryPickupLocation | null {
+  const rec = asRecord(row);
+  if (!rec) return null;
+  const address = asRecord(rec.address);
+  const name = asString(rec.facility_name) || asString(rec.name) || asString(address?.facility_name);
+  if (!name) return null;
+  const addressLine1 =
+    asString(address?.address_line1) || asString(rec.address_line1) || asString(rec.address);
+  const city = asString(address?.city) || asString(rec.city);
+  const state = asString(address?.state) || asString(rec.state);
+  const pin = asString(address?.pin_code) || asString(rec.pin_code) || asString(rec.pin);
+  const phone = asString(address?.phone) || asString(rec.phone);
+  const contactPerson = asString(address?.contact_person) || asString(rec.contact_person);
+  const line = [addressLine1, city, state, pin].filter(Boolean).join(", ");
+  return {
+    name,
+    address: line,
+    addressLine1,
+    city,
+    state,
+    pin,
+    phone,
+    contactPerson,
+    status: asString(rec.status) || "ACTIVE",
+    facilityCode: asString(rec.facility_code) || null,
+  };
+}
+
+function extractFacilities(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  const rec = asRecord(payload);
+  if (!rec) return [];
+  if (Array.isArray(rec.results)) return rec.results;
+  if (Array.isArray(rec.data)) return rec.data;
+  if (Array.isArray(rec.locations)) return rec.locations;
+  return [];
+}
+
+async function listPickupLocationsFromMcp(config: D1McpConfig): Promise<DelhiveryPickupLocation[]> {
+  const rows: DelhiveryPickupLocation[] = [];
+  const seen = new Set<string>();
+  const pageSize = 50;
+  for (let page = 1; page <= 10; page += 1) {
+    const payload = await callD1McpTool(config, "list-pickup-locations", {
+      search_on: ["facility_name"],
+      search_term: "",
+      page_size: pageSize,
+      page,
+      field: "created_at",
+      direction: "DESC",
+      op: "GTE",
+      value: "2000-01-01T00:00:00+05:30",
+      range_updated_at_op: "GTE",
+      range_updated_at_value: "2000-01-01T00:00:00+05:30",
+      search_type: "CONTAINS",
+      filter_facility_status: ["ACTIVE"],
+    });
+    const batch = extractFacilities(payload)
+      .map(normalizeFacility)
+      .filter((row): row is DelhiveryPickupLocation => Boolean(row));
+    for (const loc of batch) {
+      const key = loc.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push(loc);
+    }
+    if (batch.length < pageSize) break;
+  }
+  return rows;
+}
+
+function envFallbackLocation(): DelhiveryPickupLocation | null {
+  const name = envTrim("DELHIVERY_PICKUP_LOCATION");
+  if (!name) return null;
+  return {
+    name,
+    address: "",
+    addressLine1: "",
+    city: "",
+    state: "",
+    pin: "",
+    phone: "",
+    contactPerson: "",
+    status: "ACTIVE",
+    facilityCode: null,
+  };
+}
+
+export async function listDelhiveryPickupLocations(): Promise<DelhiveryPickupLocationsResult> {
+  if (cachedLocations && Date.now() - cachedLocations.at < LOCATIONS_TTL_MS) {
+    return cachedLocations.result;
+  }
+  const mcp = getDelhiveryOneMcpConfig();
+  if (mcp) {
+    try {
+      const locations = await listPickupLocationsFromMcp(mcp);
+      const result: DelhiveryPickupLocationsResult = {
+        locations,
+        source: "mcp",
+        message: locations.length
+          ? undefined
+          : "Delhivery One returned no active pickup locations for this account.",
+      };
+      cachedLocations = { at: Date.now(), result };
+      return result;
+    } catch (error) {
+      console.warn("[delhivery] MCP pickup locations failed", error instanceof Error ? error.message : error);
+    }
+  }
+  const fallback = envFallbackLocation();
+  const result: DelhiveryPickupLocationsResult = {
+    locations: fallback ? [fallback] : [],
+    source: "env",
+    message: mcp
+      ? "Could not load pickup locations from Delhivery One. Using the warehouse name in .env."
+      : "Add Delhivery One MCP credentials to .env so Hub can list registered pickup locations.",
+  };
+  cachedLocations = { at: Date.now(), result };
+  return result;
+}
+
+export type DelhiveryOneTrackScan = {
+  status: string;
+  location: string | null;
+  at: string | null;
+  instructions: string | null;
+};
+
+export type DelhiveryOneTrackResult = {
+  awb: string;
+  status: string;
+  origin: string | null;
+  destination: string | null;
+  orderNumber: string | null;
+  scans: DelhiveryOneTrackScan[];
+};
+
+function locationFromStatus(status: string): string | null {
+  const match = status.match(/\bat\s+(.+)$/i);
+  return match?.[1]?.trim() || null;
+}
+
+function extractSearchResults(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload;
+  const rec = asRecord(payload);
+  if (!rec) return [];
+  if (Array.isArray(rec.results)) return rec.results;
+  const data = asRecord(rec.data);
+  if (Array.isArray(data?.results)) return data.results;
+  return [];
+}
+
+function cityFromAddress(value: unknown): string {
+  const rec = asRecord(value);
+  if (!rec) return "";
+  return asString(rec.city) || asString(rec.pin_code);
+}
+
+export type DelhiveryOneListedShipment = {
+  awb: string;
+  orderNumber: string | null;
+  status: string;
+  paymentMode: string | null;
+  shippingMode: string | null;
+  productDescription: string | null;
+  pickupLocationName: string | null;
+  weightKg: number;
+  pieces: number;
+  codAmount: number | null;
+  grandTotal: number | null;
+  currency: string;
+  senderName: string;
+  senderPhone: string;
+  senderAddress: string;
+  senderCity: string;
+  senderState: string;
+  senderPincode: string;
+  receiverName: string;
+  receiverPhone: string;
+  receiverAddress: string;
+  receiverCity: string;
+  receiverState: string;
+  receiverPincode: string;
+  manifestedAt: string | null;
+};
+
+function addressLine(value: unknown): {
+  name: string;
+  phone: string;
+  address: string;
+  city: string;
+  state: string;
+  pin: string;
+} {
+  const rec = asRecord(value) || {};
+  const first = asString(rec.first_name);
+  const last = asString(rec.last_name);
+  const name = [first, last].filter(Boolean).join(" ").trim();
+  const line1 = asString(rec.address_line1);
+  const line2 = asString(rec.address_line2);
+  return {
+    name,
+    phone: asString(rec.phone),
+    address: [line1, line2].filter(Boolean).join(", "),
+    city: asString(rec.city),
+    state: asString(rec.state),
+    pin: asString(rec.pin_code),
+  };
+}
+
+function weightKgFromRow(row: Record<string, unknown>): number {
+  const boxes = Array.isArray(row.box_list) ? row.box_list : [];
+  const firstBox = asRecord(boxes[0]);
+  const raw =
+    Number(row.client_total_weight) ||
+    Number(firstBox?.weight) ||
+    0;
+  if (!Number.isFinite(raw) || raw <= 0) return 0.5;
+  const unit = asString(firstBox?.weight_unit).toUpperCase();
+  if (unit === "GM" || unit === "G" || raw >= 20) return Math.round((raw / 1000) * 1000) / 1000;
+  return raw;
+}
+
+function moneyFromRow(value: unknown): number | null {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
+function mapListedShipment(row: Record<string, unknown>): DelhiveryOneListedShipment | null {
+  const awb = asString(row.awb_number) || asString(row.master_wbn_number);
+  if (!awb) return null;
+  const origin = addressLine(row.origin_address);
+  const seller = addressLine(row.seller_address);
+  const shipping = addressLine(row.shipping_address);
+  const senderName =
+    asString(row.seller_name) || seller.name || origin.name || asString(row.pickup_location_name) || "Delhivery shipper";
+  const receiverName =
+    shipping.name ||
+    [asString(row.customer_first_name), asString(row.customer_last_name)].filter(Boolean).join(" ") ||
+    "Consignee";
+  const pieces = Math.max(1, Number(row.box_count) || Number(row.item_quantity) || 1);
+  const firstBox = asRecord(Array.isArray(row.box_list) ? row.box_list[0] : null);
+  return {
+    awb,
+    orderNumber: asString(row.order_number) || null,
+    status: asString(row.unmapped_shipment_status) || asString(row.shipment_status) || "Manifested",
+    paymentMode: asString(row.payment_mode) || null,
+    shippingMode: asString(firstBox?.shipping_mode) || null,
+    productDescription: asString(row.product_description) || null,
+    pickupLocationName: asString(row.pickup_location_name) || null,
+    weightKg: weightKgFromRow(row),
+    pieces,
+    codAmount: moneyFromRow(row.cod_amount),
+    grandTotal: moneyFromRow(row.grand_total_value),
+    currency: asString(row.currency) || "INR",
+    senderName,
+    senderPhone: seller.phone || origin.phone || "0000000000",
+    senderAddress: seller.address || origin.address || asString(row.pickup_location_name) || "Pickup location",
+    senderCity: seller.city || origin.city,
+    senderState: seller.state || origin.state,
+    senderPincode: seller.pin || origin.pin,
+    receiverName,
+    receiverPhone: shipping.phone || asString(row.customer_phone) || "0000000000",
+    receiverAddress:
+      shipping.address ||
+      [shipping.city, shipping.state, shipping.pin].filter(Boolean).join(", ") ||
+      asString(row.destination) ||
+      "Consignee address",
+    receiverCity: shipping.city || asString(row.consignee_city),
+    receiverState: shipping.state,
+    receiverPincode: shipping.pin || asString(row.consignee_pincode),
+    manifestedAt: row.manifest_at != null ? String(row.manifest_at) : null,
+  };
+}
+
+function isoDaysAgo(days: number): string {
+  const d = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T00:00:00+05:30`;
+}
+
+/** Recent Delhivery One shipments for Hub import (domestic forward). */
+export async function listDelhiveryOneShipments(options?: {
+  days?: number;
+  pageSize?: number;
+  maxPages?: number;
+}): Promise<DelhiveryOneListedShipment[]> {
+  const config = getDelhiveryOneMcpConfig();
+  if (!config) return [];
+  const days = Math.min(365, Math.max(1, options?.days ?? 90));
+  const pageSize = Math.min(100, Math.max(10, options?.pageSize ?? 50));
+  const maxPages = Math.min(40, Math.max(1, options?.maxPages ?? 20));
+  const rangeStart = isoDaysAgo(days);
+  const out: DelhiveryOneListedShipment[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; page <= maxPages; page += 1) {
+    const payload = await callD1McpTool(config, "shipment-search", {
+      search_on: ["wbn"],
+      search_term: "",
+      search_type: "CONTAINS",
+      page_size: pageSize,
+      page,
+      field: "manifested_at",
+      direction: "DESC",
+      op: "GTE",
+      value: rangeStart,
+      range_updated_at_op: "GTE",
+      range_updated_at_value: rangeStart,
+      range_manifested_at_op: "GTE",
+      range_manifested_at_value: rangeStart,
+      range_estimated_delivery_date_op: "GTE",
+      range_estimated_delivery_date_value: "2000-01-01T00:00:00+05:30",
+      range_shipped_at_op: "GTE",
+      range_shipped_at_value: "2000-01-01T00:00:00+05:30",
+      range_dispatch_count_op: "GTE",
+      range_dispatch_count_value: 0,
+      filter_shipment_type: ["FORWARD"],
+      filter_only_master_wbn: true,
+    });
+    const batch = extractSearchResults(payload)
+      .map((row) => asRecord(row))
+      .filter((row): row is Record<string, unknown> => Boolean(row))
+      .map(mapListedShipment)
+      .filter((row): row is DelhiveryOneListedShipment => Boolean(row));
+    for (const row of batch) {
+      if (seen.has(row.awb)) continue;
+      seen.add(row.awb);
+      out.push(row);
+    }
+    if (batch.length < pageSize) break;
+  }
+  return out;
+}
+
+export async function searchDelhiveryOneShipment(query: string): Promise<DelhiveryOneTrackResult | null> {
+  const config = getDelhiveryOneMcpConfig();
+  if (!config) return null;
+  const q = query.trim();
+  if (!q) return null;
+  const rangeStart = "2000-01-01T00:00:00+05:30";
+  const payload = await callD1McpTool(config, "shipment-search", {
+    search_on: ["oid", "wbn"],
+    search_term: q,
+    search_type: "CONTAINS",
+    page_size: 10,
+    page: 1,
+    field: "manifested_at",
+    direction: "DESC",
+    op: "GTE",
+    value: rangeStart,
+    range_updated_at_op: "GTE",
+    range_updated_at_value: rangeStart,
+    range_manifested_at_op: "GTE",
+    range_manifested_at_value: rangeStart,
+    range_estimated_delivery_date_op: "GTE",
+    range_estimated_delivery_date_value: rangeStart,
+    range_shipped_at_op: "GTE",
+    range_shipped_at_value: rangeStart,
+    range_dispatch_count_op: "GTE",
+    range_dispatch_count_value: 0,
+    filter_order_id: [q],
+  });
+  const rows = extractSearchResults(payload);
+  const match =
+    rows
+      .map((row) => asRecord(row))
+      .find((row) => {
+        if (!row) return false;
+        const order = asString(row.order_number);
+        const awb = asString(row.awb_number);
+        return order === q || awb === q || order.includes(q) || awb.includes(q);
+      }) || asRecord(rows[0]);
+  if (!match) return null;
+  const awb = asString(match.awb_number);
+  const originAddr = asRecord(match.origin_address);
+  const shippingAddr = asRecord(match.shipping_address);
+  const origin =
+    cityFromAddress(originAddr) ||
+    asString(match.pickup_location_name) ||
+    asString(originAddr?.city);
+  const destination =
+    asString(match.destination) ||
+    cityFromAddress(shippingAddr) ||
+    [asString(shippingAddr?.first_name), asString(shippingAddr?.city)].filter(Boolean).join(", ");
+  const status =
+    asString(match.unmapped_shipment_status) ||
+    asString(match.shipment_status) ||
+    asString(match.last_update);
+  if (!awb && !status) return null;
+  return {
+    awb,
+    status,
+    origin: origin || null,
+    destination: destination || null,
+    orderNumber: asString(match.order_number) || q,
+    scans: status
+      ? [
+          {
+            status,
+            location: destination || origin || null,
+            at: match.manifest_at != null ? String(match.manifest_at) : null,
+            instructions: asString(match.last_update) || asString(match.remarks) || null,
+          },
+        ]
+      : [],
+  };
+}
+
+export async function trackDelhiveryOneAwb(awb: string): Promise<DelhiveryOneTrackResult | null> {
+  const config = getDelhiveryOneMcpConfig();
+  if (!config) return null;
+  const waybill = awb.trim();
+  if (!waybill) return null;
+
+  const [historyRaw, detailsRaw] = await Promise.allSettled([
+    callD1McpTool(config, "get-awb-transit-history", { awb_number: waybill }),
+    callD1McpTool(config, "get-shipment-details-by-awb", { awb_number: waybill }),
+  ]);
+
+  const history = historyRaw.status === "fulfilled" ? asRecord(historyRaw.value) : null;
+  const details = detailsRaw.status === "fulfilled" ? asRecord(detailsRaw.value) : null;
+  if (!history && !details) return null;
+
+  const transit = Array.isArray(history?.transit_history) ? history.transit_history : [];
+  const scans: DelhiveryOneTrackScan[] = transit.map((row) => {
+    const rec = asRecord(row) ?? {};
+    const status = asString(rec.status) || asString(rec.remarks);
+    return {
+      status,
+      location: locationFromStatus(status),
+      at: asString(rec.transit_at_string) || (rec.transit_at != null ? String(rec.transit_at) : null),
+      instructions: asString(rec.remarks) || null,
+    };
+  });
+
+  const status =
+    asString(history?.delivery_status) ||
+    asString(details?.shipment_status) ||
+    asString(details?.last_update) ||
+    scans[scans.length - 1]?.status ||
+    "";
+  if (!status && scans.length === 0) return null;
+
+  return {
+    awb: asString(details?.awb_number) || waybill,
+    status,
+    origin: asString(details?.origin) || null,
+    destination: asString(details?.destination) || null,
+    orderNumber: asString(details?.order_number) || null,
+    scans,
+  };
+}

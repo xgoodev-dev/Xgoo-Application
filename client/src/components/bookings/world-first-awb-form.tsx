@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SavedPartyLookup } from "@/components/bookings/saved-party-lookup";
+import { partyPayloadFromForm } from "@/lib/saved-party";
 import { Textarea } from "@/components/ui/textarea";
 import {
   FormControl,
@@ -28,15 +29,24 @@ import { cn } from "@/lib/utils";
 import {
   emptyHubProduct,
   HUB_CURRENCIES,
-  HUB_DESTINATION_COUNTRIES,
   HUB_INCO_TERMS,
   parseNum,
   productLineValue,
 } from "@shared/hub-booking";
-import { volumetricKg, WORLD_FIRST_DOCUMENT_TYPES, WORLD_FIRST_EXPORT_REASONS } from "@shared/world-first-hsn";
+import {
+  formatWorldFirstItemDescription,
+  normalizeWorldFirstHsn,
+  sortWorldFirstItemsFoodFirst,
+  stripWorldFirstGiftDescription,
+  volumetricKg,
+  WORLD_FIRST_DOCUMENT_TYPES,
+  WORLD_FIRST_EXPORT_REASONS,
+} from "@shared/world-first-hsn";
 import {
   findWorldFirstMaster,
   servicesForVendor,
+  worldFirstCountryIso,
+  WORLD_FIRST_COUNTRY_DESTINATIONS,
   WORLD_FIRST_DESTINATIONS,
   WORLD_FIRST_PRODUCTS,
   WORLD_FIRST_STATIONS,
@@ -45,6 +55,7 @@ import {
 import type { CourierPartner, Customer, Office } from "@shared/schema";
 import { useSidebar } from "@/components/ui/sidebar";
 import { ItemDescriptionLookup } from "./item-description-lookup";
+import { CourierServiceabilityStatus, usePostalLookup, useWorldFirstServiceability } from "./courier-serviceability";
 import { HubBookingScopeToggle } from "./hub-booking-fields";
 import { WorldFirstMasterLookup } from "./world-first-master-lookup";
 import { WorldFirstWalletBar } from "./world-first-wallet-bar";
@@ -110,8 +121,44 @@ function roundKg(value: number) {
   return Math.round(value * 1000) / 1000;
 }
 
+function formatKg(value: number) {
+  if (!Number.isFinite(value) || value <= 0) return "0";
+  if (value > 10_000) return "0";
+  return String(roundKg(value));
+}
+
+const EMPTY_PIECE_DRAFT = {
+  weight: "",
+  numberOfPieces: "1",
+  length: "",
+  width: "",
+  height: "",
+};
+
 function filled(value?: string | null) {
   return Boolean((value || "").trim());
+}
+
+function applyWorldFirstDestination(form: UseFormReturn<HubBookingFormData>, row: { name: string; code: string }) {
+  form.setValue("destinationCode", row.code, { shouldDirty: true });
+  const iso = worldFirstCountryIso(row.code) || worldFirstCountryIso(row.name);
+  if (iso) {
+    form.setValue("destinationCountry", row.name, { shouldDirty: true });
+    form.setValue("receiverCountry", row.name, { shouldDirty: true });
+    form.setValue("shipmentType", iso === "IN" ? "domestic" : "international", {
+      shouldDirty: true,
+    });
+    const currentCity = form.getValues("receiverCity");
+    const currentAsDest = findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, currentCity);
+    if (currentAsDest && worldFirstCountryIso(currentAsDest.code)) {
+      form.setValue("receiverCity", "", { shouldDirty: true });
+    }
+    return;
+  }
+  form.setValue("receiverCity", row.name, { shouldDirty: true });
+  form.setValue("destinationCountry", "", { shouldDirty: true });
+  form.setValue("receiverCountry", "India", { shouldDirty: true });
+  form.setValue("shipmentType", "domestic", { shouldDirty: true });
 }
 
 function phoneReady(value?: string | null) {
@@ -138,9 +185,9 @@ export function WorldFirstAwbForm({
   office: Office | undefined;
   partner?: CourierPartner;
   customers?: Customer[];
-  onCustomerSelect?: (customerId: string) => void;
+  onCustomerSelect?: (customer: Customer, party: "sender" | "receiver") => void;
   pieceRows: WorldFirstPieceRow[];
-  onAddPiece: () => void;
+  onAddPiece: (seed?: Partial<Omit<WorldFirstPieceRow, "id" | "isPrimary">>) => void;
   onRemovePiece: (id: string) => void;
   onChangePiece: (id: string, field: keyof Omit<WorldFirstPieceRow, "id" | "isPrimary">, value: string) => void;
   maxLength: number;
@@ -164,8 +211,8 @@ export function WorldFirstAwbForm({
     return `${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
   });
   const [division, setDivision] = useState("5000");
-  const [companyOpen, setCompanyOpen] = useState(false);
-  const [companyQuery, setCompanyQuery] = useState("");
+  const [pieceDraft, setPieceDraft] = useState(EMPTY_PIECE_DRAFT);
+  const sanitizedExplodedWeight = useRef(false);
   const [charges, setCharges] = useState<ChargeRow[]>([
     {
       id: "freight",
@@ -205,15 +252,36 @@ export function WorldFirstAwbForm({
   const orderDate = form.watch("orderDate");
   const senderAddress = form.watch("senderAddress");
   const senderPhone = form.watch("senderPhone");
+  const senderPincode = form.watch("senderPincode");
   const receiverName = form.watch("receiverName");
   const receiverAddress = form.watch("receiverAddress");
   const receiverPincode = form.watch("receiverPincode");
   const receiverState = form.watch("receiverState");
   const receiverPhone = form.watch("receiverPhone");
   const receiverAlternatePhone = form.watch("receiverAlternatePhone");
-  const destinationCountry = form.watch("destinationCountry") || form.watch("receiverCountry");
+  const destinationCountry = form.watch("destinationCountry");
+  const destinationCode = form.watch("destinationCode");
   const partnerProduct = form.watch("partnerProduct");
   const originCode = form.watch("originCode");
+  const originStation =
+    findWorldFirstMaster(WORLD_FIRST_STATIONS, originCode) ||
+    findWorldFirstMaster(WORLD_FIRST_STATIONS, senderCity);
+  const destinationStation =
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, destinationCode) ||
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, destinationCountry);
+  const serviceabilityCountry =
+    worldFirstCountryIso(destinationCode) ||
+    worldFirstCountryIso(destinationCountry) ||
+    worldFirstCountryIso(destinationStation?.code) ||
+    worldFirstCountryIso(destinationStation?.name) ||
+    (/^\d{5}(-\d{4})?$/.test((receiverPincode || "").trim()) ? "US" : "");
+  const { data: wfServiceability, isFetching: wfServiceabilityLoading } = useWorldFirstServiceability({
+    country: serviceabilityCountry,
+    pincode: receiverPincode || "",
+  });
+  const { data: shipperPlace } = usePostalLookup("IN", senderPincode || "");
+  const appliedConsigneePin = useRef("");
+  const appliedShipperPin = useRef("");
   const paymentMode = form.watch("paymentMode");
   const performaLine = (products || [])[0];
 
@@ -224,18 +292,82 @@ export function WorldFirstAwbForm({
     }
   }, [form, partnerService, vendorServices]);
 
+  useEffect(() => {
+    const pin = (receiverPincode || "").trim();
+    if (!/^\d{5}(-\d{4})?$/.test(pin)) return;
+    const currentIso =
+      worldFirstCountryIso(form.getValues("destinationCode")) ||
+      worldFirstCountryIso(form.getValues("destinationCountry"));
+    if (currentIso && currentIso !== "IN") return;
+    const us = findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, "US");
+    if (!us) return;
+    applyWorldFirstDestination(form, us);
+    appliedConsigneePin.current = "";
+  }, [form, receiverPincode]);
+
+  useEffect(() => {
+    const pin = (receiverPincode || "").trim();
+    if (!wfServiceability?.serviceable || !pin) return;
+    const appliedKey = `${serviceabilityCountry}:${pin}`;
+    if (appliedConsigneePin.current === appliedKey) return;
+    if (!wfServiceability.city && !wfServiceability.state) return;
+    appliedConsigneePin.current = appliedKey;
+    const currentCity = form.getValues("receiverCity");
+    const cityAsCountry = findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, currentCity);
+    if (
+      wfServiceability.city &&
+      (!currentCity || (cityAsCountry && worldFirstCountryIso(cityAsCountry.code)))
+    ) {
+      form.setValue("receiverCity", wfServiceability.city, { shouldDirty: true });
+    }
+    if (wfServiceability.state) {
+      form.setValue("receiverState", wfServiceability.state, { shouldDirty: true });
+    }
+  }, [form, receiverPincode, serviceabilityCountry, wfServiceability]);
+
+  useEffect(() => {
+    const pin = (senderPincode || "").replace(/\D/g, "").slice(0, 6);
+    if (pin.length !== 6 || !shipperPlace) return;
+    if (appliedShipperPin.current === pin) return;
+    appliedShipperPin.current = pin;
+    if (shipperPlace.city) form.setValue("senderCity", shipperPlace.city, { shouldDirty: true });
+    if (shipperPlace.state) form.setValue("senderState", shipperPlace.state, { shouldDirty: true });
+  }, [form, senderPincode, shipperPlace]);
+
+  useEffect(() => {
+    if ((receiverPhone || "").trim() || !phoneReady(receiverAlternatePhone)) return;
+    form.setValue("receiverPhone", (receiverAlternatePhone || "").replace(/\D/g, "").slice(-10), {
+      shouldDirty: true,
+    });
+  }, [form, receiverAlternatePhone, receiverPhone]);
+
   const pieceStats = useMemo(() => {
     const div = parseNum(division) || 5000;
     return pieceRows.map((row) => {
       const pcs = Math.max(1, parseNum(row.numberOfPieces) || 1);
-      const actualPc = parseNum(row.weight);
+      const actualPcRaw = parseNum(row.weight);
+      const actualPc = actualPcRaw > 5_000 ? 0 : actualPcRaw;
       const vol = roundKg(volumetricKg(parseNum(row.length), parseNum(row.width), parseNum(row.height), pcs, div));
       const actual = roundKg(actualPc * pcs);
       return { ...row, pcs, actualPc, actual, vol, chrg: Math.max(actual, vol) };
     });
   }, [pieceRows, division]);
 
-  const totalActual = pieceStats.reduce((sum, row) => sum + row.actual, 0) || totalWeight;
+  const draftPcs = Math.max(1, parseNum(pieceDraft.numberOfPieces) || 1);
+  const draftActualPc = parseNum(pieceDraft.weight);
+  const draftVol = roundKg(
+    volumetricKg(
+      parseNum(pieceDraft.length),
+      parseNum(pieceDraft.width),
+      parseNum(pieceDraft.height),
+      draftPcs,
+      parseNum(division) || 5000,
+    ),
+  );
+  const draftActual = roundKg(draftActualPc * draftPcs);
+  const draftChrg = Math.max(draftActual, draftVol);
+
+  const totalActual = pieceStats.reduce((sum, row) => sum + row.actual, 0);
   const totalVol = pieceStats.reduce((sum, row) => sum + row.vol, 0);
   const chargeWeight = Math.max(totalActual, totalVol);
   const { data: liveRate, isFetching: rateLoading, isError: rateError, error: rateQueryError } = useQuery({
@@ -255,7 +387,7 @@ export function WorldFirstAwbForm({
       const res = await apiRequest("POST", "/api/integrations/world-first/rate", {
         originCode,
         originCity: senderCity,
-        destinationCountry,
+        destinationCountry: destinationCountry || destinationCode,
         toPinCode: receiverPincode,
         weightKg: chargeWeight,
         volumetricKg: totalVol,
@@ -277,7 +409,13 @@ export function WorldFirstAwbForm({
         }>;
       };
     },
-    enabled: Boolean(destinationCountry && partnerProduct && partnerVendor && partnerService && chargeWeight > 0),
+    enabled: Boolean(
+      (destinationCountry || destinationCode) &&
+        partnerProduct &&
+        partnerVendor &&
+        partnerService &&
+        chargeWeight > 0,
+    ),
     staleTime: 60_000,
   });
   const selectedRate = liveRate?.quotes?.[0];
@@ -293,14 +431,15 @@ export function WorldFirstAwbForm({
     filled(receiverCity) &&
     filled(receiverState) &&
     (phoneReady(receiverPhone) || phoneReady(receiverAlternatePhone)) &&
-    filled(destinationCountry) &&
+    filled(destinationCountry || destinationCode) &&
     filled(partnerProduct) &&
     filled(partnerVendor) &&
     filled(partnerService) &&
     filled(paymentMode) &&
     chargeWeight > 0 &&
     filled(performaLine?.name) &&
-    filled(performaLine?.hsn);
+    filled(performaLine?.hsn) &&
+    wfServiceability?.serviceable !== false;
   const performaTotals = (products || []).reduce(
     (acc, product) => {
       const qty = parseNum(product.units);
@@ -316,13 +455,6 @@ export function WorldFirstAwbForm({
     { qty: 0, weight: 0, amount: 0, count: 0 },
   );
   const chargeTotal = contractCharges + otherCharges;
-  const filteredCustomers = useMemo(() => {
-    const q = companyQuery.trim().toLowerCase();
-    const rows = customers || [];
-    if (!q) return rows.slice(0, 12);
-    return rows.filter((row) => `${row.name} ${row.phone}`.toLowerCase().includes(q)).slice(0, 12);
-  }, [companyQuery, customers]);
-
   useEffect(() => {
     if (office?.city && !form.getValues("originCode")) {
       const match = findWorldFirstMaster(WORLD_FIRST_STATIONS, office.city);
@@ -362,15 +494,40 @@ export function WorldFirstAwbForm({
   }, [form, office]);
 
   useEffect(() => {
-    const nextPieces = String(pieceRows.reduce((sum, row) => sum + Math.max(1, parseNum(row.numberOfPieces) || 1), 0) || 1);
-    if (form.getValues("numberOfPieces") !== nextPieces) {
-      form.setValue("numberOfPieces", nextPieces, { shouldDirty: true });
+    if (sanitizedExplodedWeight.current) return;
+    const primary = pieceRows[0];
+    if (!primary) return;
+    const exploded = parseNum(primary.weight) > 5_000 || /e\+/i.test(primary.weight || "");
+    if (!exploded) return;
+    sanitizedExplodedWeight.current = true;
+    onChangePiece(primary.id, "weight", "");
+  }, [onChangePiece, pieceRows]);
+
+  const commitPieceDraft = () => {
+    const hasBox =
+      parseNum(pieceDraft.weight) > 0 ||
+      (parseNum(pieceDraft.length) > 0 && parseNum(pieceDraft.width) > 0 && parseNum(pieceDraft.height) > 0);
+    if (!hasBox) return;
+    const primary = pieceRows[0];
+    const primaryBlank = !parseNum(primary?.weight) && !parseNum(primary?.length);
+    if (!primary || primaryBlank) {
+      const id = primary?.id || "primary";
+      onChangePiece(id, "weight", pieceDraft.weight);
+      onChangePiece(id, "numberOfPieces", pieceDraft.numberOfPieces || "1");
+      onChangePiece(id, "length", pieceDraft.length);
+      onChangePiece(id, "width", pieceDraft.width);
+      onChangePiece(id, "height", pieceDraft.height);
+    } else {
+      onAddPiece({
+        weight: pieceDraft.weight,
+        numberOfPieces: pieceDraft.numberOfPieces || "1",
+        length: pieceDraft.length,
+        width: pieceDraft.width,
+        height: pieceDraft.height,
+      });
     }
-    const nextWeight = chargeWeight > 0 ? String(chargeWeight) : weight;
-    if (nextWeight && form.getValues("weight") !== nextWeight) {
-      form.setValue("weight", nextWeight, { shouldDirty: true });
-    }
-  }, [chargeWeight, form, pieceRows, weight]);
+    setPieceDraft(EMPTY_PIECE_DRAFT);
+  };
 
   useEffect(() => {
     if (performaTotals.amount > 0 && !declaredValue) {
@@ -378,8 +535,32 @@ export function WorldFirstAwbForm({
     }
   }, [declaredValue, form, performaTotals.amount]);
 
+  useEffect(() => {
+    if (!clientId) return;
+    const current = (form.getValues("channelOrderId") || "").trim();
+    // Reference No. on World First is the login ID (e.g. WF696), never the Hub booking number.
+    if (!current || /^XG/i.test(current)) {
+      form.setValue("channelOrderId", clientId, { shouldDirty: false });
+    }
+  }, [clientId, form]);
+
+  const normalizePerformaProducts = (rows: HubBookingFormData["products"] = []) => {
+    const named = rows
+      .filter((row) => stripWorldFirstGiftDescription(row.name).length > 0 || (row.hsn || "").trim())
+      .map((row) => {
+        const hsn = normalizeWorldFirstHsn(row.hsn) || row.hsn || "";
+        const name = formatWorldFirstItemDescription(row.name, hsn) || (row.name || "").trim();
+        return { ...row, name, hsn };
+      });
+    const blanks = rows.filter(
+      (row) => !stripWorldFirstGiftDescription(row.name) && !(row.hsn || "").trim(),
+    );
+    return [...sortWorldFirstItemsFoodFirst(named), ...blanks];
+  };
+
   const addPerforma = () => {
-    form.setValue("products", [...(form.getValues("products") || []), emptyHubProduct()], { shouldDirty: true });
+    const normalized = normalizePerformaProducts(form.getValues("products") || []);
+    form.setValue("products", [...normalized, emptyHubProduct()], { shouldDirty: true });
   };
 
   const removePerforma = (index: number) => {
@@ -389,7 +570,7 @@ export function WorldFirstAwbForm({
       return;
     }
     next.splice(index, 1);
-    form.setValue("products", next, { shouldDirty: true });
+    form.setValue("products", normalizePerformaProducts(next), { shouldDirty: true });
   };
 
   const updateCharge = (id: string, patch: Partial<ChargeRow>) => {
@@ -451,14 +632,18 @@ export function WorldFirstAwbForm({
               <CompactField label="Origin *" className="sm:col-span-2">
                 <WorldFirstMasterLookup
                   title="Origin"
-                  value={senderCity || ""}
-                  codeValue={form.watch("originCode") || ""}
+                  value={originStation?.name || senderCity || ""}
+                  codeValue={originStation?.code || originCode || ""}
                   rows={WORLD_FIRST_STATIONS}
                   showCode
                   testId="input-wf-origin"
                   onSelect={(row) => {
-                    form.setValue("senderCity", row.name, { shouldDirty: true });
                     form.setValue("originCode", row.code, { shouldDirty: true });
+                    const currentCity = form.getValues("senderCity");
+                    const previous = findWorldFirstMaster(WORLD_FIRST_STATIONS, originCode);
+                    if (!currentCity || (previous && currentCity === previous.name)) {
+                      form.setValue("senderCity", row.name, { shouldDirty: true });
+                    }
                   }}
                 />
               </CompactField>
@@ -476,38 +661,15 @@ export function WorldFirstAwbForm({
                       </FormItem>
                     )}
                   />
-                  <Popover open={companyOpen} onOpenChange={setCompanyOpen}>
-                    <PopoverTrigger asChild>
-                      <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" aria-label="Search company">
-                        <Search className="h-3.5 w-3.5" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="end" className="w-72 p-2">
-                      <Input
-                        value={companyQuery}
-                        placeholder="Search customer"
-                        className="mb-2 h-8"
-                        onChange={(event) => setCompanyQuery(event.target.value)}
-                      />
-                      <ul className="max-h-56 overflow-y-auto">
-                        {filteredCustomers.map((customer) => (
-                          <li key={customer.id}>
-                            <button
-                              type="button"
-                              className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
-                              onClick={() => {
-                                onCustomerSelect?.(customer.id);
-                                setCompanyOpen(false);
-                              }}
-                            >
-                              <span className="block font-medium">{customer.name}</span>
-                              <span className="text-xs text-muted-foreground">{customer.phone}</span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </PopoverContent>
-                  </Popover>
+                  <SavedPartyLookup
+                    compact
+                    customers={customers}
+                    testId="saved-wf-shipper"
+                    placeholder="Search saved shippers"
+                    onSelect={(customer) => onCustomerSelect?.(customer, "sender")}
+                    getSavePayload={() => partyPayloadFromForm(form.getValues(), "sender")}
+                    onSaved={(customer) => onCustomerSelect?.(customer, "sender")}
+                  />
                 </div>
               </CompactField>
               <FormField
@@ -697,15 +859,12 @@ export function WorldFirstAwbForm({
               <CompactField label="Destination *" className="sm:col-span-2">
                 <WorldFirstMasterLookup
                   title="Destination"
-                  value={receiverCity || ""}
-                  codeValue={form.watch("destinationCode") || ""}
+                  value={destinationStation?.name || destinationCountry || ""}
+                  codeValue={destinationStation?.code || destinationCode || ""}
                   rows={WORLD_FIRST_DESTINATIONS}
                   showCode
                   testId="input-wf-destination"
-                  onSelect={(row) => {
-                    form.setValue("receiverCity", row.name, { shouldDirty: true });
-                    form.setValue("destinationCode", row.code, { shouldDirty: true });
-                  }}
+                  onSelect={(row) => applyWorldFirstDestination(form, row)}
                 />
               </CompactField>
               <FormField
@@ -714,9 +873,20 @@ export function WorldFirstAwbForm({
                 render={({ field }) => (
                   <FormItem className="sm:col-span-2">
                     <FormLabel className="text-[11px] text-muted-foreground">Company Name *</FormLabel>
-                    <FormControl>
-                      <Input {...field} className={inputClass} data-testid="input-wf-consignee-company" />
-                    </FormControl>
+                    <div className="flex gap-1">
+                      <FormControl>
+                        <Input {...field} className={inputClass} data-testid="input-wf-consignee-company" />
+                      </FormControl>
+                      <SavedPartyLookup
+                        compact
+                        customers={customers}
+                        testId="saved-wf-consignee"
+                        placeholder="Search saved consignees"
+                        onSelect={(customer) => onCustomerSelect?.(customer, "receiver")}
+                        getSavePayload={() => partyPayloadFromForm(form.getValues(), "receiver")}
+                        onSaved={(customer) => onCustomerSelect?.(customer, "receiver")}
+                      />
+                    </div>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -765,11 +935,18 @@ export function WorldFirstAwbForm({
                   <FormItem>
                     <FormLabel className="text-[11px] text-muted-foreground">Pincode *</FormLabel>
                     <FormControl>
-                      <Input {...field} className={inputClass} data-testid="input-wf-consignee-pincode" />
+                      <Input {...field} className={inputClass} autoComplete="postal-code" data-testid="input-wf-consignee-pincode" />
                     </FormControl>
                   </FormItem>
                 )}
               />
+              <div className="sm:col-span-2">
+                <CourierServiceabilityStatus
+                  loading={wfServiceabilityLoading}
+                  status={wfServiceability}
+                  idleLabel="Choose a destination country to check World First serviceability."
+                />
+              </div>
               <FormField
                 control={form.control}
                 name="receiverCity"
@@ -838,10 +1015,23 @@ export function WorldFirstAwbForm({
                   <FormItem>
                     <FormLabel className="text-[11px] text-muted-foreground">Country</FormLabel>
                     <Select
-                      value={field.value || form.watch("receiverCountry") || ""}
-                      onValueChange={(value) => {
-                        field.onChange(value);
-                        form.setValue("receiverCountry", value, { shouldDirty: true });
+                      value={
+                        (serviceabilityCountry && serviceabilityCountry !== "IN"
+                          ? WORLD_FIRST_COUNTRY_DESTINATIONS.find(
+                              (row) => worldFirstCountryIso(row.code) === serviceabilityCountry,
+                            )?.code
+                          : undefined) ||
+                        (destinationStation && worldFirstCountryIso(destinationStation.code)
+                          ? destinationStation.code
+                          : undefined)
+                      }
+                      onValueChange={(code) => {
+                        const row =
+                          findWorldFirstMaster(WORLD_FIRST_COUNTRY_DESTINATIONS, code) ||
+                          findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, code);
+                        if (!row) return;
+                        applyWorldFirstDestination(form, row);
+                        field.onChange(row.name);
                       }}
                     >
                       <FormControl>
@@ -850,9 +1040,9 @@ export function WorldFirstAwbForm({
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {HUB_DESTINATION_COUNTRIES.map((country) => (
-                          <SelectItem key={country} value={country}>
-                            {country}
+                        {WORLD_FIRST_COUNTRY_DESTINATIONS.map((country) => (
+                          <SelectItem key={country.code} value={country.code}>
+                            {country.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -949,7 +1139,7 @@ export function WorldFirstAwbForm({
                   onSelect={(row) => form.setValue("partnerService", row.name, { shouldDirty: true })}
                 />
               </CompactField>
-              {destinationCountry && partnerVendor && partnerService ? (
+              {(destinationCountry || destinationCode) && partnerVendor && partnerService ? (
                 <div className="rounded-lg border bg-muted/40 px-3 py-2 text-xs" data-testid="wf-live-rate">
                   {rateLoading ? (
                     <p className="flex items-center gap-1.5 text-muted-foreground">
@@ -1084,9 +1274,12 @@ export function WorldFirstAwbForm({
               <CompactField label="Actl Weight/PC">
                 <Input
                   type="number"
+                  min="0"
+                  step="0.001"
                   className={cn(inputClass, "w-24")}
-                  value={pieceRows[0]?.weight || ""}
-                  onChange={(event) => onChangePiece(pieceRows[0]?.id, "weight", event.target.value)}
+                  value={pieceDraft.weight}
+                  onChange={(event) => setPieceDraft((prev) => ({ ...prev, weight: event.target.value }))}
+                  data-testid="input-wf-piece-weight"
                 />
               </CompactField>
               <CompactField label="No. Of Pieces">
@@ -1094,29 +1287,48 @@ export function WorldFirstAwbForm({
                   type="number"
                   min="1"
                   className={cn(inputClass, "w-24")}
-                  value={pieceRows[0]?.numberOfPieces || "1"}
-                  onChange={(event) => onChangePiece(pieceRows[0]?.id, "numberOfPieces", event.target.value)}
+                  value={pieceDraft.numberOfPieces}
+                  onChange={(event) => setPieceDraft((prev) => ({ ...prev, numberOfPieces: event.target.value }))}
+                  data-testid="input-wf-piece-count"
                 />
               </CompactField>
               <CompactField label="Length">
-                <Input type="number" className={cn(inputClass, "w-20")} value={pieceRows[0]?.length || ""} onChange={(event) => onChangePiece(pieceRows[0]?.id, "length", event.target.value)} />
+                <Input
+                  type="number"
+                  min="0"
+                  className={cn(inputClass, "w-20")}
+                  value={pieceDraft.length}
+                  onChange={(event) => setPieceDraft((prev) => ({ ...prev, length: event.target.value }))}
+                />
               </CompactField>
               <CompactField label="Width">
-                <Input type="number" className={cn(inputClass, "w-20")} value={pieceRows[0]?.width || ""} onChange={(event) => onChangePiece(pieceRows[0]?.id, "width", event.target.value)} />
+                <Input
+                  type="number"
+                  min="0"
+                  className={cn(inputClass, "w-20")}
+                  value={pieceDraft.width}
+                  onChange={(event) => setPieceDraft((prev) => ({ ...prev, width: event.target.value }))}
+                />
               </CompactField>
               <CompactField label="Height">
-                <Input type="number" className={cn(inputClass, "w-20")} value={pieceRows[0]?.height || ""} onChange={(event) => onChangePiece(pieceRows[0]?.id, "height", event.target.value)} />
+                <Input
+                  type="number"
+                  min="0"
+                  className={cn(inputClass, "w-20")}
+                  value={pieceDraft.height}
+                  onChange={(event) => setPieceDraft((prev) => ({ ...prev, height: event.target.value }))}
+                />
               </CompactField>
               <CompactField label="Division">
                 <Input value={division} className={cn(inputClass, "w-20")} onChange={(event) => setDivision(event.target.value)} />
               </CompactField>
               <CompactField label="Vol Weight">
-                <Input readOnly className={cn(inputClass, "w-24")} value={pieceStats[0]?.vol || 0} />
+                <Input readOnly className={cn(inputClass, "w-24")} value={formatKg(draftVol)} />
               </CompactField>
               <CompactField label="Chrg Weight">
-                <Input readOnly className={cn(inputClass, "w-24")} value={pieceStats[0]?.chrg || 0} />
+                <Input readOnly className={cn(inputClass, "w-24")} value={formatKg(draftChrg)} />
               </CompactField>
-              <Button type="button" size="sm" className="h-9 bg-slate-800 text-white hover:bg-slate-700" onClick={onAddPiece} data-testid="button-wf-add-piece">
+              <Button type="button" size="sm" className="h-9 bg-slate-800 text-white hover:bg-slate-700" onClick={commitPieceDraft} data-testid="button-wf-add-piece">
                 <Plus className="mr-1 h-3.5 w-3.5" />
                 Add
               </Button>
@@ -1133,16 +1345,39 @@ export function WorldFirstAwbForm({
                   </tr>
                 </thead>
                 <tbody>
-                  {pieceStats.map((row, index) => (
+                  {pieceStats.filter((row) => parseNum(row.weight) > 0 || parseNum(row.length) > 0).map((row, index) => (
                     <tr key={row.id} className="border-t">
                       <td className="px-3 py-2 text-muted-foreground">{index === 0 ? "—" : ""}</td>
-                      <td className="px-3 py-2">{row.actualPc || 0}</td>
-                      <td className="px-3 py-2">{row.pcs}</td>
-                      <td className="px-3 py-2">{row.length || 0}</td>
-                      <td className="px-3 py-2">{row.width || 0}</td>
-                      <td className="px-3 py-2">{row.height || 0}</td>
-                      <td className="px-3 py-2">{row.vol}</td>
-                      <td className="px-3 py-2">{row.chrg}</td>
+                      <td className="px-3 py-2">
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.001"
+                          className={cn(inputClass, "h-8 w-24")}
+                          value={row.weight}
+                          onChange={(event) => onChangePiece(row.id, "weight", event.target.value)}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input
+                          type="number"
+                          min="1"
+                          className={cn(inputClass, "h-8 w-20")}
+                          value={row.numberOfPieces}
+                          onChange={(event) => onChangePiece(row.id, "numberOfPieces", event.target.value)}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input type="number" min="0" className={cn(inputClass, "h-8 w-20")} value={row.length} onChange={(event) => onChangePiece(row.id, "length", event.target.value)} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input type="number" min="0" className={cn(inputClass, "h-8 w-20")} value={row.width} onChange={(event) => onChangePiece(row.id, "width", event.target.value)} />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input type="number" min="0" className={cn(inputClass, "h-8 w-20")} value={row.height} onChange={(event) => onChangePiece(row.id, "height", event.target.value)} />
+                      </td>
+                      <td className="px-3 py-2">{formatKg(row.vol)}</td>
+                      <td className="px-3 py-2">{formatKg(row.chrg)}</td>
                       <td className="px-3 py-2">
                         {!row.isPrimary ? (
                           <Button type="button" size="icon" variant="ghost" onClick={() => onRemovePiece(row.id)}>
@@ -1340,10 +1575,15 @@ export function WorldFirstAwbForm({
                         form.setValue(`products.${index}.hsn`, "", { shouldDirty: true });
                       }}
                       onSelect={(item) => {
-                        form.setValue(`products.${index}.name`, item.name, { shouldDirty: true });
-                        form.setValue(`products.${index}.hsn`, item.hsn, { shouldDirty: true });
+                        const hsn = normalizeWorldFirstHsn(item.hsn) || item.hsn;
+                        const name = formatWorldFirstItemDescription(item.name, hsn);
+                        const rows = [...(form.getValues("products") || [])];
+                        rows[index] = { ...rows[index], name, hsn };
+                        form.setValue("products", normalizePerformaProducts(rows), { shouldDirty: true });
                         if (!form.getValues("contentDescription")) {
-                          form.setValue("contentDescription", item.name, { shouldDirty: true });
+                          form.setValue("contentDescription", stripWorldFirstGiftDescription(item.name), {
+                            shouldDirty: true,
+                          });
                         }
                       }}
                     />
@@ -1352,7 +1592,22 @@ export function WorldFirstAwbForm({
                     <Input
                       className={cn(inputClass, "w-28 font-mono")}
                       value={product.hsn || ""}
-                      onChange={(event) => form.setValue(`products.${index}.hsn`, event.target.value, { shouldDirty: true })}
+                      onChange={(event) =>
+                        form.setValue(`products.${index}.hsn`, event.target.value, { shouldDirty: true })
+                      }
+                      onBlur={(event) => {
+                        const hsn = normalizeWorldFirstHsn(event.target.value);
+                        if (!hsn) return;
+                        const rows = [...(form.getValues("products") || [])];
+                        const current = rows[index];
+                        if (!current) return;
+                        rows[index] = {
+                          ...current,
+                          hsn,
+                          name: formatWorldFirstItemDescription(current.name, hsn) || current.name,
+                        };
+                        form.setValue("products", normalizePerformaProducts(rows), { shouldDirty: true });
+                      }}
                       data-testid={`input-wf-performa-hsn-${index}`}
                     />
                   </CompactField>
@@ -1652,7 +1907,14 @@ export function WorldFirstAwbForm({
                   <FormItem>
                     <FormLabel className="text-[11px] text-muted-foreground">Reference No.</FormLabel>
                     <FormControl>
-                      <Input {...field} className={inputClass} data-testid="input-wf-reference" />
+                      <Input
+                        {...field}
+                        value={clientId || field.value || ""}
+                        readOnly
+                        className={inputClass}
+                        data-testid="input-wf-reference"
+                        title="World First Reference No. is the API login ID"
+                      />
                     </FormControl>
                   </FormItem>
                 )}

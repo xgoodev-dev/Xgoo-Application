@@ -76,6 +76,12 @@ import {
   printHubBookingLabel,
 } from "@/components/bookings/hub-booking-label";
 import { WorldFirstAwbForm } from "@/components/bookings/world-first-awb-form";
+import {
+  applySavedPartyToForm,
+  partyPayloadFromForm,
+  persistBookingParties,
+  upsertSavedParty,
+} from "@/lib/saved-party";
 import WorldFirstDayEndPage from "@/pages/world-first-day-end";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -88,6 +94,13 @@ import type { PricingQuoteResult } from "@shared/pricing";
 import { isDelhiveryPartner } from "@shared/delhivery";
 import { isFranchCourier, isStCourier } from "@shared/erp-courier";
 import { isWorldFirstPartner } from "@shared/world-first";
+import {
+  formatWorldFirstItemDescription,
+  normalizeWorldFirstHsn,
+  sortWorldFirstItemsFoodFirst,
+  stripWorldFirstGiftDescription,
+} from "@shared/world-first-hsn";
+import { findWorldFirstMaster, WORLD_FIRST_DESTINATIONS } from "@shared/world-first-masters";
 import { resolveBookingMethod } from "@shared/booking-engine";
 import { buildHubBookingPartnerTabs, matchHubBookingCourier } from "@shared/hub-booking-couriers";
 import {
@@ -370,10 +383,11 @@ export default function NewBookingPage() {
   }, [selectedPartnerId, selectedTabKey, shipmentType]);
 
   useEffect(() => {
+    if (selectedTabKey === "delhivery") return;
     if (form.getValues("pickupLocationName")) return;
     const hub = operatingStore || branches?.find((branch) => branch.isPrimary) || branches?.[0];
     if (hub?.name) form.setValue("pickupLocationName", hub.name);
-  }, [branches, operatingStore, form]);
+  }, [branches, operatingStore, form, selectedTabKey]);
 
   const applyShipmentScope = (scope: HubShipmentScope) => {
     form.setValue("shipmentType", scope, { shouldValidate: true });
@@ -438,18 +452,18 @@ export default function NewBookingPage() {
     setTimeout(updateCalculatedAmount, 50);
   };
 
-  const addPackageRow = () => {
+  const addPackageRow = (seed?: Partial<ExtraPackageRow>) => {
     setExtraPackages((prev) => [
       ...prev,
       {
         id: crypto.randomUUID(),
-        weight: "",
-        length: "",
-        width: "",
-        height: "",
-        numberOfPieces: "1",
-        contentDescription: "",
-        declaredValue: "",
+        weight: seed?.weight ?? "",
+        length: seed?.length ?? "",
+        width: seed?.width ?? "",
+        height: seed?.height ?? "",
+        numberOfPieces: seed?.numberOfPieces ?? "1",
+        contentDescription: seed?.contentDescription ?? "",
+        declaredValue: seed?.declaredValue ?? "",
       },
     ]);
   };
@@ -573,22 +587,9 @@ export default function NewBookingPage() {
     if (delhiveryBooking) {
       form.setValue("shipmentType", "domestic");
       form.setValue("receiverCountry", "India");
-      if (delhiveryStatus?.pickupLocation && !form.getValues("pickupLocationName")) {
-        form.setValue("pickupLocationName", delhiveryStatus.pickupLocation);
-      }
-      const sellerName = delhiveryStatus?.clientName || operatingStore?.name || office?.name;
+      const sellerName = delhiveryStatus?.clientName;
       if (sellerName && !form.getValues("senderName")) {
         form.setValue("senderName", sellerName);
-      }
-      const shipFrom = operatingStore?.address ? operatingStore : office;
-      if (shipFrom?.address && !form.getValues("senderAddress")) {
-        form.setValue("senderAddress", shipFrom.address);
-        form.setValue("senderCity", shipFrom.city || "");
-        form.setValue("senderState", shipFrom.state || "");
-        form.setValue("senderPincode", shipFrom.pincode || "");
-      }
-      if (office?.phone && !form.getValues("senderPhone")) {
-        form.setValue("senderPhone", office.phone);
       }
     }
     if (paperShipperBooking) {
@@ -790,7 +791,8 @@ export default function NewBookingPage() {
         }
       }
       if (data.customerId) {
-        handleCustomerSelect(String(data.customerId));
+        const customer = customers?.find((row) => row.id === String(data.customerId));
+        if (customer) handleCustomerSelect(customer, "sender");
       }
       setTimeout(updateCalculatedAmount, 100);
       const note = typeof data.scanNotes === "string" && data.scanNotes.trim() ? data.scanNotes.trim() : "Review and submit when ready.";
@@ -835,7 +837,8 @@ export default function NewBookingPage() {
       }
 
       if (section === "sender" && data.customerId) {
-        handleCustomerSelect(data.customerId);
+        const customer = customers?.find((row) => row.id === String(data.customerId));
+        if (customer) handleCustomerSelect(customer, "sender");
       }
       if (section === "package" || section === "service") {
         setTimeout(updateCalculatedAmount, 100);
@@ -1040,18 +1043,65 @@ export default function NewBookingPage() {
       const gst = paperShipperBooking ? parseFloat(data.gstAmount || "0") || 0 : 0;
       const baseAmount = amount;
       const totalAmount = paperShipperBooking ? amount + gst : amount;
-      const productRows = filledProducts(data.products);
+      const typedShipping = parseFloat(String(data.shippingCharges || ""));
+      const partnerCost =
+        Number.isFinite(typedShipping) && typedShipping > 0
+          ? typedShipping
+          : priceQuote?.tariffAmount != null && priceQuote.tariffAmount > 0
+            ? priceQuote.tariffAmount
+            : null;
+      const productRows = worldFirstBooking
+        ? sortWorldFirstItemsFoodFirst(
+            filledProducts(data.products).map((row) => {
+              const hsn = normalizeWorldFirstHsn(row.hsn) || row.hsn || "";
+              return {
+                ...row,
+                hsn,
+                name: formatWorldFirstItemDescription(row.name, hsn) || row.name,
+              };
+            }),
+          )
+        : filledProducts(data.products);
       const productValue = productsDeclaredValue(productRows);
-      const productDesc = productsDescription(productRows);
+      const productDesc = productsDescription(
+        productRows.map((row) => ({
+          ...row,
+          name: stripWorldFirstGiftDescription(row.name) || row.name,
+        })),
+      );
+      const boxedActualKg = packageRows.reduce(
+        (sum, row) => sum + toNum(row.weight) * Math.max(1, toInt(row.numberOfPieces) || 1),
+        0,
+      );
+      const actualKg = worldFirstBooking && boxedActualKg > 0 ? boxedActualKg : totalWeight;
       const weights = packageWeightSummary({
-        actualKg: totalWeight,
+        actualKg,
         length: maxLength,
         width: maxWidth,
         height: maxHeight,
       });
+      let customerId = data.customerId || null;
+      try {
+        customerId = (await persistBookingParties(data, { skipSender: delhiveryBooking })) || customerId;
+      } catch {
+        // Booking still proceeds if the address book is briefly unavailable.
+      }
+      const destCode = (data.destinationCode || "").trim().toUpperCase();
+      const destCountry =
+        (data.destinationCountry || "").trim() ||
+        findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, destCode)?.name ||
+        "";
+      const internationalBooking =
+        data.shipmentType === "international" ||
+        (destCountry.length > 0 && destCountry.toLowerCase() !== "india") ||
+        (/^[A-Z]{2}$/.test(destCode) && destCode !== "IN");
       const payload = {
         ...data,
-        weight: totalWeight.toString(),
+        ...(worldFirstBooking && worldFirstStatus?.clientId
+          ? { channelOrderId: worldFirstStatus.clientId }
+          : {}),
+        customerId,
+        weight: actualKg.toString(),
         length: maxLength > 0 ? maxLength.toString() : null,
         width: maxWidth > 0 ? maxWidth.toString() : null,
         height: maxHeight > 0 ? maxHeight.toString() : null,
@@ -1066,10 +1116,14 @@ export default function NewBookingPage() {
               : null,
         contentDescription: combinedDescription || productDesc || data.contentDescription || "",
         products: productRows,
-        destinationCountry: data.shipmentType === "international" ? data.destinationCountry : null,
+        destinationCountry: internationalBooking ? destCountry || data.destinationCountry : null,
+        shipmentType: internationalBooking ? "international" : data.shipmentType,
+        receiverPhone: (data.receiverPhone || "").trim() || (data.receiverAlternatePhone || "").trim(),
         totalAmount: totalAmount.toString(),
         baseAmount: baseAmount.toString(),
         gstAmount: gst.toString(),
+        shippingCharges:
+          partnerCost != null ? partnerCost.toString() : data.shippingCharges || null,
         packagePhotoUrls: data.packagePhotoUrls || [],
         packages: packageRows.map((row) => ({
           weight: row.weight || "",
@@ -1197,20 +1251,53 @@ export default function NewBookingPage() {
     createBookingMutation.mutate(data);
   };
 
-  const handleCustomerSelect = (customerId: string) => {
-    const customer = customers?.find((c) => c.id === customerId);
-    if (customer) {
-      form.setValue("senderName", customer.name);
-      form.setValue("senderPhone", customer.phone);
-      form.setValue("senderAddress", customer.address || "");
-      form.setValue("senderCity", customer.city || "");
-      form.setValue("senderState", customer.state || "");
-      form.setValue("senderPincode", customer.pincode || "");
-      if (customer.paymentType === "credit") {
-        form.setValue("paymentMode", "credit");
-      }
-    }
+  const handleCustomerSelect = (customer: Customer, party: "sender" | "receiver" = "sender") => {
+    applySavedPartyToForm(form, party, customer, {
+      worldFirstConsignee: party === "receiver" && worldFirstBooking,
+    });
   };
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const last = { sender: "", receiver: "" };
+    const subscription = form.watch((_values, info) => {
+      const name = info.name || "";
+      if (!name.startsWith("sender") && !name.startsWith("receiver")) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const data = form.getValues();
+        const sender = delhiveryBooking ? null : partyPayloadFromForm(data, "sender");
+        const receiver = partyPayloadFromForm(data, "receiver");
+        void (async () => {
+          try {
+            if (sender) {
+              const key = JSON.stringify(sender);
+              if (key !== last.sender) {
+                last.sender = key;
+                const saved = await upsertSavedParty(sender);
+                if (saved.id && form.getValues("customerId") !== saved.id) {
+                  form.setValue("customerId", saved.id);
+                }
+              }
+            }
+            if (receiver) {
+              const key = JSON.stringify(receiver);
+              if (key !== last.receiver) {
+                last.receiver = key;
+                await upsertSavedParty(receiver);
+              }
+            }
+          } catch {
+            // Submit retries the save.
+          }
+        })();
+      }, 1600);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      subscription.unsubscribe();
+    };
+  }, [form, delhiveryBooking]);
 
   const goToWizardStep = async (next: BookingWizardStepId) => {
     const currentIndex = bookingWizardStepIndex(wizardStep);
@@ -1459,6 +1546,8 @@ export default function NewBookingPage() {
               form={form}
               branches={branches}
               office={office}
+              customers={customers}
+              onCustomerSelect={handleCustomerSelect}
               sellerName={delhiveryStatus?.clientName || office?.name}
               delhiveryPickupLocation={delhiveryStatus?.pickupLocation}
               boxRows={partnerBoxRows}
@@ -1582,6 +1671,8 @@ export default function NewBookingPage() {
               form={form}
               party="receiver"
               scope={shipmentType}
+              customers={customers}
+              onCustomerSelect={handleCustomerSelect}
               aiText={sectionAiText.receiver || ""}
               onAiText={(value) => setSectionAiText((prev) => ({ ...prev, receiver: value }))}
               onAiFill={() => void handleSectionAiFill("receiver")}

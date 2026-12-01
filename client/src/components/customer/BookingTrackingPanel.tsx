@@ -39,10 +39,12 @@ export function BookingTrackingPanel({
   tracking,
   bookingNumber,
   awbNumber,
+  hideReferences,
 }: {
   tracking: CustomerTrackingView;
   bookingNumber?: string | null;
   awbNumber?: string | null;
+  hideReferences?: boolean;
 }) {
   return (
     <div className="space-y-5" data-testid="booking-tracking-panel">
@@ -120,7 +122,7 @@ export function BookingTrackingPanel({
         </div>
       </div>
 
-      {(bookingNumber || awbNumber) && (
+      {!hideReferences && (bookingNumber || awbNumber) && (
         <div className="rounded-md bg-muted p-3">
           {bookingNumber && (
             <>
@@ -139,7 +141,7 @@ export function BookingTrackingPanel({
         </div>
       )}
 
-      {!bookingNumber && !awbNumber && !tracking.isDelivered && (
+      {!hideReferences && !bookingNumber && !awbNumber && !tracking.isDelivered && (
         <div className="flex items-start gap-2 rounded-md bg-muted/60 p-3 text-xs text-muted-foreground">
           <Package className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           Shipment booking and AWB numbers appear here once the office confirms your request.

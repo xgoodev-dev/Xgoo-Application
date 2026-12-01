@@ -189,22 +189,74 @@ export function matchWorldFirstItem(value?: string | null): HsnCatalogItem | und
   return WORLD_FIRST_ITEM_CATALOG.find((item) => item.name.toLowerCase() === q);
 }
 
+/** Catalog / keyword food lines that must use the personal-use description on WF performa. */
+const WORLD_FIRST_FOOD_ITEM_NAMES = new Set([
+  "CHOCOLATES",
+  "COFFEE",
+  "DRY FRUITS",
+  "FOOD STUFF",
+  "SPICES",
+  "SWEETS / CONFECTIONERY",
+  "TEA",
+]);
+
+const WORLD_FIRST_FOOD_NAME_RE =
+  /\b(food|foods|foodstuff|sweet|sweets|chocolate|chocolates|spice|spices|tea|coffee|dry\s*fruits?|confection(?:ery)?|edible|snack|pickle|masala|namkeen)\b/i;
+
 export function isPlausibleWorldFirstHsn(value?: string | null): boolean {
   const digits = (value || "").replace(/\D/g, "");
   if (!digits || digits.startsWith("999")) return false;
-  return digits.length === 4 || digits.length === 6 || digits.length === 8;
+  return digits.length >= 4 && digits.length <= 10;
 }
 
+/**
+ * World First performa HS codes are 10 digits. Pad shorter codes with trailing zeros
+ * (e.g. 95059090 → 9505909000). Longer values are truncated to 10.
+ */
 export function normalizeWorldFirstHsn(value?: string | null): string {
   const digits = (value || "").replace(/\D/g, "");
   if (!digits || digits.startsWith("999")) return "";
-  if (digits.length >= 8) return digits.slice(0, 8);
-  if (digits.length === 6) return `${digits}00`;
-  if (digits.length === 4) {
-    const match = WORLD_FIRST_ITEM_CATALOG.find((item) => item.hsn.startsWith(digits));
-    return match?.hsn || `${digits}0000`;
-  }
+  if (digits.length > 10) return digits.slice(0, 10);
+  if (digits.length >= 4) return digits.padEnd(10, "0");
   return "";
+}
+
+/** Strip Hub/World First gift prefixes so catalog matching stays stable. */
+export function stripWorldFirstGiftDescription(name?: string | null): string {
+  let value = (name || "").trim();
+  if (!value) return "";
+  value = value.replace(/^GIFTS\s*-\s*/i, "");
+  value = value.replace(/\s*-\s*\(\s*FOR PERSONAL USE ONLY\s*\)\s*$/i, "");
+  return value.trim();
+}
+
+export function isWorldFirstFoodItem(name?: string | null, hsn?: string | null): boolean {
+  const base = stripWorldFirstGiftDescription(name).toUpperCase();
+  if (!base) return false;
+  if (WORLD_FIRST_FOOD_ITEM_NAMES.has(base)) return true;
+  if (WORLD_FIRST_FOOD_NAME_RE.test(base)) return true;
+  const chapter = Number.parseInt(normalizeWorldFirstHsn(hsn).slice(0, 2), 10);
+  return Number.isFinite(chapter) && chapter >= 7 && chapter <= 21;
+}
+
+/** Food: GIFTS-Name-(FOR PERSONAL USE ONLY). Other: GIFTS-Name. */
+export function formatWorldFirstItemDescription(name?: string | null, hsn?: string | null): string {
+  const base = stripWorldFirstGiftDescription(name);
+  if (!base) return "";
+  if (isWorldFirstFoodItem(base, hsn)) {
+    return `GIFTS-${base}-(FOR PERSONAL USE ONLY)`;
+  }
+  return `GIFTS-${base}`;
+}
+
+export function sortWorldFirstItemsFoodFirst<T extends { name?: string | null; hsn?: string | null }>(
+  items: T[],
+): T[] {
+  return [...items].sort((a, b) => {
+    const aFood = isWorldFirstFoodItem(a.name, a.hsn) ? 0 : 1;
+    const bFood = isWorldFirstFoodItem(b.name, b.hsn) ? 0 : 1;
+    return aFood - bFood;
+  });
 }
 
 export function lookupWorldFirstCity(query: string) {

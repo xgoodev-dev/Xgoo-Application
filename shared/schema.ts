@@ -158,6 +158,7 @@ export const bookingNumberSequences = pgTable("booking_number_sequences", {
 export const customers = pgTable("customers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   officeId: varchar("office_id").notNull().references(() => offices.id),
+  branchId: varchar("branch_id"),
   name: varchar("name", { length: 255 }).notNull(),
   phone: varchar("phone", { length: 20 }).notNull(),
   email: varchar("email", { length: 255 }),
@@ -326,6 +327,8 @@ export const shipments = pgTable("shipments", {
   partnerSyncStatus: varchar("partner_sync_status", { length: 20 }).notNull().default("pending"),
   partnerSyncError: text("partner_sync_error"),
   partnerSyncedAt: timestamp("partner_synced_at"),
+  /** hub = created in XGoo; delhivery / world_first = pulled from courier API */
+  importSource: varchar("import_source", { length: 30 }).notNull().default("hub"),
   xgooOrderId: varchar("xgoo_order_id", { length: 32 }),
   shipmentType: varchar("shipment_type", { length: 30 }).notNull().default("domestic"),
   destinationCountry: varchar("destination_country", { length: 100 }),
@@ -345,6 +348,7 @@ export const shipments = pgTable("shipments", {
   senderState: varchar("sender_state", { length: 100 }),
   senderPincode: varchar("sender_pincode", { length: 20 }),
   senderCountry: varchar("sender_country", { length: 100 }),
+  senderContactName: varchar("sender_contact_name", { length: 255 }),
   
   // Receiver details
   receiverName: varchar("receiver_name", { length: 255 }).notNull(),
@@ -358,6 +362,7 @@ export const shipments = pgTable("shipments", {
   receiverState: varchar("receiver_state", { length: 100 }),
   receiverPincode: varchar("receiver_pincode", { length: 20 }),
   receiverCountry: varchar("receiver_country", { length: 100 }),
+  receiverContactName: varchar("receiver_contact_name", { length: 255 }),
   
   // Package details
   weight: decimal("weight", { precision: 10, scale: 2 }).notNull(),
@@ -382,6 +387,8 @@ export const shipments = pgTable("shipments", {
   partnerProduct: varchar("partner_product", { length: 100 }),
   partnerVendor: varchar("partner_vendor", { length: 100 }),
   partnerService: varchar("partner_service", { length: 100 }),
+  originCode: varchar("origin_code", { length: 20 }),
+  destinationCode: varchar("destination_code", { length: 20 }),
 
   customsDocumentType: varchar("customs_document_type", { length: 20 }),
   incoTerms: varchar("inco_terms", { length: 20 }),

@@ -68,7 +68,7 @@ export function TrackingSidebar({
                 Track your shipment
               </h2>
               <p className="mt-1 text-sm text-zinc-500">
-                Enter a request number, booking number, or AWB. No login required.
+                Enter an order ID, booking number, or AWB. We search XGoo and every connected courier. No login required.
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1">

@@ -17,6 +17,10 @@ import {
   PARTNER_SYNC_STATUS_LABELS,
   type PartnerSyncStatus,
 } from "@shared/partner-sync";
+import {
+  isPartnerPulledSource,
+  shipmentImportSourceLabel,
+} from "@shared/partner-import";
 import type { ShipmentWithRelations } from "@shared/schema";
 
 const statusColors: Record<string, string> = {
@@ -37,11 +41,34 @@ const statusLabels: Record<string, string> = {
 
 function formatCurrency(amount: string | number) {
   const num = typeof amount === "string" ? parseFloat(amount) : amount;
+  if (!Number.isFinite(num)) {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 0,
+    }).format(0);
+  }
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(num);
+}
+
+function moneyValue(value: string | number | null | undefined): number {
+  const num = typeof value === "number" ? value : parseFloat(String(value ?? ""));
+  return Number.isFinite(num) ? num : 0;
+}
+
+function partnerAmountOf(shipment: ShipmentWithRelations): number {
+  const shipping = moneyValue(shipment.shippingCharges);
+  if (shipping > 0) return shipping;
+  const base = moneyValue(shipment.baseAmount);
+  if (base > 0) return base;
+  if (isPartnerPulledSource(shipment.importSource)) {
+    return moneyValue(shipment.totalAmount);
+  }
+  return 0;
 }
 
 function AddressBlock({
@@ -69,18 +96,24 @@ function AddressBlock({
   pincode?: string | null;
   country?: string | null;
 }) {
+  const phoneDigits = (phone || "").replace(/\D/g, "");
+  const phoneLabel = phoneDigits && !/^0+$/.test(phoneDigits) ? phone : "Not provided by partner";
+  const placeLine = [city, state, pincode, country].filter(Boolean).join(", ");
+  const addressLooksLikePlace =
+    address &&
+    placeLine &&
+    address.trim().toLowerCase() === placeLine.trim().toLowerCase();
+
   return (
     <div>
       <h4 className="mb-2 text-sm font-medium text-muted-foreground">{title}</h4>
       <p className="font-medium">{name}</p>
-      <p className="text-sm text-muted-foreground">{phone}</p>
+      <p className="text-sm text-muted-foreground">{phoneLabel}</p>
       {email ? <p className="text-sm text-muted-foreground">{email}</p> : null}
-      <p className="mt-1 text-sm">{address}</p>
+      {address && !addressLooksLikePlace ? <p className="mt-1 text-sm">{address}</p> : null}
       {addressLine2 ? <p className="text-sm">{addressLine2}</p> : null}
       {landmark ? <p className="text-sm text-muted-foreground">Landmark: {landmark}</p> : null}
-      <p className="text-sm text-muted-foreground">
-        {[city, state, pincode, country].filter(Boolean).join(", ") || "—"}
-      </p>
+      <p className="text-sm text-muted-foreground">{placeLine || "—"}</p>
     </div>
   );
 }
@@ -119,6 +152,7 @@ export default function ShipmentDetailPage() {
   }
 
   const syncStatus = (shipment.partnerSyncStatus ?? "pending") as PartnerSyncStatus;
+  const partnerAmt = partnerAmountOf(shipment);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -138,6 +172,15 @@ export default function ShipmentDetailPage() {
               {statusLabels[shipment.status]}
             </Badge>
             <Badge variant="outline">{PARTNER_SYNC_STATUS_LABELS[syncStatus]}</Badge>
+            {isPartnerPulledSource(shipment.importSource) ? (
+              <Badge
+                variant="outline"
+                className="border-[#FF4907]/40 bg-[#FFF7F3] text-[#FF4907]"
+                data-testid="badge-import-source"
+              >
+                {shipmentImportSourceLabel(shipment.importSource)}
+              </Badge>
+            ) : null}
           </div>
           <p className="text-sm text-muted-foreground">
             {shipment.xgooOrderId ? (
@@ -146,6 +189,17 @@ export default function ShipmentDetailPage() {
                 {" · "}
               </>
             ) : null}
+            {shipment.channelOrderId ? (
+              <>
+                Order ID <span className="font-mono font-semibold text-foreground">{shipment.channelOrderId}</span>
+                {" · "}
+              </>
+            ) : null}
+            AWB{" "}
+            <span className="font-mono font-semibold text-foreground">
+              {shipment.externalAwb || shipment.awbNumber || "—"}
+            </span>
+            {" · "}
             {shipment.courierPartner?.name ?? "No partner"} ·{" "}
             {shipment.bookedAt
               ? format(new Date(shipment.bookedAt), "dd MMM yyyy, HH:mm")
@@ -174,6 +228,37 @@ export default function ShipmentDetailPage() {
         </div>
       </div>
 
+      {isPartnerPulledSource(shipment.importSource) ? (
+        <Card className="border-[#FF4907]/30 bg-[#FFF7F3]" data-testid="card-partner-pulled">
+          <CardContent className="space-y-1 p-4 text-sm">
+            <p className="font-semibold text-zinc-900">
+              {shipmentImportSourceLabel(shipment.importSource)}
+            </p>
+            <p className="text-zinc-600">
+              This record was imported from the courier partner API into Hub. AWB, order ID, and charges
+              below reflect the partner booking — not a new Hub create.
+            </p>
+            <div className="flex flex-wrap gap-x-6 gap-y-1 pt-1 text-xs text-zinc-700">
+              <span>
+                AWB: <span className="font-mono font-medium">{shipment.externalAwb || shipment.awbNumber || "—"}</span>
+              </span>
+              <span>
+                Order ID: <span className="font-mono font-medium">{shipment.channelOrderId || "—"}</span>
+              </span>
+              <span>
+                Partner amt:{" "}
+                <span className="font-medium">
+                  {partnerAmt > 0 ? formatCurrency(partnerAmt) : "—"}
+                </span>
+              </span>
+              <span>
+                Total: <span className="font-medium">{formatCurrency(shipment.totalAmount)}</span>
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <PartnerSyncPanel shipment={shipment} />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -192,6 +277,16 @@ export default function ShipmentDetailPage() {
                   <p className="font-mono font-semibold tracking-wide">{shipment.xgooOrderId}</p>
                 </div>
               ) : null}
+              {shipment.channelOrderId ? (
+                <div>
+                  <span className="text-muted-foreground">Partner order ID</span>
+                  <p className="font-mono font-semibold tracking-wide">{shipment.channelOrderId}</p>
+                </div>
+              ) : null}
+              <div>
+                <span className="text-muted-foreground">AWB</span>
+                <p className="font-mono font-semibold">{shipment.externalAwb || shipment.awbNumber || "—"}</p>
+              </div>
               <div>
                 <span className="text-muted-foreground">Scope</span>
                 <p className="font-medium capitalize">
@@ -216,7 +311,13 @@ export default function ShipmentDetailPage() {
                 <p className="font-medium">{shipment.numberOfPieces ?? 1}</p>
               </div>
               <div>
-                <span className="text-muted-foreground">Total</span>
+                <span className="text-muted-foreground">Partner amount</span>
+                <p className="font-medium">
+                  {partnerAmt > 0 ? formatCurrency(partnerAmt) : "—"}
+                </p>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Total amount</span>
                 <p className="font-medium">{formatCurrency(shipment.totalAmount)}</p>
               </div>
             </div>

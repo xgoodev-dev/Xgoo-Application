@@ -46,7 +46,7 @@ export function PaperShipperBookingForm({
   chargedAmount: string;
   submitting?: boolean;
   customers?: Customer[];
-  onCustomerSelect: (customerId: string) => void;
+  onCustomerSelect: (customer: Customer, party: "sender" | "receiver") => void;
   onPrintAft: () => void | Promise<void>;
   printingLabel?: boolean;
   senderAi: {
@@ -90,6 +90,8 @@ export function PaperShipperBookingForm({
           party="receiver"
           scope="domestic"
           compact
+          customers={customers}
+          onCustomerSelect={onCustomerSelect}
           aiText={receiverAi.text}
           onAiText={receiverAi.onText}
           onAiFill={receiverAi.onFill}

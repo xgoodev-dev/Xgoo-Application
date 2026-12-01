@@ -15,6 +15,7 @@ uploads
 # Mobile apps & Chrome extensions (separate targets, not part of web server image)
 mobile
 mobile-partner
+mobile-pro
 extension
 XGoo-Partner-Sync-extension
 *.zip

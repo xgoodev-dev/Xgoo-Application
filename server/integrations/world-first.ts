@@ -6,7 +6,13 @@ import {
   WORLD_FIRST_API_DEFAULT_BASE_URL,
   WORLD_FIRST_API_PATHS,
 } from "@shared/world-first";
-import { normalizeWorldFirstHsn, searchWorldFirstCatalog } from "@shared/world-first-hsn";
+import {
+  formatWorldFirstItemDescription,
+  normalizeWorldFirstHsn,
+  searchWorldFirstCatalog,
+  sortWorldFirstItemsFoodFirst,
+  stripWorldFirstGiftDescription,
+} from "@shared/world-first-hsn";
 import {
   findWorldFirstMaster,
   worldFirstMasterCode,
@@ -68,6 +74,10 @@ export function ensureWorldFirstShipmentColumns(): Promise<void> {
       await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_product varchar(100)`);
       await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_vendor varchar(100)`);
       await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_service varchar(100)`);
+      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS origin_code varchar(20)`);
+      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS destination_code varchar(20)`);
+      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS sender_contact_name varchar(255)`);
+      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_contact_name varchar(255)`);
     })().catch((error) => {
       columnsReady = null;
       throw error;
@@ -111,6 +121,7 @@ function countryCode(value: string | null | undefined, fallback = "IN"): string 
     INDIA: "IN",
     USA: "US",
     "UNITED STATES": "US",
+    "UNITED STATES OF AMERICA": "US",
     UK: "GB",
     "UNITED KINGDOM": "GB",
     CANADA: "CA",
@@ -136,7 +147,14 @@ function countryCode(value: string | null | undefined, fallback = "IN"): string 
     NEPAL: "NP",
     "SRI LANKA": "LK",
   };
-  return map[v] || fallback;
+  const stripped = v.replace(/\s*\([A-Z]{2}\)$/, "").trim();
+  const local =
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, v) ||
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, stripped);
+  if (local && /^[A-Z]{2}$/.test(local.code)) return local.code;
+  const paren = v.match(/\(([A-Z]{2})\)$/);
+  if (paren) return paren[1];
+  return map[v] || map[stripped] || fallback;
 }
 
 function portalDate(value: string | null | undefined): string {
@@ -153,6 +171,8 @@ function portalDate(value: string | null | undefined): string {
 function partyPayload(kind: "shipper" | "consignee", shipment: Shipment) {
   const isShipper = kind === "shipper";
   const name = (isShipper ? shipment.senderName : shipment.receiverName) || "";
+  const contact =
+    (isShipper ? shipment.senderContactName : shipment.receiverContactName) || name;
   const address = isShipper ? shipment.senderAddress : shipment.receiverAddress;
   const line2Extra = isShipper ? shipment.senderAddressLine2 : shipment.receiverAddressLine2;
   const lines = splitAddress(address);
@@ -163,14 +183,16 @@ function partyPayload(kind: "shipper" | "consignee", shipment: Shipment) {
     (isShipper ? shipment.senderPincode : shipment.receiverPincode) ||
     (!isShipper ? shipment.receiverAddressLine2 : "") ||
     "";
-  const phone = phone10(isShipper ? shipment.senderPhone : shipment.receiverPhone);
+  const mobile = phone10(isShipper ? shipment.senderPhone : shipment.receiverPhone);
+  const telephone =
+    phone10(isShipper ? shipment.senderAlternatePhone : shipment.receiverAlternatePhone) || mobile;
   const email = (isShipper ? shipment.senderEmail : shipment.receiverEmail) || "";
   const country = (
     isShipper ? shipment.senderCountry : shipment.receiverCountry || shipment.destinationCountry
   ) || "INDIA";
   return {
     Name: name,
-    ContactName: name,
+    ContactName: contact,
     CompanyName: name,
     Company: name,
     Address1: lines.line1 || address || "",
@@ -179,11 +201,11 @@ function partyPayload(kind: "shipper" | "consignee", shipment: Shipment) {
     State: state,
     Pincode: pin,
     Pin: pin,
-    Mobile: phone,
-    Telephone: phone,
-    Phone: phone,
+    Mobile: mobile,
+    Telephone: telephone,
+    Phone: mobile || telephone,
     Email: email,
-    Country: country.toUpperCase(),
+    Country: countryCode(country, country.toUpperCase() || "IN"),
     GSTIN: shipment.gstin || "",
   };
 }
@@ -209,17 +231,24 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
   const service =
     worldFirstMasterName(WORLD_FIRST_SERVICES, shipment.partnerService || config.service) ||
     (shipment.serviceType === "air" ? "AIR" : "SURFACE");
-  const originMatch = findWorldFirstMaster(WORLD_FIRST_STATIONS, shipment.senderCity);
+  const originMatch =
+    findWorldFirstMaster(WORLD_FIRST_STATIONS, shipment.originCode) ||
+    findWorldFirstMaster(WORLD_FIRST_STATIONS, shipment.senderCity);
   const originName = originMatch?.name || (shipment.senderCity || "").trim();
-  const originCode = originMatch?.code || "";
+  const originCode = originMatch?.code || (shipment.originCode || "").trim();
   const destinationMatch =
-    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.receiverCity) ||
-    findWorldFirstMaster(WORLD_FIRST_STATIONS, shipment.receiverCity);
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.destinationCode) ||
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.destinationCountry) ||
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.receiverCountry) ||
+    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.receiverCity);
   const destinationName =
     destinationMatch?.name ||
-    (shipment.receiverCity || shipment.destinationCountry || "").trim();
-  const destinationCode = destinationMatch?.code || "";
-  const destCountry = countryCode(shipment.destinationCountry || consignee.Country, "IN");
+    (shipment.destinationCountry || shipment.receiverCountry || shipment.receiverCity || "").trim();
+  const destinationCode = destinationMatch?.code || (shipment.destinationCode || "").trim();
+  const destCountry = countryCode(
+    shipment.destinationCode || shipment.destinationCountry || consignee.Country,
+    "IN",
+  );
   const isIntl = shipment.shipmentType === "international" || destCountry !== "IN";
   const gstin = (shipment.gstin || "").trim();
   const documentType = gstin ? "GSTIN (Normal)" : "Aadhaar Number";
@@ -228,37 +257,51 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     (shipment.customsDocumentType || "").toLowerCase() === "csb5" ? "CSB 5" : "CSB 4";
   const weight3 = Number.parseFloat(actual);
   const weightFmt = Number.isFinite(weight3) ? weight3.toFixed(3) : "0.500";
-  const performa = (productRows.length > 0 ? productRows : [
-    {
-      Description: contents,
-      Quantity: String(pieces),
-      Weight: actual,
-      HSN: firstProductHsn(shipment) || searchWorldFirstCatalog(contents, 1)[0]?.hsn || "98049000",
-      Rate: value,
-      Amount: value,
-    },
-  ]).map((row, index) => ({
-    BoxNo: `Box-${index + 1}`,
-    Description: row.Description,
-    HSNCode: row.HSN || row.hsn || "98049000",
-    Quantity: row.Quantity || "1",
-    Unit: "PCS",
-    Rate: row.Rate || row.Amount || value,
-    Amount: row.Amount || value,
-    Weight: row.Weight || actual,
-    PerformaIGST: "0",
-    PerformaIGSTAmount: "0",
-  }));
+  const fallbackHsn =
+    firstProductHsn(shipment) ||
+    normalizeWorldFirstHsn(searchWorldFirstCatalog(contents, 1)[0]?.hsn) ||
+    "9804900000";
+  const performaSource = productRows.length > 0
+    ? productRows
+    : [
+        {
+          Description: contents,
+          Quantity: String(pieces),
+          Weight: actual,
+          HSN: fallbackHsn,
+          Rate: value,
+          Amount: value,
+        },
+      ];
+  const performa = performaSource.map((row, index) => {
+    const rawDescription = String(row.Description || row.description || contents || "").trim();
+    const hsn =
+      normalizeWorldFirstHsn(String(row.HSN || row.hsn || "")) ||
+      fallbackHsn;
+    return {
+      BoxNo: `Box-${index + 1}`,
+      Description: formatWorldFirstItemDescription(rawDescription, hsn) || rawDescription,
+      HSNCode: hsn,
+      Quantity: row.Quantity || "1",
+      Unit: "PCS",
+      Rate: row.Rate || row.Amount || value,
+      Amount: row.Amount || value,
+      Weight: row.Weight || actual,
+      PerformaIGST: "0",
+      PerformaIGSTAmount: "0",
+    };
+  });
 
   return {
     UserID: config.userId,
     Password: config.password,
     CustomerCode: config.userId,
-    CustomerRefNo: shipment.bookingNumber,
+    // World First Reference No. is the API login ID (e.g. WF696), not the Hub booking number.
+    CustomerRefNo: config.userId,
     OriginName: originCode || originName || "HYD",
     DestinationName: isIntl ? destCountry : destinationCode || destinationName,
     ShipperName: shipper.Name,
-    ShipperContact: shipper.ContactName,
+    ShipperContact: shipper.ContactName || shipper.Name,
     ShipperAdd1: shipper.Address1,
     ShipperAdd2: shipper.Address2,
     ShipperCity: shipper.City,
@@ -270,7 +313,7 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     DocumentType: documentType,
     DocumentNumber: documentNumber,
     ConsigneeName: consignee.Name,
-    ConsigneeContact: consignee.ContactName,
+    ConsigneeContact: consignee.ContactName || consignee.Name,
     ConsigneeAdd1: consignee.Address1,
     ConsigneeAdd2: consignee.Address2,
     ConsigneeCity: consignee.City,
@@ -381,29 +424,32 @@ function performaLines(shipment: Shipment, fallbackValue: string, fallbackWeight
   for (const row of products) {
     if (!row || typeof row !== "object") continue;
     const rec = row as Record<string, unknown>;
-    const name = String(rec.name || "").trim();
+    const name = stripWorldFirstGiftDescription(String(rec.name || ""));
     if (!name) continue;
     const qty = Math.max(1, Number.parseFloat(String(rec.units ?? "1")) || 1);
     const price = Number.parseFloat(String(rec.unitPrice ?? "0")) || 0;
     const discount = Number.parseFloat(String(rec.discount ?? "0")) || 0;
     const amount = Math.max(0, qty * price - discount);
     const weight = Number.parseFloat(String(rec.weight ?? "0")) || 0;
+    const hsn =
+      normalizeWorldFirstHsn(String(rec.hsn || "")) ||
+      firstProductHsn(shipment) ||
+      normalizeWorldFirstHsn(searchWorldFirstCatalog(name, 1)[0]?.hsn) ||
+      "9804900000";
     lines.push({
-      Description: name,
+      Description: formatWorldFirstItemDescription(name, hsn),
+      name,
+      hsn,
       Quantity: String(qty),
       Weight: String(weight || fallbackWeight),
       Packages: String(qty),
-      HSN:
-        normalizeWorldFirstHsn(String(rec.hsn || "")) ||
-        firstProductHsn(shipment) ||
-        searchWorldFirstCatalog(name, 1)[0]?.hsn ||
-        "98049000",
+      HSN: hsn,
       Rate: String(price),
       Amount: String(amount || fallbackValue),
       InvoiceValue: String(amount || fallbackValue),
     });
   }
-  return lines;
+  return sortWorldFirstItemsFoodFirst(lines).map(({ name: _name, hsn: _hsn, ...line }) => line);
 }
 
 async function worldFirstPost(
@@ -460,9 +506,9 @@ function extractAwb(bag: Record<string, unknown>): string {
 export async function checkWorldFirstDestination(
   config: WorldFirstConfig,
   query: string,
-): Promise<{ ok: boolean; label: string | null; message: string }> {
+): Promise<{ ok: boolean; label: string | null; code: string | null; message: string }> {
   const q = query.trim();
-  if (!q) return { ok: false, label: null, message: "Choose a destination country." };
+  if (!q) return { ok: false, label: null, code: null, message: "Choose a destination country." };
   try {
     const { parsed } = await worldFirstPost(config, WORLD_FIRST_API_PATHS.destination, {
       UserID: config.userId,
@@ -482,31 +528,45 @@ export async function checkWorldFirstDestination(
             : []
     ) as Array<Record<string, unknown>>;
     const labels = rows
-      .map((row) =>
-        String(row.DestinationName || row.Name || row.DestinationCode || row.Code || "").trim(),
-      )
-      .filter(Boolean);
+      .map((row) => ({
+        name: String(row.DestinationName || row.Name || row.DestinationCode || row.Code || "").trim(),
+        code: String(row.DestinationCode || row.Code || "").trim(),
+      }))
+      .filter((row) => row.name);
     const hit =
-      labels.find((name) => name.toUpperCase() === q.toUpperCase()) ||
-      labels.find((name) => name.toUpperCase().includes(q.toUpperCase())) ||
+      labels.find((row) => row.name.toUpperCase() === q.toUpperCase() || row.code.toUpperCase() === q.toUpperCase()) ||
+      labels.find((row) => row.name.toUpperCase().includes(q.toUpperCase())) ||
       labels[0];
     if (hit) {
-      return { ok: true, label: hit, message: `World First destination ${hit}` };
+      const local = findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, hit.code || hit.name);
+      return {
+        ok: true,
+        label: hit.name,
+        code: local?.code || hit.code || null,
+        message: `World First destination ${hit.name}`,
+      };
     }
   } catch {
     /* fall through to portal master */
   }
+  const mapped = /^[A-Z]{2}$/.test(q.toUpperCase()) ? q.toUpperCase() : countryCode(q, "");
   const local =
     findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, q) ||
-    WORLD_FIRST_DESTINATIONS.find((row) => row.code.toUpperCase() === q.toUpperCase());
+    (mapped.length === 2 ? findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, mapped) : undefined) ||
+    WORLD_FIRST_DESTINATIONS.find(
+      (row) =>
+        row.name.toLowerCase().includes(q.toLowerCase()) ||
+        (mapped.length === 2 && row.code.toUpperCase() === mapped),
+    );
   if (local) {
     return {
       ok: true,
       label: `${local.name} (${local.code})`,
+      code: local.code,
       message: `World First destination ${local.name} (${local.code})`,
     };
   }
-  return { ok: false, label: null, message: `World First has no destination for ${q}.` };
+  return { ok: false, label: null, code: null, message: `World First has no destination for ${q}.` };
 }
 
 export async function pingWorldFirstApi(
@@ -593,9 +653,23 @@ export interface WorldFirstTrackResult {
   status: string;
   origin: string | null;
   destination: string | null;
+  originCountry: string | null;
+  destinationCountry: string | null;
+  shipperName: string | null;
+  consigneeName: string | null;
+  refNo: string | null;
+  serviceName: string | null;
   vendor: string | null;
+  vendorAwb: string | null;
+  weight: string | null;
+  bookingDate: string | null;
   scans: WorldFirstTrackScan[];
   raw: unknown;
+}
+
+function trackText(value: unknown): string | null {
+  const text = String(value ?? "").trim();
+  return text || null;
 }
 
 export async function trackWorldFirstShipment(
@@ -617,9 +691,18 @@ export async function trackWorldFirstShipment(
   return {
     awb: String(head.AWBNo || awb),
     status: String(head.Status || "Unknown"),
-    origin: (head.Origin as string) || null,
-    destination: (head.Destination as string) || null,
-    vendor: (head.VendorName as string) || (head.Vendor_Code as string) || null,
+    origin: trackText(head.Origin),
+    destination: trackText(head.Destination),
+    originCountry: trackText(head.Origin_Country),
+    destinationCountry: trackText(head.Destination_Country),
+    shipperName: trackText(head.Shipper_Name),
+    consigneeName: trackText(head.Consignee),
+    refNo: trackText(head.RefNo),
+    serviceName: trackText(head.ServiceName),
+    vendor: trackText(head.VendorName) || trackText(head.Vendor_Code),
+    vendorAwb: trackText(head.VendorAWBNo1) || trackText(head.VendorAWBNo2) || trackText(head.ForwardingNo),
+    weight: trackText(head.Weight),
+    bookingDate: trackText(head.BookingDate1) || trackText(head.BookingDate),
     scans: events.map((event) => ({
       status: String(event.Status || ""),
       location: (event.Location as string) || null,

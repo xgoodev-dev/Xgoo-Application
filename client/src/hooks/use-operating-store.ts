@@ -27,9 +27,10 @@ export function useOperatingStore() {
 
   const stores = branches || [];
   const preferredId = isCommandWorkspace ? commandStoreId : branchId;
+  // Hub staff use their assigned store; super admins in Hub fall back to primary so lists aren't empty.
   const store = useMemo(
-    () => pickStore(stores, preferredId, isCommandWorkspace),
-    [stores, preferredId, isCommandWorkspace],
+    () => pickStore(stores, preferredId, isCommandWorkspace || !branchId),
+    [stores, preferredId, isCommandWorkspace, branchId],
   );
 
   useEffect(() => {

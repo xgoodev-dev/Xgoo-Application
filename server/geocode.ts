@@ -62,6 +62,7 @@ export function normalizePincode(pincode: string): string {
 
 const ISO_COUNTRY_ALIASES: Record<string, string> = {
   INDIA: "IN",
+  IND: "IN",
   USA: "US",
   "UNITED STATES": "US",
   "UNITED STATES OF AMERICA": "US",
@@ -78,9 +79,38 @@ const ISO_COUNTRY_ALIASES: Record<string, string> = {
 export function isoCountryCode(value: string | null | undefined): string {
   const raw = (value || "").trim().toUpperCase();
   if (!raw) return "";
+  const paren = raw.match(/\(([A-Z]{2,3})\)$/);
+  if (paren) {
+    const inner = paren[1] === "UK" ? "GB" : paren[1];
+    if (inner === "IND") return "IN";
+    if (inner === "USA") return "US";
+    if (/^[A-Z]{2}$/.test(inner)) return inner;
+  }
   if (raw === "UK") return "GB";
+  if (raw === "IND") return "IN";
   if (/^[A-Z]{2}$/.test(raw)) return raw;
-  return ISO_COUNTRY_ALIASES[raw] || "";
+  const stripped = raw.replace(/\s*\([A-Z]{2,3}\)$/, "").trim();
+  return ISO_COUNTRY_ALIASES[raw] || ISO_COUNTRY_ALIASES[stripped] || "";
+}
+
+export function isUsPostalCode(value: string | null | undefined): boolean {
+  const compact = (value || "").trim().replace(/\s+/g, "");
+  return /^\d{5}(-\d{4})?$/.test(compact);
+}
+
+/** Pick the postal-lookup country. 5-digit ZIPs are US, not India. */
+export function resolvePostalCountry(
+  hintedCountry: string | null | undefined,
+  pincode: string | null | undefined,
+): string {
+  const hint = isoCountryCode(hintedCountry);
+  const compact = (pincode || "").trim().replace(/\s+/g, "");
+  if (isUsPostalCode(compact)) {
+    if (hint && hint !== "IN") return hint;
+    return "US";
+  }
+  if (/^\d{6}$/.test(compact)) return hint || "IN";
+  return hint || "";
 }
 
 function looksLikePostalCode(value: string): boolean {

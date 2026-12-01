@@ -30,14 +30,53 @@ export const WORLD_FIRST_STATIONS: WorldFirstMasterRow[] = uniq([
   ...WORLD_FIRST_DESTINATIONS,
 ]);
 
+export function isWorldFirstCountryCode(code?: string | null): boolean {
+  return /^[A-Z]{2}$/.test((code || "").trim());
+}
+
 export function findWorldFirstMaster(
   rows: WorldFirstMasterRow[],
   value?: string | null,
 ): WorldFirstMasterRow | undefined {
-  const v = (value || "").trim().toLowerCase();
-  if (!v) return undefined;
-  return rows.find((row) => row.name.toLowerCase() === v || row.code.toLowerCase() === v);
+  const raw = (value || "").trim();
+  if (!raw) return undefined;
+  const v = raw.toLowerCase();
+  const stripped = v.replace(/\s*\([a-z]{2,3}\)\s*$/i, "").trim();
+  return (
+    rows.find((row) => row.name.toLowerCase() === v || row.code.toLowerCase() === v) ||
+    (stripped !== v
+      ? rows.find((row) => row.name.toLowerCase() === stripped || row.code.toLowerCase() === stripped)
+      : undefined)
+  );
 }
+
+/** ISO-2 country for a World First destination name/code. Maps WF's IND → IN. */
+export function worldFirstCountryIso(value?: string | null): string {
+  const raw = (value || "").trim();
+  if (!raw) return "";
+  const upper = raw.toUpperCase();
+  const paren = upper.match(/\(([A-Z]{2,3})\)$/);
+  const token = paren ? paren[1] : upper;
+  if (token === "UK") return "GB";
+  if (token === "IND" || token === "INDIA") return "IN";
+  if (token === "USA") return "US";
+  if (/^[A-Z]{2}$/.test(token)) return token;
+  const stripped = raw.replace(/\s*\([A-Z]{2,3}\)$/i, "").trim();
+  if (/^united states/i.test(stripped)) return "US";
+  const row = findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, stripped || raw);
+  if (!row) return "";
+  const code = row.code.trim().toUpperCase();
+  if (code === "IND") return "IN";
+  if (/^[A-Z]{2}$/.test(code)) return code;
+  return "";
+}
+
+export const WORLD_FIRST_COUNTRY_DESTINATIONS: WorldFirstMasterRow[] = uniq(
+  WORLD_FIRST_DESTINATIONS.filter((row) => {
+    const code = row.code.trim().toUpperCase();
+    return /^[A-Z]{2}$/.test(code) || code === "IND";
+  }),
+);
 
 export function servicesForVendor(vendorValue?: string | null): WorldFirstMasterRow[] {
   const vendor = findWorldFirstMaster(WORLD_FIRST_VENDORS, vendorValue);

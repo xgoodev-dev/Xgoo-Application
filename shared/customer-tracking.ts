@@ -296,6 +296,113 @@ export function buildCustomerTracking(
   };
 }
 
+export interface CourierScanEvent {
+  status: string;
+  location: string | null;
+  at: string | null;
+  instructions?: string | null;
+}
+
+function parseScanTimestamp(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\d{10,13}$/.test(trimmed)) {
+    const n = Number(trimmed);
+    const ms = trimmed.length <= 10 ? n * 1000 : n;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const d = new Date(trimmed.replace(" ", "T"));
+  if (!Number.isNaN(d.getTime())) return d.toISOString();
+  return trimmed;
+}
+
+function courierStatusLooksDelivered(status: string) {
+  return /\bdelivered\b/i.test(status) && !/\bundelivered\b/i.test(status);
+}
+
+export function mergeLiveCourierTracking(
+  base: CustomerTrackingView,
+  live: {
+    courierName: string;
+    status: string;
+    origin?: string | null;
+    destination?: string | null;
+    scans: CourierScanEvent[];
+  },
+): CustomerTrackingView {
+  const isDelivered = courierStatusLooksDelivered(live.status) || base.isDelivered;
+  const prefixKeys = new Set(["submitted", "reviewed", "approved", "shipment_created", "booked"]);
+  const prefix = base.steps
+    .filter((step) => prefixKeys.has(step.key) && step.state !== "upcoming")
+    .map((step) => ({ ...step, state: "completed" as const }));
+
+  const scanSteps: TrackingStep[] = live.scans.map((scan, index) => ({
+    key: `courier-${index}`,
+    label: scan.status || live.courierName,
+    description: scan.instructions || scan.status || `Update from ${live.courierName}`,
+    location: scan.location,
+    timestamp: parseScanTimestamp(scan.at),
+    state: "completed",
+  }));
+
+  if (scanSteps.length === 0) {
+    scanSteps.push({
+      key: "courier-live",
+      label: live.status || "In transit",
+      description: `${live.courierName} status: ${live.status || "in transit"}`,
+      location: live.destination || live.origin || null,
+      timestamp: null,
+      state: isDelivered ? "completed" : "current",
+    });
+  } else if (!isDelivered) {
+    scanSteps[scanSteps.length - 1] = { ...scanSteps[scanSteps.length - 1], state: "current" };
+  }
+
+  const steps = [...prefix, ...scanSteps];
+  const current = [...steps].reverse().find((step) => step.state === "current" || step.state === "completed") ?? steps[steps.length - 1];
+  const currentLocation =
+    current?.location ||
+    live.destination ||
+    live.origin ||
+    base.currentLocation;
+  const currentStatusDetail = isDelivered
+    ? `Delivered by ${live.courierName}.`
+    : current?.description || `${live.courierName}: ${live.status}`;
+
+  return {
+    overallStatus: isDelivered ? "delivered" : live.status || base.overallStatus,
+    overallStatusLabel: isDelivered ? "Delivered" : live.status || base.overallStatusLabel,
+    currentLocation,
+    currentStatusDetail,
+    isDelivered,
+    isRejected: false,
+    steps,
+  };
+}
+
+export function trackingFromCourierOnly(live: {
+  courierName: string;
+  status: string;
+  origin?: string | null;
+  destination?: string | null;
+  scans: CourierScanEvent[];
+}): CustomerTrackingView {
+  return mergeLiveCourierTracking(
+    {
+      overallStatus: "in_transit",
+      overallStatusLabel: "In Transit",
+      currentLocation: live.origin || "Origin",
+      currentStatusDetail: `Live tracking from ${live.courierName}`,
+      isDelivered: false,
+      isRejected: false,
+      steps: [],
+    },
+    live,
+  );
+}
+
 export function buildCustomerTrackingSummary(
   request: BookingRequestTrackingInput,
   shipment?: ShipmentTrackingInput | null,

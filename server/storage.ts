@@ -100,6 +100,17 @@ function likeContainsPattern(query: string): string | null {
   return `%${q}%`;
 }
 
+function shipmentTrackingMatch(trackingNumber: string) {
+  const q = trackingNumber.trim().replace(/[%_\\]/g, "");
+  return or(
+    ilike(shipments.bookingNumber, q),
+    ilike(shipments.awbNumber, q),
+    ilike(shipments.externalAwb, q),
+    ilike(shipments.xgooOrderId, q),
+    ilike(shipments.channelOrderId, q),
+  );
+}
+
 /** undefined = Command (all stores); null = Hub with no store (empty); string = that Hub only. */
 function officeAndStore(
   officeColumn: Parameters<typeof eq>[0],
@@ -131,6 +142,9 @@ function ensureCustomerIntakeColumns() {
       `);
       await db.execute(sql`
         ALTER TABLE customers ADD COLUMN IF NOT EXISTS service_request_method varchar(50);
+      `);
+      await db.execute(sql`
+        ALTER TABLE customers ADD COLUMN IF NOT EXISTS branch_id varchar;
       `);
     });
   }
@@ -252,6 +266,7 @@ export function ensureHubBookingColumns() {
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS ioss varchar(40);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS eori varchar(40);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS shipment_purpose varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS import_source varchar(30) NOT NULL DEFAULT 'hub';
       `);
     })().catch((error) => {
       hubBookingColumnsReady = null;
@@ -506,6 +521,20 @@ export interface IStorage {
 
   // Customer operations
   getCustomersByOffice(officeId: string, branchId?: string | null): Promise<Customer[]>;
+  upsertOfficeCustomer(
+    officeId: string,
+    branchId: string | null | undefined,
+    data: {
+      name: string;
+      phone: string;
+      email?: string | null;
+      address?: string | null;
+      city?: string | null;
+      state?: string | null;
+      pincode?: string | null;
+      gstNumber?: string | null;
+    },
+  ): Promise<Customer>;
   getCustomer(id: string): Promise<Customer | undefined>;
   createCustomer(customer: InsertCustomer): Promise<Customer>;
   updateCustomer(id: string, customer: Partial<InsertCustomer>): Promise<Customer | undefined>;
@@ -581,6 +610,8 @@ export interface IStorage {
       partnerSyncedAt?: Date | null;
     },
   ): Promise<Shipment | undefined>;
+  updateShipmentImport(id: string, data: Partial<InsertShipment>): Promise<Shipment | undefined>;
+  getOffice(id: string): Promise<Office | undefined>;
 
   getLatestBookingJob(shipmentId: string): Promise<BookingJob | undefined>;
   createBookingJob(job: InsertBookingJob): Promise<BookingJob>;
@@ -650,8 +681,9 @@ export interface IStorage {
   updateCustomerAddress(id: string, customerUserId: string, data: Partial<InsertCustomerAddress>): Promise<CustomerAddress | undefined>;
   deleteCustomerAddress(id: string, customerUserId: string): Promise<boolean>;
 
-  /** Public portal: shipment in this office by booking # or AWB */
+  /** Public portal: shipment in this office by booking #, order ID, or AWB */
   getShipmentByOfficeAndTracking(officeId: string, trackingNumber: string): Promise<Shipment | undefined>;
+  getShipmentByTracking(trackingNumber: string): Promise<Shipment | undefined>;
   /** Public portal: booking request in this office by request # (e.g. BR...) */
   getBookingRequestByOfficeAndRequestNumber(officeId: string, requestNumber: string): Promise<BookingRequest | undefined>;
 
@@ -935,6 +967,11 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
+  async getOffice(id: string): Promise<Office | undefined> {
+    const [office] = await db.select().from(offices).where(eq(offices.id, id)).limit(1);
+    return office;
+  }
+
   async updateOffice(id: string, office: Partial<InsertOffice>): Promise<Office | undefined> {
     const [updated] = await db
       .update(offices)
@@ -951,17 +988,70 @@ export class DatabaseStorage implements IStorage {
     if (!branchId) {
       return db.select().from(customers).where(eq(customers.officeId, officeId)).orderBy(desc(customers.createdAt));
     }
+    const byBranch = await db
+      .select()
+      .from(customers)
+      .where(and(eq(customers.officeId, officeId), eq(customers.branchId, branchId)))
+      .orderBy(desc(customers.createdAt));
     const linked = await db
       .selectDistinct({ customerId: shipments.customerId })
       .from(shipments)
       .where(and(eq(shipments.officeId, officeId), eq(shipments.branchId, branchId), isNotNull(shipments.customerId)));
-    const ids = linked.map((row) => row.customerId).filter((id): id is string => Boolean(id));
-    if (ids.length === 0) return [];
-    return db
+    const extraIds = linked
+      .map((row) => row.customerId)
+      .filter((id): id is string => Boolean(id) && !byBranch.some((row) => row.id === id));
+    if (extraIds.length === 0) return byBranch;
+    const extra = await db
       .select()
       .from(customers)
-      .where(and(eq(customers.officeId, officeId), inArray(customers.id, ids)))
-      .orderBy(desc(customers.createdAt));
+      .where(and(eq(customers.officeId, officeId), inArray(customers.id, extraIds)));
+    return [...byBranch, ...extra];
+  }
+
+  async upsertOfficeCustomer(
+    officeId: string,
+    branchId: string | null | undefined,
+    data: {
+      name: string;
+      phone: string;
+      email?: string | null;
+      address?: string | null;
+      city?: string | null;
+      state?: string | null;
+      pincode?: string | null;
+      gstNumber?: string | null;
+    },
+  ): Promise<Customer> {
+    await ensureCustomerIntakeColumns();
+    const digits = (value: string) => value.replace(/\D/g, "").slice(-10);
+    const phone = digits(data.phone);
+    const name = data.name.trim();
+    const officeRows = await db.select().from(customers).where(eq(customers.officeId, officeId));
+    const matches = officeRows.filter((row) => digits(row.phone) === phone);
+    const existing = branchId
+      ? matches.find((row) => row.branchId === branchId) || matches.find((row) => !row.branchId)
+      : matches[0];
+    const patch = {
+      name,
+      phone,
+      email: data.email?.trim() || null,
+      address: data.address?.trim() || null,
+      city: data.city?.trim() || null,
+      state: data.state?.trim() || null,
+      pincode: data.pincode?.trim() || null,
+      gstNumber: data.gstNumber?.trim() || null,
+      ...(branchId ? { branchId } : {}),
+    };
+    if (existing) {
+      const updated = await this.updateCustomer(existing.id, patch);
+      return updated ?? existing;
+    }
+    return this.createCustomer({
+      officeId,
+      customerType: "walk_in",
+      paymentType: "prepaid",
+      ...patch,
+    });
   }
 
   async getCustomer(id: string): Promise<Customer | undefined> {
@@ -1559,6 +1649,16 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
+  async updateShipmentImport(id: string, data: Partial<InsertShipment>): Promise<Shipment | undefined> {
+    await ensureHubBookingColumns();
+    const [updated] = await db
+      .update(shipments)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(shipments.id, id))
+      .returning();
+    return updated;
+  }
+
   async getLatestBookingJob(shipmentId: string): Promise<BookingJob | undefined> {
     const [job] = await db
       .select()
@@ -2012,27 +2112,45 @@ export class DatabaseStorage implements IStorage {
   async getShipmentByOfficeAndTracking(officeId: string, trackingNumber: string): Promise<Shipment | undefined> {
     const q = trackingNumber.trim();
     if (!q) return undefined;
+    await ensureXgooOrderIdColumns();
+    await ensureHubBookingColumns();
     const [row] = await db
       .select()
       .from(shipments)
-      .where(
-        and(
-          eq(shipments.officeId, officeId),
-          or(eq(shipments.bookingNumber, q), eq(shipments.awbNumber, q))
-        )
-      )
+      .where(and(eq(shipments.officeId, officeId), shipmentTrackingMatch(q)))
+      .orderBy(desc(shipments.bookedAt))
+      .limit(1);
+    return row;
+  }
+
+  async getShipmentByTracking(trackingNumber: string): Promise<Shipment | undefined> {
+    const q = trackingNumber.trim();
+    if (!q) return undefined;
+    await ensureXgooOrderIdColumns();
+    await ensureHubBookingColumns();
+    const [row] = await db
+      .select()
+      .from(shipments)
+      .where(shipmentTrackingMatch(q))
+      .orderBy(desc(shipments.bookedAt))
       .limit(1);
     return row;
   }
 
   async getBookingRequestByOfficeAndRequestNumber(officeId: string, rawRequestNumber: string): Promise<BookingRequest | undefined> {
     await ensureBookingPackageColumns();
+    await ensureXgooOrderIdColumns();
     const normalized = rawRequestNumber.trim().replace(/^#/, "").toUpperCase();
     if (!normalized) return undefined;
     const [row] = await db
       .select()
       .from(bookingRequests)
-      .where(and(eq(bookingRequests.officeId, officeId), eq(bookingRequests.requestNumber, normalized)))
+      .where(
+        and(
+          eq(bookingRequests.officeId, officeId),
+          or(eq(bookingRequests.requestNumber, normalized), ilike(bookingRequests.xgooOrderId, normalized)),
+        ),
+      )
       .limit(1);
     return row;
   }
@@ -2792,6 +2910,16 @@ export class DatabaseStorage implements IStorage {
     const shipmentIds = demoShipments.map((s) => s.id);
 
     if (shipmentIds.length > 0) {
+      const jobs = await db
+        .select({ id: bookingJobs.id })
+        .from(bookingJobs)
+        .where(inArray(bookingJobs.shipmentId, shipmentIds));
+      const jobIds = jobs.map((job) => job.id);
+      if (jobIds.length > 0) {
+        await db.delete(bookingEvents).where(inArray(bookingEvents.jobId, jobIds));
+      }
+      await db.delete(bookingEvents).where(inArray(bookingEvents.shipmentId, shipmentIds));
+      await db.delete(bookingJobs).where(inArray(bookingJobs.shipmentId, shipmentIds));
       await db.delete(payments).where(inArray(payments.shipmentId, shipmentIds));
       await db.delete(invoices).where(inArray(invoices.shipmentId, shipmentIds));
       await db
@@ -2812,9 +2940,30 @@ export class DatabaseStorage implements IStorage {
     await db
       .delete(customers)
       .where(and(eq(customers.officeId, officeId), eq(customers.isDemo, true)));
-    await db
-      .delete(courierPartners)
+
+    // Never delete partners still linked to live (non-demo) shipments — unmark them instead.
+    const livePartnerRows = await db
+      .select({ id: shipments.courierPartnerId })
+      .from(shipments)
+      .where(and(eq(shipments.officeId, officeId), eq(shipments.isDemo, false)));
+    const livePartnerIds = new Set(
+      livePartnerRows.map((row) => row.id).filter((id): id is string => Boolean(id)),
+    );
+    const demoPartners = await db
+      .select({ id: courierPartners.id })
+      .from(courierPartners)
       .where(and(eq(courierPartners.officeId, officeId), eq(courierPartners.isDemo, true)));
+    const keepIds = demoPartners.filter((row) => livePartnerIds.has(row.id)).map((row) => row.id);
+    const deleteIds = demoPartners.filter((row) => !livePartnerIds.has(row.id)).map((row) => row.id);
+    if (keepIds.length > 0) {
+      await db
+        .update(courierPartners)
+        .set({ isDemo: false, updatedAt: new Date() })
+        .where(inArray(courierPartners.id, keepIds));
+    }
+    if (deleteIds.length > 0) {
+      await db.delete(courierPartners).where(inArray(courierPartners.id, deleteIds));
+    }
   }
 
   async seedData(officeId: string): Promise<void> {

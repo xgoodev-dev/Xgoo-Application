@@ -244,6 +244,7 @@ async function quoteDelhiveryApi(
     checkDelhiveryPincode(config, originPin).catch((error) => ({
       serviceable: false,
       prepaid: false,
+      cod: false,
       city: null,
       district: null,
       state: null,
@@ -253,6 +254,7 @@ async function quoteDelhiveryApi(
     checkDelhiveryPincode(config, destPin).catch((error) => ({
       serviceable: false,
       prepaid: false,
+      cod: false,
       city: null,
       district: null,
       state: null,

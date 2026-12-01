@@ -12,14 +12,17 @@ type PublicTrackResult =
       kind: "shipment";
       bookingNumber: string;
       awbNumber?: string | null;
+      orderId?: string | null;
       status: string;
       senderCity?: string | null;
       receiverCity?: string | null;
       serviceType: string;
       weight: string;
-      bookedAt: string;
+      bookedAt: string | null;
       pickedUpAt?: string | null;
       deliveredAt?: string | null;
+      courierName?: string | null;
+      liveSource?: "delhivery" | "world-first" | null;
       tracking?: CustomerTrackingView;
     }
   | {
@@ -30,6 +33,8 @@ type PublicTrackResult =
       receiverCity?: string | null;
       createdAt: string;
       message?: string;
+      courierName?: string | null;
+      liveSource?: "delhivery" | "world-first" | null;
       tracking?: CustomerTrackingView;
     };
 
@@ -127,7 +132,7 @@ export function PublicTrackingSearch({
           <Input
             value={trackingNumber}
             onChange={(e) => setTrackingNumber(e.target.value)}
-            placeholder="Enter request #, booking #, or AWB"
+            placeholder="Enter order ID, booking #, or AWB"
             className={
               isLight
                 ? "h-11 min-w-0 w-full border border-zinc-200 bg-[#f5f3f2] pl-9 text-zinc-900 shadow-none placeholder:text-zinc-400 focus-visible:ring-1 focus-visible:ring-[#FF4907]"
@@ -163,7 +168,7 @@ export function PublicTrackingSearch({
 
       {isHero && (
         <p className="mt-2 text-xs text-gray-400">
-          No login required — track with your request number (BR…), booking number, or AWB.
+          No login required — track with your order ID, booking number, or AWB.
         </p>
       )}
 
@@ -178,7 +183,7 @@ export function PublicTrackingSearch({
           <CardContent className="py-8 text-center">
             <Package className={`mx-auto mb-3 h-10 w-10 ${isLight ? "text-zinc-400" : "text-muted-foreground"}`} />
             <p className={`text-sm ${isLight ? "text-zinc-500" : "text-muted-foreground"}`} data-testid="text-track-not-found">
-              No booking found with this number. Check the ID and try again.
+              No shipment found with this number on XGoo, Delhivery, or World First. Check the ID and try again.
             </p>
           </CardContent>
         </Card>
@@ -202,10 +207,10 @@ export function PublicTrackingSearch({
             {result.kind === "shipment" && (
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
-                  <p className="font-mono font-bold">{result.bookingNumber}</p>
-                  {result.awbNumber && (
-                    <p className="text-xs text-muted-foreground">AWB: {result.awbNumber}</p>
-                  )}
+                  <p className="text-xs text-muted-foreground">Order ID</p>
+                  <p className="font-mono font-bold">
+                    {result.orderId || result.bookingNumber}
+                  </p>
                 </div>
                 <Badge variant={statusColor(result.tracking?.overallStatus ?? result.status)}>
                   {result.tracking?.overallStatusLabel ?? statusLabel(result.status)}
@@ -213,27 +218,29 @@ export function PublicTrackingSearch({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="space-y-3 text-sm">
               <div>
                 <p className={isLight ? "text-zinc-500" : "text-muted-foreground"}>From</p>
-                <p>{result.senderCity || "N/A"}</p>
+                <p className="break-words">{result.senderCity || "N/A"}</p>
               </div>
               <div>
                 <p className={isLight ? "text-zinc-500" : "text-muted-foreground"}>To</p>
-                <p>{result.receiverCity || "N/A"}</p>
+                <p className="break-words">{result.receiverCity || "N/A"}</p>
               </div>
-              {result.kind === "shipment" && (
-                <>
+              {result.kind === "shipment" ? (
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <p className="text-muted-foreground">Service</p>
+                    <p className={isLight ? "text-zinc-500" : "text-muted-foreground"}>Service</p>
                     <p className="capitalize">{result.serviceType}</p>
                   </div>
-                  <div>
-                    <p className="text-muted-foreground">Weight</p>
-                    <p>{result.weight} kg</p>
-                  </div>
-                </>
-              )}
+                  {result.weight ? (
+                    <div>
+                      <p className={isLight ? "text-zinc-500" : "text-muted-foreground"}>Weight</p>
+                      <p>{result.weight} kg</p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             <BookingTrackingPanel
@@ -268,8 +275,7 @@ export function PublicTrackingSearch({
                       null,
                     ))
               }
-              bookingNumber={result.kind === "shipment" ? result.bookingNumber : undefined}
-              awbNumber={result.kind === "shipment" ? result.awbNumber : undefined}
+              hideReferences
             />
           </CardContent>
         </Card>

@@ -35,7 +35,7 @@ function toPortalDate(value: string): string {
 }
 
 function rowAwb(row: PendingRow): string {
-  return String(row.AWBNo || row.awbno || row.AwbNo || row.AWB || row.ForwardingNo || "").trim();
+  return String(row.Awbno || row.AWBNo || row.awbno || row.AwbNo || row.AWB || row.ForwardingNo || "").trim();
 }
 
 function rowManifestNo(row: PendingRow): string {
@@ -71,11 +71,12 @@ export default function WorldFirstDayEndPage({ embedded = false }: { embedded?: 
   const columns = useMemo(() => {
     if (tab === "pending") {
       return [
-        { label: "AWB", keys: ["AWBNo", "awbno", "AwbNo", "AWB"] },
-        { label: "Origin", keys: ["Origin", "org", "OriginName"] },
-        { label: "Destination", keys: ["Destination", "dest", "DestinationName"] },
-        { label: "Vendor", keys: ["Vendor", "VendorName", "vendor_name"] },
-        { label: "Weight", keys: ["ChargedWeight", "Weight", "ActlWeight"] },
+        { label: "AWB", keys: ["Awbno", "AWBNo", "awbno", "AwbNo", "AWB"] },
+        { label: "Shipper", keys: ["Shipper_Name", "ShipperName", "Origin", "OriginName"] },
+        { label: "Consignee", keys: ["Consignee_Name", "ConsigneeName", "Destination"] },
+        { label: "Destination", keys: ["Destination_code", "Destination", "dest", "DestinationName"] },
+        { label: "Amount", keys: ["total_amount", "Amount", "Freight"] },
+        { label: "Weight", keys: ["Weight", "ChargedWeight", "ActlWeight"] },
       ];
     }
     return [

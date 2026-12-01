@@ -57,6 +57,11 @@ export function delhiveryConfigPublicStatus() {
     clientName: config?.clientName ?? null,
     skipPickup: config?.skipPickup ?? false,
     environment: config?.baseUrl?.includes("track.delhivery.com") ? "production" : "staging",
+    mcpConfigured: Boolean(
+      process.env.D1_CLIENT_ID?.trim() &&
+        process.env.D1_CLIENT_SECRET?.trim() &&
+        process.env.D1_MCP_URL?.trim(),
+    ),
   };
 }
 
@@ -196,9 +201,12 @@ export async function pingDelhiveryApi(config: DelhiveryConfig): Promise<{ ok: b
   }
 }
 
+export type DelhiveryPaymentMode = "prepaid" | "cod";
+
 export type DelhiveryPincodeInfo = {
   serviceable: boolean;
   prepaid: boolean;
+  cod: boolean;
   city: string | null;
   district: string | null;
   state: string | null;
@@ -206,7 +214,9 @@ export type DelhiveryPincodeInfo = {
   message: string;
 };
 
-function parseDelhiveryPostal(postal: Record<string, unknown>): Omit<DelhiveryPincodeInfo, "serviceable" | "prepaid" | "message"> {
+function parseDelhiveryPostal(
+  postal: Record<string, unknown>,
+): Omit<DelhiveryPincodeInfo, "serviceable" | "prepaid" | "cod" | "message"> {
   const hub = Array.isArray(postal.center)
     ? String((postal.center[0] as { cn?: string } | undefined)?.cn || "").trim()
     : "";
@@ -224,6 +234,7 @@ function parseDelhiveryPostal(postal: Record<string, unknown>): Omit<DelhiveryPi
 export async function checkDelhiveryPincode(
   config: DelhiveryConfig,
   pincode: string,
+  paymentMode: DelhiveryPaymentMode = "prepaid",
 ): Promise<DelhiveryPincodeInfo> {
   const pin = pincode.trim();
   const empty = {
@@ -243,27 +254,37 @@ export async function checkDelhiveryPincode(
     return {
       serviceable: false,
       prepaid: false,
+      cod: false,
       ...empty,
       message: `Delhivery does not service pincode ${pin}.`,
     };
   }
   const place = parseDelhiveryPostal(postal);
   const prepaidFlag = postal.pre_paid ?? postal.prepaid;
-  const prepaid = flagNo(prepaidFlag) ? false : flagYes(prepaidFlag) || Boolean(postal.center) || flagYes(postal.cash);
+  const prepaid = flagNo(prepaidFlag) ? false : flagYes(prepaidFlag) || Boolean(postal.center);
+  const cod = flagYes(postal.cash) || flagYes(postal.cod) || prepaid;
   const placeLabel = [place.city, place.state, pin].filter(Boolean).join(", ");
-  if (!prepaid) {
+  const serviceable = paymentMode === "cod" ? cod : prepaid || Boolean(postal.center);
+  if (!serviceable) {
     return {
       serviceable: false,
-      prepaid: false,
+      prepaid,
+      cod,
       ...place,
-      message: `Pincode ${placeLabel || pin} is not prepaid-serviceable on Delhivery.`,
+      message:
+        paymentMode === "cod"
+          ? `Pincode ${placeLabel || pin} is not COD-serviceable on Delhivery.`
+          : `Pincode ${placeLabel || pin} is not prepaid-serviceable on Delhivery.`,
     };
   }
   return {
     serviceable: true,
-    prepaid: true,
+    prepaid,
+    cod,
     ...place,
-    message: [placeLabel, place.hub ? `hub ${place.hub}` : ""].filter(Boolean).join(" · "),
+    message: [placeLabel, place.hub ? `hub ${place.hub}` : "", paymentMode === "cod" ? "COD" : "Prepaid"]
+      .filter(Boolean)
+      .join(" · "),
   };
 }
 
@@ -415,32 +436,19 @@ export interface DelhiveryTrackResult {
   status: string;
   origin: string | null;
   destination: string | null;
+  orderNumber: string | null;
   scans: DelhiveryTrackScan[];
   raw: unknown;
 }
 
-export async function trackDelhiveryShipment(
-  config: DelhiveryConfig,
-  waybill: string,
-): Promise<DelhiveryTrackResult> {
-  const params = new URLSearchParams({
-    token: config.apiToken,
-    waybill: waybill.trim(),
-  });
-  const res = await fetch(`${config.baseUrl}/api/v1/packages/json/?${params.toString()}`, {
-    headers: { Accept: "application/json" },
-  });
-  const parsed = await readJson(res);
-  if (!res.ok || parsed.Error) {
-    throw new Error(
-      `Delhivery tracking failed: ${String(parsed.Error || delhiveryErrorMessage(parsed, `HTTP ${res.status}`))}`,
-    );
-  }
+function parseDelhiveryTrackPayload(
+  parsed: Record<string, unknown>,
+  fallbackId: string,
+): DelhiveryTrackResult | null {
+  if (parsed.Error) return null;
   const rows = parsed.ShipmentData as Array<{ Shipment?: Record<string, unknown> }> | undefined;
   const shipment = rows?.[0]?.Shipment;
-  if (!shipment) {
-    throw new Error(`Delhivery has no tracking data for ${waybill}.`);
-  }
+  if (!shipment) return null;
   const statusObj = (shipment.Status as Record<string, unknown> | undefined) ?? {};
   const scansRaw = (shipment.Scans as Array<{ ScanDetail?: Record<string, unknown> }> | undefined) ?? [];
   const scans: DelhiveryTrackScan[] = scansRaw.map((row) => {
@@ -452,14 +460,48 @@ export async function trackDelhiveryShipment(
       instructions: (detail.Instructions as string) || null,
     };
   });
+  const orderNumber = String(
+    shipment.ReferenceNo || shipment.OrderID || shipment.OID || shipment.OrderNo || "",
+  ).trim();
   return {
-    waybill: String(shipment.AWB || waybill),
+    waybill: String(shipment.AWB || fallbackId),
     status: String(statusObj.Status || "Unknown"),
     origin: (shipment.Origin as string) || null,
     destination: (shipment.Destination as string) || null,
+    orderNumber: orderNumber || null,
     scans,
     raw: parsed,
   };
+}
+
+async function fetchDelhiveryPackageJson(
+  config: DelhiveryConfig,
+  extra: Record<string, string>,
+): Promise<DelhiveryTrackResult | null> {
+  const params = new URLSearchParams({ token: config.apiToken, ...extra });
+  const res = await fetch(`${config.baseUrl}/api/v1/packages/json/?${params.toString()}`, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8_000),
+  });
+  const parsed = await readJson(res);
+  if (!res.ok) return null;
+  return parseDelhiveryTrackPayload(parsed, extra.waybill || extra.ref_ids || "");
+}
+
+export async function trackDelhiveryShipment(
+  config: DelhiveryConfig,
+  query: string,
+): Promise<DelhiveryTrackResult> {
+  const q = query.trim();
+  const looksLikeAwb = /^\d{11,}$/.test(q);
+  const attempts: Array<Record<string, string>> = looksLikeAwb
+    ? [{ waybill: q }, { ref_ids: q }]
+    : [{ ref_ids: q }, { waybill: q }];
+  for (const extra of attempts) {
+    const hit = await fetchDelhiveryPackageJson(config, extra);
+    if (hit && (hit.status || hit.scans.length || hit.waybill)) return hit;
+  }
+  throw new Error(`Delhivery has no tracking data for ${q}.`);
 }
 
 export async function fetchDelhiveryPackingSlipUrl(

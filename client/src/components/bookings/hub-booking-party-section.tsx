@@ -17,15 +17,10 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import type { Customer } from "@shared/schema";
 import type { HubShipmentScope } from "@shared/hub-booking";
+import { SavedPartyLookup } from "@/components/bookings/saved-party-lookup";
+import { partyPayloadFromForm } from "@/lib/saved-party";
 
 export function HubBookingPartySection({
   form,
@@ -47,7 +42,7 @@ export function HubBookingPartySection({
   party: "sender" | "receiver";
   scope: HubShipmentScope;
   customers?: Customer[];
-  onCustomerSelect?: (customerId: string) => void;
+  onCustomerSelect?: (customer: Customer, party: "sender" | "receiver") => void;
   aiText: string;
   onAiText: (value: string) => void;
   onAiFill: () => void;
@@ -126,35 +121,14 @@ export function HubBookingPartySection({
               : "e.g. Amit Sharma, Delhi 110001"
           }
         />
-        {isShipper && onCustomerSelect ? (
-          <FormField
-            control={form.control}
-            name="customerId"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Saved customer</FormLabel>
-                <Select
-                  onValueChange={(value) => {
-                    field.onChange(value);
-                    onCustomerSelect(value);
-                  }}
-                  value={field.value}
-                >
-                  <FormControl>
-                    <SelectTrigger data-testid="select-customer">
-                      <SelectValue placeholder="Walk-in customer" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {customers?.map((customer) => (
-                      <SelectItem key={customer.id} value={customer.id}>
-                        {customer.name} - {customer.phone}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormItem>
-            )}
+        {onCustomerSelect ? (
+          <SavedPartyLookup
+            customers={customers}
+            testId={isShipper ? "saved-shipper" : "saved-consignee"}
+            placeholder={isShipper ? "Search saved shippers" : "Search saved consignees"}
+            onSelect={(customer) => onCustomerSelect(customer, party)}
+            getSavePayload={() => partyPayloadFromForm(form.getValues(), party)}
+            onSaved={(customer) => onCustomerSelect(customer, party)}
           />
         ) : null}
         <div className={`grid grid-cols-2 ${compact ? "gap-3" : "gap-4"}`}>
