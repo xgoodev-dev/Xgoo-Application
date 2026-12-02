@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useParams, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -7,11 +8,14 @@ import {
   Printer,
   Receipt,
   FileText,
+  Loader2,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
 import { PartnerSyncPanel } from "@/components/shipments/PartnerSyncPanel";
 import {
   PARTNER_SYNC_STATUS_LABELS,
@@ -22,6 +26,7 @@ import {
   shipmentImportSourceLabel,
 } from "@shared/partner-import";
 import type { ShipmentWithRelations } from "@shared/schema";
+import { openPartnerLabel, type PartnerLabelKind } from "@/lib/partner-labels";
 
 const statusColors: Record<string, string> = {
   booked: "bg-amber-100 text-amber-700 dark:bg-zinc-800 dark:text-zinc-200",
@@ -120,6 +125,8 @@ function AddressBlock({
 
 export default function ShipmentDetailPage() {
   const params = useParams<{ id: string }>();
+  const { toast } = useToast();
+  const [labelLoading, setLabelLoading] = useState<PartnerLabelKind | null>(null);
 
   const { data: shipment, isLoading, error } = useQuery<ShipmentWithRelations>({
     queryKey: ["/api/shipments", params.id],
@@ -210,9 +217,79 @@ export default function ShipmentDetailPage() {
           <Button variant="outline" size="sm" asChild>
             <Link href={`/shipments/${shipment.id}/label`}>
               <Printer className="mr-2 h-4 w-4" />
-              Label
+              Hub label
             </Link>
           </Button>
+          {(() => {
+            const awb = (shipment.externalAwb || shipment.awbNumber || "").trim();
+            const hasAwb = Boolean(awb) && !/^ORD-/i.test(awb);
+            const isWf =
+              shipment.importSource === "world_first" ||
+              /world\s*first/i.test(shipment.courierPartner?.name || "") ||
+              /^wf/i.test(shipment.courierPartner?.code || "");
+            const isDel =
+              shipment.importSource === "delhivery" ||
+              /delhivery/i.test(shipment.courierPartner?.name || "") ||
+              /delhivery/i.test(shipment.courierPartner?.code || "");
+            if (!hasAwb || (!isWf && !isDel)) return null;
+            const openLabel = async (kind: PartnerLabelKind) => {
+              setLabelLoading(kind);
+              try {
+                const result = await openPartnerLabel(shipment.id, kind);
+                toast({
+                  title:
+                    kind === "vendor"
+                      ? "Vendor AWB ready"
+                      : kind === "box"
+                        ? "Box label ready"
+                        : "Courier label ready",
+                  description: result.forwardingNo
+                    ? `AWB ${result.awb} · Vendor ${result.forwardingNo}`
+                    : `AWB ${result.awb}`,
+                });
+              } catch (err) {
+                toast({
+                  title: "Could not open label",
+                  description: err instanceof Error ? err.message : "Label download failed",
+                  variant: "destructive",
+                });
+              } finally {
+                setLabelLoading(null);
+              }
+            };
+            return (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={labelLoading != null}
+                  onClick={() => void openLabel(isWf ? "vendor" : "shipping")}
+                >
+                  {labelLoading === "vendor" || labelLoading === "shipping" ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="mr-2 h-4 w-4" />
+                  )}
+                  {isWf ? "Vendor AWB label" : "Packing slip"}
+                </Button>
+                {isWf ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={labelLoading != null}
+                    onClick={() => void openLabel("box")}
+                  >
+                    {labelLoading === "box" ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Printer className="mr-2 h-4 w-4" />
+                    )}
+                    Box label
+                  </Button>
+                ) : null}
+              </>
+            );
+          })()}
           <Button variant="outline" size="sm" asChild>
             <Link href={`/shipments/${shipment.id}/bill`}>
               <FileText className="mr-2 h-4 w-4" />

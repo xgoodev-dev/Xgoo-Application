@@ -11,7 +11,7 @@ import {
   Users,
   Inbox,
   Calculator,
-  Files,
+  Receipt,
   BarChart3,
   Bot,
   type LucideIcon,
@@ -378,9 +378,9 @@ export default function DashboardPage() {
               iconClassName="text-rose-500"
             />
             <QuickActionIcon
-              href="/documents"
-              icon={Files}
-              label="Documents"
+              href="/invoices"
+              icon={Receipt}
+              label="Invoices"
               bgClassName="from-indigo-500/25 to-indigo-500/5 border-indigo-500/25"
               iconClassName="text-indigo-500"
             />

@@ -333,6 +333,8 @@ export type DelhiveryOneListedShipment = {
   receiverState: string;
   receiverPincode: string;
   manifestedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
 };
 
 function addressLine(value: unknown): {
@@ -378,51 +380,348 @@ function moneyFromRow(value: unknown): number | null {
   return n;
 }
 
+function awbFromSaleOrder(data: Record<string, unknown>): string {
+  const direct = asString(data.awb_number) || asString(data.master_wbn_number);
+  if (direct) return direct;
+  const boxMap = asRecord(data.box_map);
+  if (boxMap) {
+    for (const value of Object.values(boxMap)) {
+      const box = asRecord(value);
+      const awb = asString(box?.awb_number);
+      if (awb) return awb;
+    }
+  }
+  const boxes = Array.isArray(data.box_list) ? data.box_list : [];
+  for (const value of boxes) {
+    const box = asRecord(value);
+    const awb = asString(box?.awb_number);
+    if (awb) return awb;
+  }
+  return "";
+}
+
 function mapListedShipment(row: Record<string, unknown>): DelhiveryOneListedShipment | null {
-  const awb = asString(row.awb_number) || asString(row.master_wbn_number);
-  if (!awb) return null;
+  const orderNumber = asString(row.order_number) || asString(row.channel_order_id) || null;
+  const awb = asString(row.awb_number) || asString(row.master_wbn_number) || awbFromSaleOrder(row);
+  // Include pending / awaiting-label orders that do not have an AWB yet.
+  const trackingKey = awb || (orderNumber ? `ORD-${orderNumber}` : "");
+  if (!trackingKey) return null;
   const origin = addressLine(row.origin_address);
   const seller = addressLine(row.seller_address);
   const shipping = addressLine(row.shipping_address);
   const senderName =
-    asString(row.seller_name) || seller.name || origin.name || asString(row.pickup_location_name) || "Delhivery shipper";
+    asString(row.seller_name) ||
+    seller.name ||
+    origin.name ||
+    asString(row.pickup_location_name) ||
+    asString(row.origin_address_first_name) ||
+    "Delhivery shipper";
   const receiverName =
     shipping.name ||
     [asString(row.customer_first_name), asString(row.customer_last_name)].filter(Boolean).join(" ") ||
+    [asString(row.shipping_address_first_name), asString(row.shipping_address_last_name)]
+      .filter(Boolean)
+      .join(" ") ||
+    asString(row.consignee_name) ||
     "Consignee";
-  const pieces = Math.max(1, Number(row.box_count) || Number(row.item_quantity) || 1);
+  const pieces = Math.max(1, Number(row.box_count) || Number(row.item_quantity) || Number(row.quantity_ordered) || 1);
   const firstBox = asRecord(Array.isArray(row.box_list) ? row.box_list[0] : null);
+  const shippingMode =
+    asString(firstBox?.shipping_mode) || asString(row.shipping_mode) || null;
   return {
-    awb,
-    orderNumber: asString(row.order_number) || null,
-    status: asString(row.unmapped_shipment_status) || asString(row.shipment_status) || "Manifested",
+    awb: trackingKey,
+    orderNumber,
+    status:
+      asString(row.unmapped_shipment_status) ||
+      asString(row.shipment_status) ||
+      (awb ? "Manifested" : "PENDING"),
     paymentMode: asString(row.payment_mode) || null,
-    shippingMode: asString(firstBox?.shipping_mode) || null,
+    shippingMode,
     productDescription: asString(row.product_description) || null,
     pickupLocationName: asString(row.pickup_location_name) || null,
     weightKg: weightKgFromRow(row),
     pieces,
     codAmount: moneyFromRow(row.cod_amount),
-    grandTotal: moneyFromRow(row.grand_total_value),
+    grandTotal: moneyFromRow(row.grand_total_value) ?? moneyFromRow(row.total_order_value),
     currency: asString(row.currency) || "INR",
     senderName,
-    senderPhone: seller.phone || origin.phone || "0000000000",
-    senderAddress: seller.address || origin.address || asString(row.pickup_location_name) || "Pickup location",
-    senderCity: seller.city || origin.city,
-    senderState: seller.state || origin.state,
-    senderPincode: seller.pin || origin.pin,
+    senderPhone:
+      seller.phone ||
+      origin.phone ||
+      asString(row.origin_address_phone_number) ||
+      "0000000000",
+    senderAddress:
+      seller.address ||
+      origin.address ||
+      asString(row.origin_address_address_line) ||
+      asString(row.pickup_location_name) ||
+      "Pickup location",
+    senderCity: seller.city || origin.city || asString(row.origin_address_city),
+    senderState: seller.state || origin.state || asString(row.origin_address_state),
+    senderPincode: seller.pin || origin.pin || asString(row.origin_address_pin_code),
     receiverName,
-    receiverPhone: shipping.phone || asString(row.customer_phone) || "0000000000",
+    receiverPhone:
+      shipping.phone ||
+      asString(row.customer_phone) ||
+      asString(row.shipping_address_phone_number) ||
+      "0000000000",
     receiverAddress:
       shipping.address ||
+      asString(row.shipping_address_address_line) ||
       [shipping.city, shipping.state, shipping.pin].filter(Boolean).join(", ") ||
       asString(row.destination) ||
       "Consignee address",
-    receiverCity: shipping.city || asString(row.consignee_city),
-    receiverState: shipping.state,
-    receiverPincode: shipping.pin || asString(row.consignee_pincode),
-    manifestedAt: row.manifest_at != null ? String(row.manifest_at) : null,
+    receiverCity:
+      shipping.city || asString(row.consignee_city) || asString(row.shipping_address_city),
+    receiverState: shipping.state || asString(row.shipping_address_state),
+    receiverPincode:
+      shipping.pin || asString(row.consignee_pincode) || asString(row.shipping_address_pin_code),
+    manifestedAt: partnerEpochText(row.manifest_at),
+    createdAt:
+      partnerEpochText(row.created_at) ||
+      partnerEpochText(row.source_order_created_at),
+    updatedAt: partnerEpochText(row.updated_at),
   };
+}
+
+/** Delhivery often returns 0 for unset timestamps — treat those as missing. */
+function partnerEpochText(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  if (Number.isFinite(n) && n <= 0) return null;
+  const text = String(value).trim();
+  return text && text !== "0" ? text : null;
+}
+
+function extractSaleOrderResults(payload: unknown): unknown[] {
+  const rec = asRecord(payload);
+  if (!rec) return [];
+  const data = asRecord(rec.data);
+  if (Array.isArray(data?.results)) return data.results;
+  if (Array.isArray(rec.results)) return rec.results;
+  return [];
+}
+
+const EARLY_SALE_ORDER_STATUSES = [
+  "READY_TO_SHIP",
+  "READY_FOR_PICKUP",
+  "PENDING",
+  "AWAITING_LABEL",
+  "CREATED",
+] as const;
+
+const SALE_ORDER_DETAIL_FIELDS = [
+  "id",
+  "order_number",
+  "payment_mode",
+  "shipping_mode",
+  "cod_amount",
+  "total_order_value",
+  "shipment_status",
+  "shipment_type",
+  "quantity_ordered",
+  "box_count",
+  "pickup_location_name",
+  "shipping_address_first_name",
+  "shipping_address_last_name",
+  "shipping_address_phone_number",
+  "shipping_address_address_line",
+  "shipping_address_city",
+  "shipping_address_state",
+  "shipping_address_pin_code",
+  "origin_address_first_name",
+  "origin_address_phone_number",
+  "origin_address_address_line",
+  "origin_address_city",
+  "origin_address_state",
+  "origin_address_pin_code",
+  "box_map",
+  "awb_number",
+  "master_wbn_number",
+  "product_description",
+  "seller_name",
+  "unmapped_shipment_status",
+  "source_order_created_at",
+  "created_at",
+  "updated_at",
+  "manifest_at",
+];
+
+const SALE_ORDER_LIST_FIELDS = [
+  "id",
+  "order_number",
+  "payment_mode",
+  "shipping_mode",
+  "cod_amount",
+  "total_order_value",
+  "shipment_status",
+  "quantity_ordered",
+  "box_count",
+  "awb_number",
+  "master_wbn_number",
+  "manifest_at",
+  "shipped_at",
+  "pickup_at",
+  "source_order_created_at",
+  "created_at",
+  "updated_at",
+  "pickup_location_name",
+];
+
+async function fetchSaleOrderDetail(
+  config: D1McpConfig,
+  saleOrderId: string,
+  summary: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  try {
+    const detailPayload = await callD1McpTool(config, "get-sale-order", {
+      sale_order_id: saleOrderId,
+      selected_fields: SALE_ORDER_DETAIL_FIELDS,
+    });
+    const detailRec = asRecord(detailPayload);
+    const data = asRecord(detailRec?.data) || detailRec;
+    if (data) return { ...summary, ...data };
+  } catch {
+    // Fall back to list summary.
+  }
+  return summary;
+}
+
+async function fetchShipmentRowByAwb(
+  config: D1McpConfig,
+  awb: string,
+): Promise<Record<string, unknown> | null> {
+  if (!awb || awb.startsWith("ORD-")) return null;
+  try {
+    const payload = await callD1McpTool(config, "get-shipment-details-by-awb", {
+      awb_number: awb,
+    });
+    return asRecord(payload) || asRecord(asRecord(payload)?.data) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function mapSaleOrderSummary(
+  config: D1McpConfig,
+  summary: Record<string, unknown>,
+): Promise<DelhiveryOneListedShipment | null> {
+  const saleOrderId = asString(summary.id);
+  const awbHint =
+    asString(summary.awb_number) ||
+    asString(summary.master_wbn_number) ||
+    awbFromSaleOrder(summary);
+  // Prefer shipment detail — READY_FOR_PICKUP rows often miss shipment-search but
+  // resolve cleanly by AWB with addresses + correct status.
+  if (awbHint) {
+    const byAwb = await fetchShipmentRowByAwb(config, awbHint);
+    if (byAwb) {
+      const mapped = mapListedShipment({ ...summary, ...byAwb });
+      if (mapped) return mapped;
+    }
+  }
+  let detail = summary;
+  if (saleOrderId) {
+    detail = await fetchSaleOrderDetail(config, saleOrderId, summary);
+  }
+  if (!asString(detail.awb_number) && awbHint) {
+    detail = { ...detail, awb_number: awbHint };
+  }
+  return mapListedShipment(detail);
+}
+
+/** Early-stage Delhivery orders (Ready to ship / Ready for pickup / Pending). */
+async function listDelhiveryOneEarlySaleOrders(options: {
+  pageSize: number;
+  maxPages: number;
+}): Promise<DelhiveryOneListedShipment[]> {
+  const config = getDelhiveryOneMcpConfig();
+  if (!config) return [];
+  const out: DelhiveryOneListedShipment[] = [];
+  const seen = new Set<string>();
+  const pages = Math.min(6, Math.max(1, options.maxPages));
+
+  for (const status of EARLY_SALE_ORDER_STATUSES) {
+    for (let page = 1; page <= pages; page += 1) {
+      let batch: unknown[] = [];
+      try {
+        const payload = await callD1McpTool(config, "list-sale-orders-es", {
+          page_size: options.pageSize,
+          page,
+          op: "GTE",
+          value: 0,
+          field: "source_order_created_at",
+          direction: "DESC",
+          search_term: "",
+          filter_shipment_type: ["FORWARD"],
+          filter_shipment_status: [status],
+          selected_fields: SALE_ORDER_LIST_FIELDS,
+        });
+        batch = extractSaleOrderResults(payload);
+      } catch {
+        break;
+      }
+      if (batch.length === 0) break;
+
+      for (const raw of batch) {
+        const summary = asRecord(raw);
+        if (!summary) continue;
+        const mapped = await mapSaleOrderSummary(config, summary);
+        if (!mapped || seen.has(mapped.awb)) continue;
+        seen.add(mapped.awb);
+        out.push(mapped);
+      }
+      if (batch.length < options.pageSize) break;
+    }
+  }
+  return out;
+}
+
+async function listDelhiveryOneSaleOrders(options: {
+  days: number;
+  pageSize: number;
+  maxPages: number;
+}): Promise<DelhiveryOneListedShipment[]> {
+  const config = getDelhiveryOneMcpConfig();
+  if (!config) return [];
+  const out: DelhiveryOneListedShipment[] = [];
+  const seen = new Set<string>();
+  const pages = Math.min(8, options.maxPages);
+
+  for (let page = 1; page <= pages; page += 1) {
+    const payload = await callD1McpTool(config, "list-sale-orders-es", {
+      page_size: options.pageSize,
+      page,
+      op: "GTE",
+      value: 0,
+      field: "source_order_created_at",
+      direction: "DESC",
+      search_term: "",
+      filter_shipment_type: ["FORWARD"],
+      selected_fields: SALE_ORDER_LIST_FIELDS,
+    });
+    const batch = extractSaleOrderResults(payload);
+    if (batch.length === 0) break;
+
+    for (const raw of batch) {
+      const summary = asRecord(raw);
+      if (!summary) continue;
+      const shippedAt = Number(summary.shipped_at || 0);
+      const status = asString(summary.shipment_status).toUpperCase();
+      const isEarly =
+        shippedAt <= 0 ||
+        /READY|PENDING|AWAITING|CREATED|MANIFEST/.test(status) ||
+        !status;
+      // Skip already-shipped bulk here — shipment-search covers them.
+      if (!isEarly) continue;
+      const mapped = await mapSaleOrderSummary(config, summary);
+      if (!mapped || seen.has(mapped.awb)) continue;
+      seen.add(mapped.awb);
+      out.push(mapped);
+    }
+    if (batch.length < options.pageSize) break;
+  }
+  return out;
 }
 
 function isoDaysAgo(days: number): string {
@@ -433,7 +732,9 @@ function isoDaysAgo(days: number): string {
   return `${yyyy}-${mm}-${dd}T00:00:00+05:30`;
 }
 
-/** Recent Delhivery One shipments for Hub import (domestic forward). */
+const EPOCH_IST = "2000-01-01T00:00:00+05:30";
+
+/** All Delhivery One forward shipments in range, including READY_TO_SHIP / not yet picked. */
 export async function listDelhiveryOneShipments(options?: {
   days?: number;
   pageSize?: number;
@@ -443,46 +744,93 @@ export async function listDelhiveryOneShipments(options?: {
   if (!config) return [];
   const days = Math.min(365, Math.max(1, options?.days ?? 90));
   const pageSize = Math.min(100, Math.max(10, options?.pageSize ?? 50));
-  const maxPages = Math.min(40, Math.max(1, options?.maxPages ?? 20));
+  const maxPages = Math.min(60, Math.max(1, options?.maxPages ?? 30));
   const rangeStart = isoDaysAgo(days);
   const out: DelhiveryOneListedShipment[] = [];
   const seen = new Set<string>();
-  for (let page = 1; page <= maxPages; page += 1) {
-    const payload = await callD1McpTool(config, "shipment-search", {
-      search_on: ["wbn"],
-      search_term: "",
-      search_type: "CONTAINS",
-      page_size: pageSize,
-      page,
-      field: "manifested_at",
-      direction: "DESC",
-      op: "GTE",
-      value: rangeStart,
-      range_updated_at_op: "GTE",
-      range_updated_at_value: rangeStart,
-      range_manifested_at_op: "GTE",
-      range_manifested_at_value: rangeStart,
-      range_estimated_delivery_date_op: "GTE",
-      range_estimated_delivery_date_value: "2000-01-01T00:00:00+05:30",
-      range_shipped_at_op: "GTE",
-      range_shipped_at_value: "2000-01-01T00:00:00+05:30",
-      range_dispatch_count_op: "GTE",
-      range_dispatch_count_value: 0,
-      filter_shipment_type: ["FORWARD"],
-      filter_only_master_wbn: true,
+
+  // READY_TO_SHIP / READY_FOR_PICKUP often do NOT appear in shipment-search.
+  // Pull them from sale-orders (+ AWB detail) first so Hub sync never times out
+  // before importing the newest pending pickups.
+  try {
+    const earlyRows = await listDelhiveryOneEarlySaleOrders({
+      pageSize: Math.min(50, pageSize),
+      maxPages: 4,
     });
-    const batch = extractSearchResults(payload)
-      .map((row) => asRecord(row))
-      .filter((row): row is Record<string, unknown> => Boolean(row))
-      .map(mapListedShipment)
-      .filter((row): row is DelhiveryOneListedShipment => Boolean(row));
-    for (const row of batch) {
-      if (seen.has(row.awb)) continue;
+    for (const row of earlyRows) {
+      if (!row.awb || seen.has(row.awb)) continue;
       seen.add(row.awb);
       out.push(row);
     }
-    if (batch.length < pageSize) break;
+  } catch {
+    // Continue with shipment-search.
   }
+
+  // Use created_at / updated_at for the date window. Do NOT require a recent
+  // manifested_at — READY_TO_SHIP and pre-pickup rows often have null/0 manifest time.
+  const searchArgsBase = {
+    search_on: ["wbn"],
+    search_term: "",
+    search_type: "CONTAINS",
+    page_size: pageSize,
+    direction: "DESC",
+    op: "GTE",
+    value: rangeStart,
+    range_updated_at_op: "GTE",
+    range_updated_at_value: rangeStart,
+    range_manifested_at_op: "GTE",
+    range_manifested_at_value: EPOCH_IST,
+    range_estimated_delivery_date_op: "GTE",
+    range_estimated_delivery_date_value: EPOCH_IST,
+    range_shipped_at_op: "GTE",
+    range_shipped_at_value: EPOCH_IST,
+    range_dispatch_count_op: "GTE",
+    range_dispatch_count_value: 0,
+    filter_shipment_type: ["FORWARD"],
+    filter_only_master_wbn: true,
+  } as const;
+
+  for (const sortField of ["created_at", "updated_at", "manifested_at"] as const) {
+    for (let page = 1; page <= maxPages; page += 1) {
+      const payload = await callD1McpTool(config, "shipment-search", {
+        ...searchArgsBase,
+        page,
+        field: sortField,
+      });
+      const batch = extractSearchResults(payload)
+        .map((row) => asRecord(row))
+        .filter((row): row is Record<string, unknown> => Boolean(row))
+        .map(mapListedShipment)
+        .filter((row): row is DelhiveryOneListedShipment => Boolean(row));
+      let added = 0;
+      for (const row of batch) {
+        if (seen.has(row.awb)) continue;
+        seen.add(row.awb);
+        out.push(row);
+        added += 1;
+      }
+      if (batch.length < pageSize) break;
+      // Stop paging a sort when it stops contributing new AWBs and page is deep.
+      if (added === 0 && page > 3) break;
+    }
+  }
+
+  // Broader sale-order sweep for any early rows the status filter missed.
+  try {
+    const orderRows = await listDelhiveryOneSaleOrders({
+      days,
+      pageSize,
+      maxPages: Math.min(8, maxPages),
+    });
+    for (const row of orderRows) {
+      if (!row.awb || seen.has(row.awb)) continue;
+      seen.add(row.awb);
+      out.push(row);
+    }
+  } catch {
+    // Shipment search results are still usable if sale-order listing fails.
+  }
+
   return out;
 }
 

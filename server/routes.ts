@@ -62,6 +62,7 @@ import {
   cancelDelhiveryShipment,
   editDelhiveryShipment,
   checkDelhiveryPincode,
+  fetchDelhiveryPackingSlipUrl,
 } from "./integrations/delhivery";
 import { listDelhiveryPickupLocations } from "./integrations/delhivery-one-mcp";
 import {
@@ -832,6 +833,9 @@ export async function registerRoutes(
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
+  void ensureHubBookingColumns().catch((error) => {
+    console.error("Hub shipment columns could not be added:", error);
+  });
   void ensureWorldFirstShipmentColumns().catch((error) => {
     console.error("World First shipment columns could not be added:", error);
   });
@@ -4470,6 +4474,92 @@ export async function registerRoutes(
     }
   });
 
+  /** Courier packing slip / Vendor AWB / box label for stick-on package printing. */
+  app.get("/api/shipments/:id/partner-labels", isAuthenticated, async (req: any, res) => {
+    try {
+      const officeId = await getOrCreateOffice(req.user.id);
+      const shipment = await storage.getShipment(req.params.id);
+      if (!shipment || shipment.officeId !== officeId) {
+        return res.status(404).json({ message: "Shipment not found" });
+      }
+      const partner = shipment.courierPartnerId
+        ? await storage.getPartner(shipment.courierPartnerId)
+        : shipment.courierPartner;
+      const importSource = shipment.importSource || "hub";
+      const waybill = (shipment.externalAwb || shipment.awbNumber || "").trim();
+      const isDelhivery =
+        importSource === "delhivery" ||
+        Boolean(partner && isDelhiveryPartner(partner.code, partner.name));
+      const isWorldFirst =
+        importSource === "world_first" ||
+        Boolean(partner && isWorldFirstPartner(partner.code, partner.name));
+
+      if (!waybill || /^ORD-/i.test(waybill)) {
+        return res.status(400).json({
+          message: "No courier AWB yet — book or sync the shipment before printing a partner label.",
+        });
+      }
+
+      if (isWorldFirst) {
+        const config = getWorldFirstConfigFromEnv();
+        if (!config) {
+          return res.status(400).json({ message: "World First API is not configured on the server." });
+        }
+        const printed = await printWorldFirstAwb(config, waybill);
+        const job = await storage.getLatestBookingJob(shipment.id);
+        if (job) {
+          await storage.updateBookingJob(job.id, {
+            labelUrl: printed.labelUrl,
+            bookingReference: printed.forwardingNo || job.bookingReference,
+          });
+        }
+        return res.json({
+          partner: "world_first",
+          awb: printed.awb,
+          forwardingNo: printed.forwardingNo,
+          shippingLabelUrl: printed.labelUrl,
+          vendorLabelUrl: printed.labelUrl,
+          boxLabelUrl: printed.boxLabelUrl,
+          invoiceUrl: printed.invoiceUrl,
+        });
+      }
+
+      if (isDelhivery) {
+        const config = getDelhiveryConfigFromEnv();
+        if (!config) {
+          return res.status(400).json({ message: "Delhivery API is not configured on the server." });
+        }
+        const packingSlipUrl = await fetchDelhiveryPackingSlipUrl(config, waybill);
+        if (!packingSlipUrl) {
+          return res.status(502).json({
+            message: "Delhivery did not return a packing slip for this AWB yet.",
+          });
+        }
+        const job = await storage.getLatestBookingJob(shipment.id);
+        if (job) {
+          await storage.updateBookingJob(job.id, { labelUrl: packingSlipUrl });
+        }
+        return res.json({
+          partner: "delhivery",
+          awb: waybill,
+          forwardingNo: null,
+          shippingLabelUrl: packingSlipUrl,
+          vendorLabelUrl: null,
+          boxLabelUrl: null,
+          invoiceUrl: null,
+        });
+      }
+
+      return res.status(400).json({
+        message: "Partner labels are available for Delhivery and World First shipments.",
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not fetch partner labels";
+      console.error("Partner labels error:", error);
+      res.status(502).json({ message });
+    }
+  });
+
   app.get("/api/integrations/world-first/serviceability", isAuthenticated, async (req: any, res) => {
     try {
       const config = getWorldFirstConfigFromEnv();
@@ -5339,6 +5429,37 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/booking-requests/bulk-delete", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const ids = Array.isArray(req.body?.ids)
+        ? req.body.ids.map((id: unknown) => String(id || "").trim()).filter(Boolean)
+        : [];
+      if (ids.length === 0) {
+        return res.status(400).json({ message: "Select at least one booking to delete." });
+      }
+
+      const owned = (
+        await Promise.all(ids.map((id: string) => storage.getBookingRequest(id)))
+      ).filter(
+        (request): request is NonNullable<typeof request> =>
+          Boolean(request) &&
+          request!.officeId === scope.officeId &&
+          hubCanAccessStoreRecord(scope, request!.branchId),
+      );
+      const ownedIds = owned.map((request) => request.id);
+      if (ownedIds.length === 0) {
+        return res.status(404).json({ message: "No matching bookings found to delete." });
+      }
+
+      const deleted = await storage.deleteBookingRequests(scope.officeId, ownedIds);
+      res.json({ deleted, requested: ids.length });
+    } catch (error) {
+      console.error("Bulk delete booking requests error:", error);
+      res.status(500).json({ message: "Failed to delete bookings" });
+    }
+  });
+
   app.get("/api/booking-requests/:id", isAuthenticated, async (req: any, res) => {
     try {
       const userId = req.user.id;
@@ -5358,6 +5479,28 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error fetching booking request:", error);
       res.status(500).json({ message: "Failed to fetch booking request" });
+    }
+  });
+
+  app.delete("/api/booking-requests/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const existing = await storage.getBookingRequest(req.params.id);
+      if (
+        !existing ||
+        existing.officeId !== scope.officeId ||
+        !hubCanAccessStoreRecord(scope, existing.branchId)
+      ) {
+        return res.status(404).json({ message: "Booking request not found" });
+      }
+      const deleted = await storage.deleteBookingRequests(scope.officeId, [existing.id]);
+      if (!deleted) {
+        return res.status(404).json({ message: "Booking request not found" });
+      }
+      res.json({ deleted: true });
+    } catch (error) {
+      console.error("Delete booking request error:", error);
+      res.status(500).json({ message: "Failed to delete booking" });
     }
   });
 

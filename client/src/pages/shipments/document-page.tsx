@@ -107,7 +107,7 @@ export function ShipmentDocumentPage({ docKind }: ShipmentDocumentPageProps) {
       <DocumentPrintStyles />
       <DocumentActionBar
         backLabel={isBill ? "Back" : "Back"}
-        onBack={() => setLocation("/documents")}
+        onBack={() => setLocation("/invoices")}
         shareText={shareText}
         downloadFilename={`${filePrefix}-${serialNumber}.pdf`}
         printLabel={isBill ? "Print Bill" : "Print"}

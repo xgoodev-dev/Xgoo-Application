@@ -6,6 +6,7 @@ import { registerSeoStaticRoutes } from "./seo-static";
 import { createServer } from "http";
 import { pool } from "./db";
 import { ensureReferralSchema } from "./referral";
+import { ensureHubBookingColumns, ensureXgooOrderIdColumns } from "./storage";
 
 // export app so that api/index.ts can consume it for Vercel Serverless Functions
 export const app = express();
@@ -106,6 +107,12 @@ app.use((req, res, next) => {
     await ensureReferralSchema();
   } catch (error) {
     console.error("Referral schema ensure failed:", error);
+  }
+  try {
+    await ensureXgooOrderIdColumns();
+    await ensureHubBookingColumns();
+  } catch (error) {
+    console.error("Shipment schema ensure failed:", error);
   }
   await registerRoutes(httpServer, app);
   registerSeoStaticRoutes(app);

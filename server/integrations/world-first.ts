@@ -71,13 +71,16 @@ let columnsReady: Promise<void> | null = null;
 export function ensureWorldFirstShipmentColumns(): Promise<void> {
   if (!columnsReady) {
     columnsReady = (async () => {
-      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_product varchar(100)`);
-      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_vendor varchar(100)`);
-      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_service varchar(100)`);
-      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS origin_code varchar(20)`);
-      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS destination_code varchar(20)`);
-      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS sender_contact_name varchar(255)`);
-      await db.execute(sql`ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_contact_name varchar(255)`);
+      await db.execute(sql`
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_product varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_vendor varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_service varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS origin_code varchar(20);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS destination_code varchar(20);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS sender_contact_name varchar(255);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_contact_name varchar(255);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS import_source varchar(30) NOT NULL DEFAULT 'hub';
+      `);
     })().catch((error) => {
       columnsReady = null;
       throw error;

@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { format } from "date-fns";
+import { format, subDays, startOfDay } from "date-fns";
 import {
   Package,
   Plus,
   Search,
-  Filter,
   Truck,
   CheckCircle,
   Printer,
@@ -16,10 +15,11 @@ import {
   X,
   ArrowRight,
   ExternalLink,
-  Inbox,
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  Loader2,
+  Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,24 +46,64 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import {
-  PARTNER_SYNC_STATUS_LABELS,
-  type PartnerSyncStatus,
-} from "@shared/partner-sync";
-import {
   isPartnerPulledSource,
   shipmentImportSourceLabel,
+  shipmentSourceShortLabel,
 } from "@shared/partner-import";
 import type { ShipmentWithRelations } from "@shared/schema";
 import { useOperatingStore } from "@/hooks/use-operating-store";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { scopeHubRecords } from "@/lib/hub-store-scope";
+import {
+  openPartnerLabel,
+  type PartnerLabelKind,
+} from "@/lib/partner-labels";
 
 const PAGE_SIZE = 25;
+const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+
+type DateRangeKey = "7" | "30" | "90" | "365" | "all";
+
+function carrierTabKey(shipment: ShipmentWithRelations): string {
+  if (shipment.importSource === "delhivery") return "delhivery";
+  if (shipment.importSource === "world_first") return "world_first";
+  const name = shipment.courierPartner?.name?.trim() || "";
+  const code = shipment.courierPartner?.code?.trim() || "";
+  if (/delhivery/i.test(name) || /delhivery/i.test(code)) return "delhivery";
+  if (/world\s*first/i.test(name) || /^wf/i.test(code)) return "world_first";
+  if (shipment.courierPartnerId) return `partner:${shipment.courierPartnerId}`;
+  return "hub";
+}
+
+function carrierTabLabel(key: string, shipment?: ShipmentWithRelations): string {
+  if (key === "all") return "All Shipments";
+  if (key === "hub") return "XGoo Hub";
+  if (key === "delhivery") return "Delhivery";
+  if (key === "world_first") return "World First";
+  return shipment?.courierPartner?.name?.trim() || "Other";
+}
+
+function shipmentHasCourierAwb(shipment: ShipmentWithRelations): boolean {
+  const awb = (shipment.externalAwb || shipment.awbNumber || "").trim();
+  return Boolean(awb) && !/^ORD-/i.test(awb);
+}
+
+function shipmentSupportsPartnerLabels(shipment: ShipmentWithRelations): boolean {
+  const key = carrierTabKey(shipment);
+  return (key === "delhivery" || key === "world_first") && shipmentHasCourierAwb(shipment);
+}
 
 const statusColors: Record<string, string> = {
   booked:
@@ -169,16 +209,23 @@ function ActionButton({
 export default function ShipmentsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [partnerFilter, setPartnerFilter] = useState<string>("all");
+  const [carrierTab, setCarrierTab] = useState<string>("all");
+  const [dateRange, setDateRange] = useState<DateRangeKey>("all");
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [labelLoadingId, setLabelLoadingId] = useState<string | null>(null);
+  const autoSyncedRef = useRef(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const { isCommandWorkspace, branchId } = useStaffAccess();
   const { store: operatingStore } = useOperatingStore();
-  const { data: shipmentRows, isLoading } = useQuery<ShipmentWithRelations[]>({
+  const { data: shipmentRows, isLoading, isFetching, refetch } = useQuery<ShipmentWithRelations[]>({
     queryKey: ["/api/shipments"],
-    staleTime: 0,
+    staleTime: 30_000,
+    refetchInterval: AUTO_SYNC_INTERVAL_MS,
   });
   const shipments = scopeHubRecords(shipmentRows, {
     isCommandWorkspace,
@@ -203,57 +250,160 @@ export default function ShipmentsPage() {
     },
   });
 
-  const pullPartnersMutation = useMutation({
-    mutationFn: async () => {
+  const syncPartnersMutation = useMutation({
+    mutationFn: async (opts?: { quiet?: boolean }) => {
+      const quiet = Boolean(opts?.quiet);
       const res = await apiRequest("POST", "/api/shipments/pull-from-partners", { days: 365 });
-      return (await res.json()) as {
+      const summary = (await res.json()) as {
         delhivery: { created: number; updated: number; skipped: number; error?: string };
         worldFirst: { created: number; updated: number; skipped: number; error?: string };
       };
+      return { summary, quiet };
     },
-    onSuccess: (summary) => {
+    onSuccess: ({ summary, quiet }) => {
       queryClient.invalidateQueries({ queryKey: ["/api/shipments"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard/stats"] });
+      if (quiet) return;
       const d = summary.delhivery;
       const w = summary.worldFirst;
-      const parts = [
-        `Delhivery: ${d.created} new, ${d.updated} updated${d.error ? ` (${d.error})` : ""}`,
-        `World First: ${w.created} new, ${w.updated} updated${w.error ? ` (${w.error})` : ""}`,
-      ];
       toast({
-        title: "Pulled partner bookings",
-        description: parts.join(" · "),
+        title: "Shipments synced",
+        description: [
+          `Delhivery: ${d.created} new, ${d.updated} updated${d.error ? ` (${d.error})` : ""}`,
+          `World First: ${w.created} new, ${w.updated} updated${w.error ? ` (${w.error})` : ""}`,
+        ].join(" · "),
         variant: d.error && w.error ? "destructive" : "default",
       });
     },
-    onError: (error: Error) => {
+    onError: (error: Error, vars) => {
+      if (vars?.quiet) return;
       toast({
-        title: "Pull failed",
-        description: error.message || "Could not pull partner shipments",
+        title: "Sync failed",
+        description: error.message || "Could not sync partner shipments",
         variant: "destructive",
       });
     },
   });
 
-  const filteredShipments = useMemo(
-    () =>
+  useEffect(() => {
+    if (autoSyncedRef.current) return;
+    autoSyncedRef.current = true;
+    syncPartnersMutation.mutate({ quiet: true });
+    const timer = window.setInterval(() => {
+      syncPartnersMutation.mutate({ quiet: true });
+    }, AUTO_SYNC_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-once live sync
+  }, []);
+
+  const statusCounts = useMemo(() => {
+    const counts = {
+      total: shipments?.length ?? 0,
+      booked: 0,
+      in_transit: 0,
+      delivered: 0,
+      cancelled: 0,
+    };
+    for (const shipment of shipments ?? []) {
+      if (shipment.status === "booked" || shipment.status === "picked_up") counts.booked += 1;
+      else if (shipment.status === "in_transit") counts.in_transit += 1;
+      else if (shipment.status === "delivered") counts.delivered += 1;
+      else if (shipment.status === "cancelled") counts.cancelled += 1;
+    }
+    return counts;
+  }, [shipments]);
+
+  const carrierTabs = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const shipment of shipments ?? []) {
+      const key = carrierTabKey(shipment);
+      const existing = map.get(key);
+      if (existing) existing.count += 1;
+      else map.set(key, { key, label: carrierTabLabel(key, shipment), count: 1 });
+    }
+    const ordered = Array.from(map.values()).sort((a, b) => {
+      const rank = (key: string) =>
+        key === "hub" ? 0 : key === "delhivery" ? 1 : key === "world_first" ? 2 : 10;
+      const diff = rank(a.key) - rank(b.key);
+      return diff !== 0 ? diff : b.count - a.count;
+    });
+    return [{ key: "all", label: "All Shipments", count: shipments?.length ?? 0 }, ...ordered];
+  }, [shipments]);
+
+  const partnerOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const shipment of shipments ?? []) {
+      if (shipment.courierPartnerId && shipment.courierPartner?.name) {
+        map.set(shipment.courierPartnerId, shipment.courierPartner.name);
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [shipments]);
+
+  const filteredShipments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const rangeStart =
+      dateRange === "all"
+        ? null
+        : startOfDay(subDays(new Date(), Number.parseInt(dateRange, 10)));
+    const rangeStartMs = rangeStart?.getTime() ?? null;
+    const recencyMs = (shipment: {
+      bookedAt?: string | Date | null;
+      createdAt?: string | Date | null;
+      updatedAt?: string | Date | null;
+      partnerSyncedAt?: string | Date | null;
+    }) => {
+      for (const value of [
+        shipment.bookedAt,
+        shipment.createdAt,
+        shipment.updatedAt,
+        shipment.partnerSyncedAt,
+      ]) {
+        if (!value) continue;
+        const ms = new Date(value).getTime();
+        if (!Number.isNaN(ms)) return ms;
+      }
+      return 0;
+    };
+    return (
       shipments?.filter((shipment) => {
-        const q = search.toLowerCase();
-        const matchesSearch =
-          search === "" ||
-          shipment.bookingNumber.toLowerCase().includes(q) ||
-          shipment.xgooOrderId?.toLowerCase().includes(q) ||
-          shipment.channelOrderId?.toLowerCase().includes(q) ||
-          shipment.awbNumber?.toLowerCase().includes(q) ||
-          shipment.externalAwb?.toLowerCase().includes(q) ||
-          shipment.senderName.toLowerCase().includes(q) ||
-          shipment.receiverName.toLowerCase().includes(q);
+        const haystack = [
+          shipment.bookingNumber,
+          shipment.xgooOrderId,
+          shipment.channelOrderId,
+          shipment.awbNumber,
+          shipment.externalAwb,
+          shipment.senderName,
+          shipment.senderCity,
+          shipment.receiverName,
+          shipment.receiverCity,
+          shipment.courierPartner?.name,
+          shipmentSourceShortLabel(shipment.importSource),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        const matchesSearch = !q || haystack.includes(q);
 
         const matchesStatus = statusFilter === "all" || shipment.status === statusFilter;
-        return matchesSearch && matchesStatus;
-      }) ?? [],
-    [shipments, search, statusFilter],
-  );
+        const matchesSource =
+          sourceFilter === "all" || (shipment.importSource || "hub") === sourceFilter;
+        const matchesPartner =
+          partnerFilter === "all" || shipment.courierPartnerId === partnerFilter;
+        const matchesCarrier = carrierTab === "all" || carrierTabKey(shipment) === carrierTab;
+        const bookedMs = recencyMs(shipment);
+        const matchesDate = rangeStartMs == null || (bookedMs > 0 && bookedMs >= rangeStartMs);
+        return (
+          matchesSearch &&
+          matchesStatus &&
+          matchesSource &&
+          matchesPartner &&
+          matchesCarrier &&
+          matchesDate
+        );
+      }) ?? []
+    ).sort((a, b) => recencyMs(b) - recencyMs(a));
+  }, [shipments, search, statusFilter, sourceFilter, partnerFilter, carrierTab, dateRange]);
 
   const totalPages = Math.max(1, Math.ceil(filteredShipments.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -281,7 +431,21 @@ export default function ShipmentsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, sourceFilter, partnerFilter, carrierTab, dateRange]);
+
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("all");
+    setSourceFilter("all");
+    setPartnerFilter("all");
+    setDateRange("all");
+    setCarrierTab("all");
+  };
+
+  const handleSync = async () => {
+    await syncPartnersMutation.mutateAsync({ quiet: false });
+    await refetch();
+  };
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -350,24 +514,58 @@ export default function ShipmentsPage() {
     });
   };
 
+  const handlePartnerLabel = async (shipment: ShipmentWithRelations, kind: PartnerLabelKind) => {
+    setLabelLoadingId(shipment.id);
+    try {
+      const result = await openPartnerLabel(shipment.id, kind);
+      const titles: Record<PartnerLabelKind, string> = {
+        shipping: "Courier label ready",
+        vendor: "Vendor AWB ready",
+        box: "Box label ready",
+        invoice: "Invoice ready",
+      };
+      toast({
+        title: titles[kind],
+        description: result.forwardingNo
+          ? `AWB ${result.awb} · Vendor ${result.forwardingNo}`
+          : `AWB ${result.awb}`,
+      });
+    } catch (error) {
+      toast({
+        title: "Could not open label",
+        description: error instanceof Error ? error.message : "Label download failed",
+        variant: "destructive",
+      });
+    } finally {
+      setLabelLoadingId(null);
+    }
+  };
+
   return (
     <div className="flex h-[calc(100dvh-3.5rem-2rem)] flex-col gap-4 overflow-hidden md:h-[calc(100dvh-3.5rem-3rem)]">
       <div className="flex shrink-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold">Shipments</h1>
-          <p className="text-muted-foreground">Manage all your shipments</p>
+          <p className="text-muted-foreground">
+            Manage and track all your shipments from all courier partners in one place.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            onClick={() => pullPartnersMutation.mutate()}
-            disabled={pullPartnersMutation.isPending}
-            data-testid="button-pull-partner-shipments"
+            onClick={() => void handleSync()}
+            disabled={syncPartnersMutation.isPending || isFetching}
+            data-testid="button-sync-shipments"
           >
-            <RefreshCw className={`mr-2 h-4 w-4 ${pullPartnersMutation.isPending ? "animate-spin" : ""}`} />
-            {pullPartnersMutation.isPending ? "Pulling…" : "Pull from Delhivery & World First"}
+            <RefreshCw
+              className={cn(
+                "mr-2 h-4 w-4",
+                (syncPartnersMutation.isPending || isFetching) && "animate-spin",
+              )}
+            />
+            {syncPartnersMutation.isPending ? "Syncing…" : "Sync Shipments"}
           </Button>
-          <Button asChild data-testid="button-new-shipment">
+          <Button asChild data-testid="button-new-shipment" className="bg-[#FF4907] hover:bg-[#E03F00]">
             <Link href="/bookings/new">
               <Plus className="mr-2 h-4 w-4" />
               New Booking
@@ -376,44 +574,93 @@ export default function ShipmentsPage() {
         </div>
       </div>
 
-      <Card className="shrink-0 border-[#FF4907]/25 bg-[#FFF7F3]">
-        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF4907]/10 text-[#FF4907]">
-              <Inbox className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-zinc-900">Looking for customer orders?</p>
-              <p className="text-xs text-zinc-600">
-                Go, Pro, and In Store orders sit under Bookings until you book them with a courier. Then they appear here as shipments.
-              </p>
-            </div>
-          </div>
-          <Button asChild variant="outline" className="shrink-0 border-[#FF4907]/30" data-testid="button-go-booking-requests">
-            <Link href="/bookings">
-              Open Bookings
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Link>
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-5">
+        {[
+          { label: "Total Shipments", value: statusCounts.total, className: "text-foreground" },
+          { label: "Booked", value: statusCounts.booked, className: "text-amber-600" },
+          { label: "In Transit", value: statusCounts.in_transit, className: "text-blue-600" },
+          { label: "Delivered", value: statusCounts.delivered, className: "text-green-600" },
+          { label: "Cancelled", value: statusCounts.cancelled, className: "text-red-600" },
+        ].map((kpi) => (
+          <Card key={kpi.label} className="shadow-none">
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">{kpi.label}</p>
+              <p className={cn("mt-1 text-2xl font-bold tabular-nums", kpi.className)}>{kpi.value}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
+        {carrierTabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setCarrierTab(tab.key)}
+            className={cn(
+              "whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition-colors",
+              carrierTab === tab.key
+                ? "border-[#FF4907] bg-[#FFF7F3] font-medium text-[#FF4907]"
+                : "border-border bg-background text-muted-foreground hover:bg-muted/50",
+            )}
+            data-testid={`tab-carrier-${tab.key}`}
+          >
+            {tab.label} ({tab.count})
+          </button>
+        ))}
+      </div>
 
       <Card className="shrink-0">
-        <CardContent className="p-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search by XGoo ID, booking #, AWB, sender, receiver..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9"
-                data-testid="input-search-shipments"
-              />
-            </div>
+        <CardContent className="space-y-3 p-4">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search by booking, AWB, order ID, sender, receiver..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+              data-testid="input-search-shipments"
+            />
+          </div>
+          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
+            <Select value={dateRange} onValueChange={(v) => setDateRange(v as DateRangeKey)}>
+              <SelectTrigger className="w-full lg:w-[150px]" data-testid="select-date-range">
+                <SelectValue placeholder="Date range" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7">Last 7 Days</SelectItem>
+                <SelectItem value="30">Last 30 Days</SelectItem>
+                <SelectItem value="90">Last 90 Days</SelectItem>
+                <SelectItem value="365">Last Year</SelectItem>
+                <SelectItem value="all">All Time</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={sourceFilter} onValueChange={setSourceFilter}>
+              <SelectTrigger className="w-full lg:w-[150px]" data-testid="select-source-filter">
+                <SelectValue placeholder="Source" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Sources</SelectItem>
+                <SelectItem value="hub">XGoo Hub</SelectItem>
+                <SelectItem value="delhivery">Delhivery</SelectItem>
+                <SelectItem value="world_first">World First</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={partnerFilter} onValueChange={setPartnerFilter}>
+              <SelectTrigger className="w-full lg:w-[180px]" data-testid="select-partner-filter">
+                <SelectValue placeholder="Courier partner" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Partners</SelectItem>
+                {partnerOptions.map(([id, name]) => (
+                  <SelectItem key={id} value={id}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[140px]" data-testid="select-status-filter">
-                <Filter className="mr-2 h-4 w-4" />
+              <SelectTrigger className="w-full lg:w-[140px]" data-testid="select-status-filter">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -425,6 +672,11 @@ export default function ShipmentsPage() {
                 <SelectItem value="cancelled">Cancelled</SelectItem>
               </SelectContent>
             </Select>
+            <div className="flex gap-2 lg:ml-auto">
+              <Button type="button" variant="outline" onClick={clearFilters} data-testid="button-clear-filters">
+                Clear All
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -487,7 +739,7 @@ export default function ShipmentsPage() {
           ) : filteredShipments.length > 0 ? (
             <>
               <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-                <Table className="min-w-[1520px]" containerClassName="overflow-visible">
+                <Table className="min-w-[1580px]" containerClassName="overflow-visible">
                   <TableHeader className="sticky top-0 z-30 bg-background shadow-[0_1px_0_0_hsl(var(--border))]">
                     <TableRow>
                       <TableHead className="w-10 sticky left-0 z-40 bg-background">
@@ -498,17 +750,17 @@ export default function ShipmentsPage() {
                           data-testid="checkbox-select-all"
                         />
                       </TableHead>
-                      <TableHead className="w-[140px] bg-background">Booking #</TableHead>
+                      <TableHead className="w-[150px] bg-background">Booking #</TableHead>
                       <TableHead className="w-[120px] bg-background">Order ID</TableHead>
                       <TableHead className="w-[130px] bg-background">AWB</TableHead>
-                      <TableHead className="w-[160px] bg-background">Sender</TableHead>
-                      <TableHead className="w-[180px] bg-background">Receiver</TableHead>
-                      <TableHead className="w-[140px] bg-background">Partner</TableHead>
-                      <TableHead className="w-[110px] bg-background">Total</TableHead>
+                      <TableHead className="w-[150px] bg-background">Sender</TableHead>
+                      <TableHead className="w-[160px] bg-background">Receiver</TableHead>
+                      <TableHead className="w-[140px] bg-background">Courier Partner</TableHead>
+                      <TableHead className="w-[110px] bg-background">Source</TableHead>
+                      <TableHead className="w-[100px] bg-background">Total</TableHead>
                       <TableHead className="w-[110px] bg-background">Partner amt</TableHead>
                       <TableHead className="w-[110px] bg-background">Status</TableHead>
-                      <TableHead className="w-[120px] bg-background">Partner sync</TableHead>
-                      <TableHead className="w-[120px] bg-background">Date</TableHead>
+                      <TableHead className="w-[120px] bg-background">Date & Time</TableHead>
                       <TableHead className="sticky right-0 z-40 w-[230px] min-w-[230px] bg-background shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.18)]">
                         Actions
                       </TableHead>
@@ -574,7 +826,12 @@ export default function ShipmentsPage() {
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell>{shipment.courierPartner?.name || "-"}</TableCell>
+                          <TableCell>{shipment.courierPartner?.name || "—"}</TableCell>
+                          <TableCell>
+                            <span className="text-sm">
+                              {shipmentSourceShortLabel(shipment.importSource)}
+                            </span>
+                          </TableCell>
                           <TableCell className="font-medium whitespace-nowrap">
                             {formatCurrency(shipment.totalAmount)}
                           </TableCell>
@@ -586,17 +843,10 @@ export default function ShipmentsPage() {
                               {statusLabels[shipment.status]}
                             </Badge>
                           </TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className="text-xs font-normal">
-                              {PARTNER_SYNC_STATUS_LABELS[
-                                (shipment.partnerSyncStatus ?? "pending") as PartnerSyncStatus
-                              ]}
-                            </Badge>
-                          </TableCell>
                           <TableCell className="text-muted-foreground text-sm whitespace-nowrap">
                             {shipment.bookedAt
-                              ? format(new Date(shipment.bookedAt), "dd MMM, HH:mm")
-                              : "-"}
+                              ? format(new Date(shipment.bookedAt), "dd MMM yyyy, HH:mm")
+                              : "—"}
                           </TableCell>
                           <TableCell
                             className={cn(
@@ -611,12 +861,64 @@ export default function ShipmentsPage() {
                                 icon={ExternalLink}
                                 testId={`action-sync-${shipment.id}`}
                               />
-                              <ActionButton
-                                href={`/shipments/${shipment.id}/label`}
-                                label="Print Label"
-                                icon={Printer}
-                                testId={`action-label-${shipment.id}`}
-                              />
+                              <DropdownMenu>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button
+                                        variant="outline"
+                                        size="icon"
+                                        className="h-8 w-8 shrink-0"
+                                        disabled={labelLoadingId === shipment.id}
+                                        data-testid={`action-labels-${shipment.id}`}
+                                      >
+                                        {labelLoadingId === shipment.id ? (
+                                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                          <Printer className="h-3.5 w-3.5" />
+                                        )}
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Print / download labels</TooltipContent>
+                                </Tooltip>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuItem asChild>
+                                    <Link href={`/shipments/${shipment.id}/label`}>
+                                      <Tag className="mr-2 h-4 w-4" />
+                                      Hub label
+                                    </Link>
+                                  </DropdownMenuItem>
+                                  {shipmentSupportsPartnerLabels(shipment) ? (
+                                    <>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          void handlePartnerLabel(
+                                            shipment,
+                                            carrierTabKey(shipment) === "world_first"
+                                              ? "vendor"
+                                              : "shipping",
+                                          )
+                                        }
+                                      >
+                                        <Printer className="mr-2 h-4 w-4" />
+                                        {carrierTabKey(shipment) === "world_first"
+                                          ? "Vendor AWB label"
+                                          : "Courier packing slip"}
+                                      </DropdownMenuItem>
+                                      {carrierTabKey(shipment) === "world_first" ? (
+                                        <DropdownMenuItem
+                                          onSelect={() => void handlePartnerLabel(shipment, "box")}
+                                        >
+                                          <Download className="mr-2 h-4 w-4" />
+                                          Box / aux label
+                                        </DropdownMenuItem>
+                                      ) : null}
+                                    </>
+                                  ) : null}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                               <ActionButton
                                 href={`/shipments/${shipment.id}/bill`}
                                 label="Customer Bill"
@@ -666,7 +968,11 @@ export default function ShipmentsPage() {
                     <span className="font-medium text-foreground">
                       {pageStart + 1}-{pageEnd}
                     </span>{" "}
-                    of <span className="font-medium text-foreground">{filteredShipments.length}</span>
+                    of{" "}
+                    <span className="font-medium text-foreground">
+                      {filteredShipments.length}
+                    </span>{" "}
+                    shipments
                   </p>
                   <div className="flex items-center gap-2">
                     <Button
@@ -731,11 +1037,21 @@ export default function ShipmentsPage() {
               <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" />
               <h3 className="text-lg font-medium mb-1">No shipments found</h3>
               <p className="text-muted-foreground mb-4">
-                {search || statusFilter !== "all"
+                {search ||
+                statusFilter !== "all" ||
+                sourceFilter !== "all" ||
+                partnerFilter !== "all" ||
+                carrierTab !== "all" ||
+                dateRange !== "all"
                   ? "Try adjusting your filters"
                   : "Create your first booking to get started"}
               </p>
-              {!search && statusFilter === "all" && (
+              {!search &&
+                statusFilter === "all" &&
+                sourceFilter === "all" &&
+                partnerFilter === "all" &&
+                carrierTab === "all" &&
+                dateRange === "all" && (
                 <Button asChild>
                   <Link href="/bookings/new">
                     <Plus className="mr-2 h-4 w-4" />

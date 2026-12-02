@@ -12,7 +12,7 @@ import {
   FileText,
   Settings,
   LogOut,
-  Files,
+  Receipt,
   Inbox,
   Link2,
   Copy,
@@ -54,7 +54,7 @@ const hubNavItems = [
   { title: "Rate estimator", url: "/rate-calculator", icon: Calculator },
   { title: "Bookings", url: "/bookings", icon: ClipboardList },
   { title: "Shipments", url: "/shipments", icon: Package },
-  { title: "Documents", url: "/documents", icon: Files },
+  { title: "Invoices", url: "/invoices", icon: Receipt },
   { title: "Enquiries", url: "/enquiries", icon: Inbox },
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Reports", url: "/reports", icon: FileText },
@@ -79,7 +79,9 @@ function navIsActive(url: string, location: string) {
   if (url === "/" || url === "/dashboard") {
     return location === "/" || location === "/dashboard";
   }
-  if (url === "/documents") return location.startsWith("/documents");
+  if (url === "/invoices") {
+    return location.startsWith("/invoices") || location.startsWith("/documents");
+  }
   if (url === "/bookings") return location === "/bookings" || location === "/booking-requests";
   if (url === "/bookings/new") return location === "/bookings/new" || location.startsWith("/bookings/new?");
   if (url === "/enquiries") return location === "/enquiries";
@@ -148,7 +150,7 @@ const commandOpsItems: NavDef[] = [
   { title: "Rate estimator", url: "/rate-calculator", icon: Calculator },
   { title: "Bookings", url: "/bookings", icon: ClipboardList },
   { title: "Shipments", url: "/shipments", icon: Package },
-  { title: "Documents", url: "/documents", icon: Files },
+  { title: "Invoices", url: "/invoices", icon: Receipt },
   { title: "Enquiries", url: "/enquiries", icon: Inbox },
   { title: "Customers", url: "/customers", icon: Users },
   { title: "Bot Assistant", url: "/bot-assistant", icon: Bot },

@@ -41,7 +41,7 @@ export default function QuotationDocumentPage() {
       <div className="min-h-screen bg-background p-4 flex flex-col items-center justify-center">
         <AlertCircle className="h-12 w-12 text-destructive mb-4" />
         <h2 className="text-xl font-semibold mb-2">Failed to load quotation</h2>
-        <Button onClick={() => setLocation("/documents/quotations")}>Back to Quotations</Button>
+        <Button onClick={() => setLocation("/invoices/quotations")}>Back to Quotations</Button>
       </div>
     );
   }
@@ -54,7 +54,7 @@ export default function QuotationDocumentPage() {
     <div className="min-h-screen bg-muted/30">
       <DocumentPrintStyles />
       <DocumentActionBar
-        onBack={() => setLocation("/documents/quotations")}
+        onBack={() => setLocation("/invoices/quotations")}
         shareText={shareText}
         downloadFilename={`Quotation-${document.serialNumber}.pdf`}
       />

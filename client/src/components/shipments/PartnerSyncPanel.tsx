@@ -255,27 +255,33 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
 
   const printAwbMutation = useMutation({
     mutationFn: async (kind: "label" | "invoice" | "box" = "label") => {
-      const res = await apiRequest("GET", `/api/shipments/${shipment.id}/world-first-label`);
+      const res = await apiRequest("GET", `/api/shipments/${shipment.id}/partner-labels`);
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(err.message || "Print AWB failed");
+        throw new Error(err.message || "Print label failed");
       }
       const data = (await res.json()) as {
+        partner: string;
         awb: string;
         forwardingNo?: string | null;
-        labelUrl: string;
+        shippingLabelUrl?: string | null;
+        vendorLabelUrl?: string | null;
         invoiceUrl?: string | null;
         boxLabelUrl?: string | null;
       };
       const openUrl =
-        kind === "invoice" ? data.invoiceUrl : kind === "box" ? data.boxLabelUrl : data.labelUrl;
+        kind === "invoice"
+          ? data.invoiceUrl
+          : kind === "box"
+            ? data.boxLabelUrl
+            : data.vendorLabelUrl || data.shippingLabelUrl;
       if (!openUrl) {
         throw new Error(
           kind === "invoice"
-            ? "World First did not return an invoice PDF for this AWB."
+            ? "No invoice PDF is available for this AWB."
             : kind === "box"
-              ? "World First did not return a box label for this AWB."
-              : "World First did not return a Vendor AWB PDF.",
+              ? "No box label is available for this AWB."
+              : "No shipping / vendor AWB label is available for this AWB.",
         );
       }
       return { ...data, kind, openUrl };
@@ -283,17 +289,21 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
     onSuccess: (result) => {
       invalidateBooking();
       window.open(result.openUrl, "_blank", "noopener,noreferrer");
-      const titles = { label: "Vendor AWB ready", invoice: "Invoice ready", box: "Box label ready" };
+      const titles = {
+        label: result.partner === "delhivery" ? "Packing slip ready" : "Vendor AWB ready",
+        invoice: "Invoice ready",
+        box: "Box label ready",
+      };
       toast({
         title: titles[result.kind],
         description: result.forwardingNo
-          ? `World First AWB ${result.awb} · Vendor AWB ${result.forwardingNo}`
-          : `World First AWB ${result.awb}`,
+          ? `AWB ${result.awb} · Vendor ${result.forwardingNo}`
+          : `AWB ${result.awb}`,
       });
     },
     onError: (error: Error) => {
       toast({
-        title: "Could not download World First document",
+        title: "Could not download label",
         description: error.message,
         variant: "destructive",
       });
@@ -490,15 +500,30 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
               Track on {partnerName}
             </Button>
           ) : null}
-          {booking?.job?.labelUrl && !isWorldFirst ? (
-            <Button variant="outline" asChild>
-              <a href={booking.job.labelUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="mr-2 h-4 w-4" />
+          {isDelhivery && partnerAwb ? (
+            booking?.job?.labelUrl ? (
+              <Button variant="outline" asChild>
+                <a href={booking.job.labelUrl} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="mr-2 h-4 w-4" />
+                  Packing slip
+                </a>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                onClick={() => printAwbMutation.mutate("label")}
+                disabled={printAwbMutation.isPending}
+              >
+                {printAwbMutation.isPending ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Printer className="mr-2 h-4 w-4" />
+                )}
                 Packing slip
-              </a>
-            </Button>
+              </Button>
+            )
           ) : null}
-          {isWorldFirst && isApiBooking && partnerAwb ? (
+          {isWorldFirst && partnerAwb ? (
             <>
               <Button
                 variant="outline"
@@ -511,6 +536,14 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
                   <Printer className="mr-2 h-4 w-4" />
                 )}
                 Vendor AWB
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => printAwbMutation.mutate("box")}
+                disabled={printAwbMutation.isPending}
+              >
+                <Printer className="mr-2 h-4 w-4" />
+                Box label
               </Button>
               <Button
                 variant="outline"

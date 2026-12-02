@@ -245,17 +245,25 @@ export function ensureHubBookingColumns() {
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS sender_alternate_phone varchar(20);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS sender_landmark text;
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS sender_country varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS sender_contact_name varchar(255);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_email varchar(255);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_alternate_phone varchar(20);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_landmark text;
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_country varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_contact_name varchar(255);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS products jsonb;
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS packages jsonb;
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS order_payment_type varchar(20) NOT NULL DEFAULT 'prepaid';
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS collectable_amount decimal(12, 2);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS shipping_charges decimal(12, 2);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS giftwrap_charges decimal(12, 2);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS transaction_charges decimal(12, 2);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS reseller_name varchar(255);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_product varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_vendor varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_service varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS origin_code varchar(20);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS destination_code varchar(20);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS customs_document_type varchar(20);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS inco_terms varchar(20);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS invoice_number varchar(100);
@@ -266,7 +274,12 @@ export function ensureHubBookingColumns() {
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS ioss varchar(40);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS eori varchar(40);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS shipment_purpose varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS external_awb varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_sync_status varchar(20) NOT NULL DEFAULT 'pending';
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_sync_error text;
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_synced_at timestamp;
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS import_source varchar(30) NOT NULL DEFAULT 'hub';
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS is_demo boolean DEFAULT false;
       `);
     })().catch((error) => {
       hubBookingColumnsReady = null;
@@ -641,6 +654,7 @@ export interface IStorage {
   getBookingRequest(id: string): Promise<BookingRequest | undefined>;
   createBookingRequest(request: InsertBookingRequest): Promise<BookingRequest>;
   updateBookingRequestStatus(id: string, status: string, convertedShipmentId?: string): Promise<BookingRequest | undefined>;
+  deleteBookingRequests(officeId: string, ids: string[]): Promise<number>;
   getShipmentForBookingRequest(request: BookingRequest): Promise<Shipment | undefined>;
   getBookingRequestByShipmentId(shipmentId: string): Promise<BookingRequest | undefined>;
 
@@ -1815,6 +1829,48 @@ export class DatabaseStorage implements IStorage {
       .where(eq(bookingRequests.id, id))
       .returning();
     return updated;
+  }
+
+  async deleteBookingRequests(officeId: string, ids: string[]): Promise<number> {
+    const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) return 0;
+
+    const owned = await db
+      .select({ id: bookingRequests.id })
+      .from(bookingRequests)
+      .where(and(eq(bookingRequests.officeId, officeId), inArray(bookingRequests.id, uniqueIds)));
+    const ownedIds = owned.map((row) => row.id);
+    if (ownedIds.length === 0) return 0;
+
+    // Clear optional FKs that are not ON DELETE CASCADE before removing requests.
+    await db
+      .update(quotations)
+      .set({ bookingRequestId: null, updatedAt: new Date() })
+      .where(inArray(quotations.bookingRequestId, ownedIds));
+
+    const idList = sql.join(
+      ownedIds.map((id) => sql`${id}`),
+      sql`, `,
+    );
+    const cleanupStatements = [
+      sql`UPDATE business_daily_jobs SET booking_request_id = NULL WHERE booking_request_id IN (${idList})`,
+      sql`UPDATE business_orders SET booking_request_id = NULL WHERE booking_request_id IN (${idList})`,
+      sql`DELETE FROM referral_commissions WHERE booking_request_id IN (${idList})`,
+    ];
+    for (const statement of cleanupStatements) {
+      try {
+        await db.execute(statement);
+      } catch (error) {
+        // Optional satellite tables may be missing in older schemas.
+        console.warn("Booking request delete dependency cleanup:", error);
+      }
+    }
+
+    const deleted = await db
+      .delete(bookingRequests)
+      .where(and(eq(bookingRequests.officeId, officeId), inArray(bookingRequests.id, ownedIds)))
+      .returning({ id: bookingRequests.id });
+    return deleted.length;
   }
 
   async getShipmentForBookingRequest(request: BookingRequest): Promise<Shipment | undefined> {

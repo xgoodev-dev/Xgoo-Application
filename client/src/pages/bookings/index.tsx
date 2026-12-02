@@ -2,11 +2,33 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import { format } from "date-fns";
-import { ClipboardList, Clock, Eye, Loader2, MapPin, PackagePlus, Search, Truck } from "lucide-react";
+import {
+  ClipboardList,
+  Clock,
+  Eye,
+  Loader2,
+  MapPin,
+  PackagePlus,
+  Search,
+  Trash2,
+  Truck,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -33,6 +55,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { cn } from "@/lib/utils";
 import {
   BOOKING_FUNNEL_LABELS,
   bookingFunnel,
@@ -104,6 +127,8 @@ export default function BookingsPage() {
   const [funnelFilter, setFunnelFilter] = useState<"all" | "go" | "pro" | "in_store" | "website">("all");
   const [partnerByRequest, setPartnerByRequest] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<EnquiryWithQuote | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const { data: requests, isLoading } = useQuery<EnquiryWithQuote[]>({
     queryKey: ["/api/booking-requests"],
@@ -161,6 +186,64 @@ export default function BookingsPage() {
     onError: (error: Error) => toast({ title: "Could not update booking", description: error.message, variant: "destructive" }),
   });
 
+  const bulkDelete = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const res = await apiRequest("POST", "/api/booking-requests/bulk-delete", { ids });
+      return (await res.json()) as { deleted: number; requested: number };
+    },
+    onSuccess: (result) => {
+      setSelectedIds(new Set());
+      setConfirmBulkDelete(false);
+      if (selected && result.deleted > 0) {
+        // Close detail if the open booking was removed.
+        setSelected(null);
+      }
+      queryClient.invalidateQueries({ queryKey: ["/api/booking-requests"] });
+      toast({
+        title: "Bookings deleted",
+        description: `Removed ${result.deleted} booking${result.deleted === 1 ? "" : "s"}.`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Could not delete bookings",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const allVisibleSelected =
+    bookings.length > 0 && bookings.every((request) => selectedIds.has(request.id));
+  const someVisibleSelected = bookings.some((request) => selectedIds.has(request.id));
+
+  const toggleSelectAll = (checked: boolean) => {
+    if (!checked) {
+      setSelectedIds(new Set());
+      return;
+    }
+    setSelectedIds(new Set(bookings.map((request) => request.id)));
+  };
+
+  const toggleSelectOne = (id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    // Drop selections that no longer appear in the filtered list.
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const visible = new Set(bookings.map((request) => request.id));
+      const next = new Set(Array.from(prev).filter((id) => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [bookings]);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -205,6 +288,35 @@ export default function BookingsPage() {
             </Select>
           </div>
 
+          {selectedIds.size > 0 ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 px-3 py-2">
+              <span className="text-sm font-medium">{selectedIds.size} selected</span>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => setConfirmBulkDelete(true)}
+                disabled={bulkDelete.isPending}
+                data-testid="button-bulk-delete-bookings"
+              >
+                {bulkDelete.isPending ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Delete selected
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedIds(new Set())}
+                data-testid="button-clear-booking-selection"
+              >
+                <X className="mr-1.5 h-3.5 w-3.5" />
+                Clear
+              </Button>
+            </div>
+          ) : null}
+
           {isLoading ? (
             <div className="space-y-2">
               <Skeleton className="h-12 w-full" />
@@ -224,6 +336,16 @@ export default function BookingsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
+                    <TableHead className="w-10">
+                      <Checkbox
+                        checked={
+                          allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false
+                        }
+                        onCheckedChange={(value) => toggleSelectAll(value === true)}
+                        aria-label="Select all bookings"
+                        data-testid="checkbox-select-all-bookings"
+                      />
+                    </TableHead>
                     <TableHead>Booking</TableHead>
                     <TableHead>Funnel</TableHead>
                     <TableHead>From → To</TableHead>
@@ -236,13 +358,22 @@ export default function BookingsPage() {
                   {bookings.map((request) => {
                     const funnel = bookingFunnel(request);
                     const booked = Boolean(request.convertedShipmentId);
+                    const isChecked = selectedIds.has(request.id);
                     return (
                       <TableRow
                         key={request.id}
-                        className="cursor-pointer"
+                        className={cn("cursor-pointer", isChecked && "bg-muted/40")}
                         data-testid={`row-booking-${request.id}`}
                         onClick={() => setSelected(request)}
                       >
+                        <TableCell onClick={(event) => event.stopPropagation()}>
+                          <Checkbox
+                            checked={isChecked}
+                            onCheckedChange={(value) => toggleSelectOne(request.id, value === true)}
+                            aria-label={`Select ${request.requestNumber}`}
+                            data-testid={`checkbox-booking-${request.id}`}
+                          />
+                        </TableCell>
                         <TableCell>
                           <p className="font-medium">{request.xgooOrderId || request.requestNumber}</p>
                           <p className="text-xs text-muted-foreground">
@@ -342,6 +473,41 @@ export default function BookingsPage() {
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog open={confirmBulkDelete} onOpenChange={setConfirmBulkDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {selectedIds.size} booking{selectedIds.size === 1 ? "" : "s"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes the selected booking requests from Hub. Linked pickup jobs are
+              removed too. Converted shipments are kept.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkDelete.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={bulkDelete.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                bulkDelete.mutate(Array.from(selectedIds));
+              }}
+              data-testid="button-confirm-bulk-delete-bookings"
+            >
+              {bulkDelete.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting…
+                </>
+              ) : (
+                "Delete"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelected(null); }}>
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">

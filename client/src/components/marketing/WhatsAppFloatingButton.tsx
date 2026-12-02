@@ -12,6 +12,7 @@ const STAFF_PATH_PREFIXES = [
   "/bookings",
   "/shipments",
   "/documents",
+  "/invoices",
   "/quotations",
   "/booking-requests",
   "/enquiries",

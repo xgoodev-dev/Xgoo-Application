@@ -74,8 +74,17 @@ import { WhatsAppFloatingButton } from "@/components/marketing/WhatsAppFloatingB
 function QuotationsRedirect() {
   const [, setLocation] = useLocation();
   useEffect(() => {
-    setLocation("/documents/quotations");
+    setLocation("/invoices/quotations");
   }, [setLocation]);
+  return null;
+}
+
+function DocumentsToInvoicesRedirect() {
+  const [location, setLocation] = useLocation();
+  useEffect(() => {
+    const next = location.replace(/^\/documents/, "/invoices") || "/invoices";
+    setLocation(next);
+  }, [location, setLocation]);
   return null;
 }
 
@@ -140,8 +149,10 @@ function AuthenticatedApp() {
               <Route path="/shipments/:id/invoice" component={ShipmentInvoicePage} />
               <Route path="/shipments/:id/bill" component={ShipmentBillPage} />
               <Route path="/shipments/:id" component={ShipmentDetailPage} />
-              <Route path="/documents" component={DocumentsPage} />
-              <Route path="/documents/:tab" component={DocumentsPage} />
+              <Route path="/invoices" component={DocumentsPage} />
+              <Route path="/invoices/:tab" component={DocumentsPage} />
+              <Route path="/documents" component={DocumentsToInvoicesRedirect} />
+              <Route path="/documents/:tab" component={DocumentsToInvoicesRedirect} />
               <Route path="/quotations" component={QuotationsRedirect} />
               <Route path="/quotations/:id/document" component={QuotationDocumentPage} />
               <Route path="/enquiries" component={EnquiriesPage} />

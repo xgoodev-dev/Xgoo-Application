@@ -1,6 +1,6 @@
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { Files, Receipt, FileSpreadsheet, Palette } from "lucide-react";
+import { Receipt, FileSpreadsheet, Palette } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentTemplateSettings } from "@/components/documents/DocumentTemplateSettings";
@@ -12,14 +12,23 @@ const VALID_TABS = ["invoices", "quotations", "template"] as const;
 type DocumentTab = (typeof VALID_TABS)[number];
 
 function tabFromPath(path: string): DocumentTab {
-  if (path === "/documents" || path === "/documents/invoices") return "invoices";
-  const segment = path.replace(/^\/documents\/?/, "").split("/")[0];
+  if (
+    path === "/invoices" ||
+    path === "/invoices/invoices" ||
+    path === "/documents" ||
+    path === "/documents/invoices"
+  ) {
+    return "invoices";
+  }
+  const segment = path
+    .replace(/^\/(?:invoices|documents)\/?/, "")
+    .split("/")[0];
   if (VALID_TABS.includes(segment as DocumentTab)) return segment as DocumentTab;
   return "invoices";
 }
 
 function pathForTab(tab: DocumentTab): string {
-  return tab === "invoices" ? "/documents" : `/documents/${tab}`;
+  return tab === "invoices" ? "/invoices" : `/invoices/${tab}`;
 }
 
 export default function DocumentsPage() {
@@ -38,8 +47,8 @@ export default function DocumentsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Files className="h-7 w-7" />
-          Documents
+          <Receipt className="h-7 w-7" />
+          Invoices
         </h1>
         <p className="text-muted-foreground">
           Create invoices and quotations, and customize your printable templates.
