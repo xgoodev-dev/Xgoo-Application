@@ -89,6 +89,20 @@ import {
   parseBookingChannel,
   xgooBookingNumberPrefix,
 } from "@shared/booking-number";
+import {
+  priorAnalyticsDateRange,
+  type AnalyticsImportSource,
+  type AnalyticsShipmentType,
+  type DashboardStatsPayload,
+} from "@shared/analytics-date-range";
+
+export type ShipmentAnalyticsFilters = {
+  from: string;
+  to: string;
+  partnerId?: string | null;
+  shipmentType?: AnalyticsShipmentType | null;
+  importSource?: AnalyticsImportSource | null;
+};
 
 const SUPER_ADMIN_EMAIL = (
   process.env.XGOO_SUPER_ADMIN_EMAIL || "xgoo.express@gmail.com"
@@ -109,6 +123,33 @@ function shipmentTrackingMatch(trackingNumber: string) {
     ilike(shipments.xgooOrderId, q),
     ilike(shipments.channelOrderId, q),
   );
+}
+
+function parseDayBounds(from: string, to: string) {
+  const fromDate = new Date(`${from}T00:00:00`);
+  const toDate = new Date(`${to}T00:00:00`);
+  toDate.setHours(23, 59, 59, 999);
+  return { fromDate, toDate };
+}
+
+function shipmentAnalyticsConditions(filters?: {
+  partnerId?: string | null;
+  shipmentType?: AnalyticsShipmentType | null;
+  importSource?: AnalyticsImportSource | null;
+  excludeCancelled?: boolean;
+}) {
+  const parts = [];
+  if (filters?.partnerId) parts.push(eq(shipments.courierPartnerId, filters.partnerId));
+  if (filters?.shipmentType) parts.push(eq(shipments.shipmentType, filters.shipmentType));
+  if (filters?.importSource) parts.push(eq(shipments.importSource, filters.importSource));
+  if (filters?.excludeCancelled) parts.push(ne(shipments.status, "cancelled"));
+  return parts;
+}
+
+function moneyRatio(total: string | null | undefined, count: number): string {
+  const n = parseFloat(total || "0");
+  if (!Number.isFinite(n) || count <= 0) return "0";
+  return (n / count).toFixed(2);
 }
 
 /** undefined = Command (all stores); null = Hub with no store (empty); string = that Hub only. */
@@ -706,16 +747,11 @@ export interface IStorage {
   getDefaultBookingOffice(): Promise<Office | undefined>;
 
   // Dashboard stats
-  getDashboardStats(officeId: string, branchId?: string | null): Promise<{
-    todayBookings: number;
-    todayRevenue: string;
-    pendingPayments: string;
-    monthlyBookings: number;
-    monthlyRevenue: string;
-    pendingBookingRequests: number;
-    todayBookingRequests: number;
-    statusCounts: Record<string, number>;
-  }>;
+  getDashboardStats(
+    officeId: string,
+    branchId?: string | null,
+    filters?: ShipmentAnalyticsFilters,
+  ): Promise<DashboardStatsPayload>;
   getStoreRevenueSummaries(officeId: string): Promise<Array<{
     id: string;
     name: string;
@@ -731,7 +767,13 @@ export interface IStorage {
   }>>;
 
   // Reports
-  getReportData(officeId: string, from: string, to: string, branchId?: string | null): Promise<{
+  getReportData(
+    officeId: string,
+    from: string,
+    to: string,
+    branchId?: string | null,
+    filters?: Omit<ShipmentAnalyticsFilters, "from" | "to">,
+  ): Promise<{
     dateWise: Array<{ date: string; bookings: number; revenue: string }>;
     customerWise: Array<{ customerId: string; customerName: string; bookings: number; revenue: string }>;
     partnerWise: Array<{ partnerId: string; partnerName: string; bookings: number; revenue: string }>;
@@ -2615,64 +2657,87 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Dashboard stats
-  async getDashboardStats(officeId: string, branchId?: string | null): Promise<{
-    todayBookings: number;
-    todayRevenue: string;
-    pendingPayments: string;
-    monthlyBookings: number;
-    monthlyRevenue: string;
-    pendingBookingRequests: number;
-    todayBookingRequests: number;
-    statusCounts: Record<string, number>;
-  }> {
+  async getDashboardStats(
+    officeId: string,
+    branchId?: string | null,
+    filters?: ShipmentAnalyticsFilters,
+  ): Promise<DashboardStatsPayload> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
 
     const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-    const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 0, 23, 59, 59, 999);
+    const defaultFrom = `${monthStart.getFullYear()}-${String(monthStart.getMonth() + 1).padStart(2, "0")}-01`;
+    const defaultTo = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const from = filters?.from || defaultFrom;
+    const to = filters?.to || defaultTo;
+    const { fromDate, toDate } = parseDayBounds(from, to);
+    const prior = priorAnalyticsDateRange(from, to);
+    const { fromDate: priorFrom, toDate: priorTo } = parseDayBounds(prior.from, prior.to);
 
     const storeScope = officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId);
+    const dimFilters = {
+      partnerId: filters?.partnerId,
+      shipmentType: filters?.shipmentType,
+      importSource: filters?.importSource,
+    };
+    const periodRevenueWhere = and(
+      storeScope,
+      gte(shipments.bookedAt, fromDate),
+      lte(shipments.bookedAt, toDate),
+      ...shipmentAnalyticsConditions({ ...dimFilters, excludeCancelled: true }),
+    );
+    const periodStatusWhere = and(
+      storeScope,
+      gte(shipments.bookedAt, fromDate),
+      lte(shipments.bookedAt, toDate),
+      ...shipmentAnalyticsConditions(dimFilters),
+    );
+    const priorWhere = and(
+      storeScope,
+      gte(shipments.bookedAt, priorFrom),
+      lte(shipments.bookedAt, priorTo),
+      ...shipmentAnalyticsConditions({ ...dimFilters, excludeCancelled: true }),
+    );
+    const todayWhere = and(
+      storeScope,
+      gte(shipments.bookedAt, today),
+      lte(shipments.bookedAt, todayEnd),
+      ...shipmentAnalyticsConditions({ ...dimFilters, excludeCancelled: true }),
+    );
 
-    // Today's stats
-    const todayStats = await db
+    const [periodStats] = await db
       .select({
         count: count(),
         revenue: sum(shipments.totalAmount),
       })
       .from(shipments)
-      .where(
-        and(
-          storeScope,
-          gte(shipments.bookedAt, today),
-          lte(shipments.bookedAt, todayEnd)
-        )
-      );
+      .where(periodRevenueWhere);
 
-    // Monthly stats
-    const monthlyStats = await db
+    const [priorStats] = await db
       .select({
         count: count(),
         revenue: sum(shipments.totalAmount),
       })
       .from(shipments)
-      .where(
-        and(
-          storeScope,
-          gte(shipments.bookedAt, monthStart),
-          lte(shipments.bookedAt, monthEnd)
-        )
-      );
+      .where(priorWhere);
 
-    // Status counts
+    const [todayStats] = await db
+      .select({
+        count: count(),
+        revenue: sum(shipments.totalAmount),
+      })
+      .from(shipments)
+      .where(todayWhere);
+
     const statusResults = await db
       .select({
         status: shipments.status,
         count: count(),
       })
       .from(shipments)
-      .where(storeScope)
+      .where(periodStatusWhere)
       .groupBy(shipments.status);
 
     const statusCounts: Record<string, number> = {
@@ -2680,13 +2745,46 @@ export class DatabaseStorage implements IStorage {
       picked_up: 0,
       in_transit: 0,
       delivered: 0,
+      cancelled: 0,
     };
-
     statusResults.forEach((row) => {
       statusCounts[row.status] = row.count;
     });
 
-    // Pending payments (credit bookings)
+    const typeResults = await db
+      .select({
+        key: shipments.shipmentType,
+        bookings: count(),
+        revenue: sum(shipments.totalAmount),
+      })
+      .from(shipments)
+      .where(periodRevenueWhere)
+      .groupBy(shipments.shipmentType);
+
+    const sourceResults = await db
+      .select({
+        key: shipments.importSource,
+        bookings: count(),
+        revenue: sum(shipments.totalAmount),
+      })
+      .from(shipments)
+      .where(periodRevenueWhere)
+      .groupBy(shipments.importSource);
+
+    const partnerResults = await db
+      .select({
+        partnerId: courierPartners.id,
+        partnerName: courierPartners.name,
+        bookings: count(),
+        revenue: sum(shipments.totalAmount),
+      })
+      .from(shipments)
+      .innerJoin(courierPartners, eq(shipments.courierPartnerId, courierPartners.id))
+      .where(periodRevenueWhere)
+      .groupBy(courierPartners.id, courierPartners.name)
+      .orderBy(desc(sum(shipments.totalAmount)))
+      .limit(8);
+
     const pendingPayments = await db
       .select({
         total: sum(shipments.totalAmount),
@@ -2696,8 +2794,9 @@ export class DatabaseStorage implements IStorage {
       .where(
         and(
           storeScope,
-          sql`${payments.id} IS NULL OR ${payments.paymentStatus} = 'pending'`
-        )
+          ne(shipments.status, "cancelled"),
+          sql`${payments.id} IS NULL OR ${payments.paymentStatus} = 'pending'`,
+        ),
       );
 
     const requestScope = officeAndStore(
@@ -2719,19 +2818,62 @@ export class DatabaseStorage implements IStorage {
         and(
           requestScope,
           gte(bookingRequests.createdAt, today),
-          lte(bookingRequests.createdAt, todayEnd)
-        )
+          lte(bookingRequests.createdAt, todayEnd),
+        ),
       );
 
+    const periodBookings = periodStats?.count || 0;
+    const periodRevenue = periodStats?.revenue || "0";
+    const shipmentTypeLabels: Record<string, string> = {
+      domestic: "Domestic",
+      international: "International",
+    };
+    const importSourceLabels: Record<string, string> = {
+      hub: "Hub booked",
+      delhivery: "Delhivery",
+      world_first: "World First",
+    };
+
     return {
-      todayBookings: todayStats[0]?.count || 0,
-      todayRevenue: todayStats[0]?.revenue || "0",
+      period: {
+        from,
+        to,
+        bookings: periodBookings,
+        revenue: periodRevenue,
+        avgBookingValue: moneyRatio(periodRevenue, periodBookings),
+        delivered: statusCounts.delivered || 0,
+        inTransit: (statusCounts.in_transit || 0) + (statusCounts.picked_up || 0),
+      },
+      compare: {
+        from: prior.from,
+        to: prior.to,
+        bookings: priorStats?.count || 0,
+        revenue: priorStats?.revenue || "0",
+      },
+      todayBookings: todayStats?.count || 0,
+      todayRevenue: todayStats?.revenue || "0",
       pendingPayments: pendingPayments[0]?.total || "0",
-      monthlyBookings: monthlyStats[0]?.count || 0,
-      monthlyRevenue: monthlyStats[0]?.revenue || "0",
       pendingBookingRequests: pendingRequests[0]?.count || 0,
       todayBookingRequests: todayRequests[0]?.count || 0,
       statusCounts,
+      byShipmentType: typeResults.map((row) => ({
+        key: row.key || "domestic",
+        label: shipmentTypeLabels[row.key || ""] || row.key || "Other",
+        bookings: row.bookings,
+        revenue: row.revenue || "0",
+      })),
+      byImportSource: sourceResults.map((row) => ({
+        key: row.key || "hub",
+        label: importSourceLabels[row.key || ""] || row.key || "Other",
+        bookings: row.bookings,
+        revenue: row.revenue || "0",
+      })),
+      byPartner: partnerResults.map((row) => ({
+        partnerId: row.partnerId,
+        partnerName: row.partnerName,
+        bookings: row.bookings,
+        revenue: row.revenue || "0",
+      })),
     };
   }
 
@@ -2821,17 +2963,31 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Reports
-  async getReportData(officeId: string, from: string, to: string, branchId?: string | null): Promise<{
+  async getReportData(
+    officeId: string,
+    from: string,
+    to: string,
+    branchId?: string | null,
+    filters?: Omit<ShipmentAnalyticsFilters, "from" | "to">,
+  ): Promise<{
     dateWise: Array<{ date: string; bookings: number; revenue: string }>;
     customerWise: Array<{ customerId: string; customerName: string; bookings: number; revenue: string }>;
     partnerWise: Array<{ partnerId: string; partnerName: string; bookings: number; revenue: string }>;
     summary: { totalBookings: number; totalRevenue: string; avgBookingValue: string; topPartner: string; topCustomer: string };
   }> {
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
-    toDate.setHours(23, 59, 59, 999);
+    const { fromDate, toDate } = parseDayBounds(from, to);
     const storeScope = officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId);
-    const inRange = and(storeScope, gte(shipments.bookedAt, fromDate), lte(shipments.bookedAt, toDate));
+    const inRange = and(
+      storeScope,
+      gte(shipments.bookedAt, fromDate),
+      lte(shipments.bookedAt, toDate),
+      ...shipmentAnalyticsConditions({
+        partnerId: filters?.partnerId,
+        shipmentType: filters?.shipmentType,
+        importSource: filters?.importSource,
+        excludeCancelled: true,
+      }),
+    );
 
     // Date-wise
     const dateWise = await db
@@ -2884,7 +3040,7 @@ export class DatabaseStorage implements IStorage {
 
     const totalBookings = summaryData[0]?.totalBookings || 0;
     const totalRevenue = summaryData[0]?.totalRevenue || "0";
-    const avgBookingValue = totalBookings > 0 ? (parseFloat(totalRevenue) / totalBookings).toFixed(2) : "0";
+    const avgBookingValue = moneyRatio(totalRevenue, totalBookings);
 
     return {
       dateWise: dateWise.map((d) => ({

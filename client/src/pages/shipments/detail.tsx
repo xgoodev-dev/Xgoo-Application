@@ -26,7 +26,12 @@ import {
   shipmentImportSourceLabel,
 } from "@shared/partner-import";
 import type { ShipmentWithRelations } from "@shared/schema";
-import { openPartnerLabel, type PartnerLabelKind } from "@/lib/partner-labels";
+import {
+  openPartnerLabel,
+  partnerLabelAvailabilityId,
+  probePartnerLabels,
+  type PartnerLabelKind,
+} from "@/lib/partner-labels";
 
 const statusColors: Record<string, string> = {
   booked: "bg-amber-100 text-amber-700 dark:bg-zinc-800 dark:text-zinc-200",
@@ -134,6 +139,20 @@ export default function ShipmentDetailPage() {
     staleTime: 0,
   });
 
+  const awbForProbe = (shipment?.externalAwb || shipment?.awbNumber || "").trim();
+  const isWfShipment =
+    Boolean(shipment) &&
+    (shipment!.importSource === "world_first" ||
+      /world\s*first/i.test(shipment!.courierPartner?.name || "") ||
+      /^wf/i.test(shipment!.courierPartner?.code || ""));
+  const { data: wfDocProbe } = useQuery({
+    queryKey: ["/api/shipments", params.id, "partner-labels", "probe"],
+    queryFn: () => probePartnerLabels(params.id!),
+    enabled: Boolean(params.id) && isWfShipment && Boolean(awbForProbe) && !/^ORD-/i.test(awbForProbe),
+    staleTime: 30_000,
+  });
+  const wfAvailable = new Set(wfDocProbe?.available || []);
+
   if (isLoading) {
     return (
       <div className="mx-auto max-w-5xl space-y-6">
@@ -236,13 +255,17 @@ export default function ShipmentDetailPage() {
               setLabelLoading(kind);
               try {
                 const result = await openPartnerLabel(shipment.id, kind);
+                const titles: Record<PartnerLabelKind, string> = {
+                  shipping: "Print AWB ready",
+                  printAwb: "Print AWB ready",
+                  vendor: "Vendor AWB ready",
+                  box: "Label ready",
+                  invoice: "Invoice ready",
+                  authority: "Authority Letter ready",
+                  vendorInvoice: "Vendor Invoice ready",
+                };
                 toast({
-                  title:
-                    kind === "vendor"
-                      ? "Vendor AWB ready"
-                      : kind === "box"
-                        ? "Box label ready"
-                        : "Courier label ready",
+                  title: titles[kind],
                   description: result.forwardingNo
                     ? `AWB ${result.awb} · Vendor ${result.forwardingNo}`
                     : `AWB ${result.awb}`,
@@ -257,36 +280,58 @@ export default function ShipmentDetailPage() {
                 setLabelLoading(null);
               }
             };
+            const wfDocs = [
+              ["authority", "Authority Letter"],
+              ["printAwb", "Print AWB"],
+              ["box", "Label"],
+              ["invoice", "Invoice"],
+              ["vendor", "Vendor AWB"],
+              ["vendorInvoice", "Vendor Invoice"],
+            ] as const;
             return (
               <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={labelLoading != null}
-                  onClick={() => void openLabel(isWf ? "vendor" : "shipping")}
-                >
-                  {labelLoading === "vendor" || labelLoading === "shipping" ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <Download className="mr-2 h-4 w-4" />
-                  )}
-                  {isWf ? "Vendor AWB label" : "Packing slip"}
-                </Button>
                 {isWf ? (
+                  wfDocs.map(([kind, label]) => {
+                    const availabilityId = partnerLabelAvailabilityId(kind);
+                    const known = wfDocProbe != null;
+                    const ready = !known || wfAvailable.has(availabilityId);
+                    return (
+                      <Button
+                        key={kind}
+                        variant="outline"
+                        size="sm"
+                        title={
+                          ready
+                            ? undefined
+                            : `${label} is not on Xpresion for this AWB yet.`
+                        }
+                        disabled={labelLoading != null || !ready}
+                        onClick={() => void openLabel(kind)}
+                      >
+                        {labelLoading === kind ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Download className="mr-2 h-4 w-4" />
+                        )}
+                        {label}
+                      </Button>
+                    );
+                  })
+                ) : (
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={labelLoading != null}
-                    onClick={() => void openLabel("box")}
+                    onClick={() => void openLabel("shipping")}
                   >
-                    {labelLoading === "box" ? (
+                    {labelLoading === "shipping" ? (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     ) : (
-                      <Printer className="mr-2 h-4 w-4" />
+                      <Download className="mr-2 h-4 w-4" />
                     )}
-                    Box label
+                    Packing slip
                   </Button>
-                ) : null}
+                )}
               </>
             );
           })()}

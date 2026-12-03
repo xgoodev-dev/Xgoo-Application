@@ -10,6 +10,35 @@ export function isDelhiveryPartner(code?: string | null, name?: string | null): 
   return (name ?? "").toLowerCase().includes("delhivery");
 }
 
+/** Hub booking account modes for Delhivery One multi-client companies. */
+export const DELHIVERY_ACCOUNT_C2C = "delhivery_c2c";
+export const DELHIVERY_ACCOUNT_B2B = "delhivery_b2b";
+export const DELHIVERY_ACCOUNT_MODES = [DELHIVERY_ACCOUNT_C2C, DELHIVERY_ACCOUNT_B2B] as const;
+export type DelhiveryAccountMode = (typeof DELHIVERY_ACCOUNT_MODES)[number];
+
+export function parseDelhiveryAccountMode(value?: string | null): DelhiveryAccountMode {
+  const v = (value || "").trim().toLowerCase();
+  if (v === DELHIVERY_ACCOUNT_B2B || v === "b2b" || v === "ltl") return DELHIVERY_ACCOUNT_B2B;
+  return DELHIVERY_ACCOUNT_C2C;
+}
+
+export function isDelhiveryB2bShipment(shipment: { partnerProduct?: string | null }): boolean {
+  return parseDelhiveryAccountMode(shipment.partnerProduct) === DELHIVERY_ACCOUNT_B2B;
+}
+
+export function delhiveryAccountLabel(mode: DelhiveryAccountMode): string {
+  switch (mode) {
+    case DELHIVERY_ACCOUNT_C2C:
+      return "Domestic C2C";
+    case DELHIVERY_ACCOUNT_B2B:
+      return "B2B Surface";
+    default: {
+      const exhaustive: never = mode;
+      return exhaustive;
+    }
+  }
+}
+
 /** Delhivery rejects &, #, %, ; and backslash in manifestation payloads. */
 export function delhiverySafeText(value: string | null | undefined): string {
   return (value ?? "")
@@ -115,14 +144,46 @@ function firstProductHsn(shipment: Shipment): string | null {
   return null;
 }
 
+function productDeclaredValue(shipment: Shipment): number {
+  const products = Array.isArray(shipment.products) ? shipment.products : [];
+  let total = 0;
+  for (const row of products) {
+    if (!row || typeof row !== "object") continue;
+    const units = Math.max(1, Number.parseFloat(String((row as { units?: string }).units ?? "1")) || 1);
+    const price = Number.parseFloat(String((row as { unitPrice?: string }).unitPrice ?? "0")) || 0;
+    const discount = Number.parseFloat(String((row as { discount?: string }).discount ?? "0")) || 0;
+    total += Math.max(0, units * price - discount);
+  }
+  return total;
+}
+
+/** Classic CMU create.json body. Delhivery One MCP uses a separate sale-order + manifest flow. */
 export function buildDelhiveryShipmentBody(input: DelhiveryCreateInput) {
   const { shipment } = input;
   const pickupLocation = (shipment.pickupLocationName || input.pickupLocation || "").trim();
   const weightGm = shipmentWeightGrams(shipment);
-  const length = shipment.length != null ? String(shipment.length) : undefined;
-  const width = shipment.width != null ? String(shipment.width) : undefined;
-  const height = shipment.height != null ? String(shipment.height) : undefined;
-  const declared = shipment.declaredValue != null ? String(shipment.declaredValue) : undefined;
+  // Delhivery One expects L+B+H >= 15 cm; pad missing dims with a safe cube.
+  const rawL = Number.parseFloat(String(shipment.length ?? ""));
+  const rawW = Number.parseFloat(String(shipment.width ?? ""));
+  const rawH = Number.parseFloat(String(shipment.height ?? ""));
+  let length = Number.isFinite(rawL) && rawL > 0 ? rawL : 0;
+  let width = Number.isFinite(rawW) && rawW > 0 ? rawW : 0;
+  let height = Number.isFinite(rawH) && rawH > 0 ? rawH : 0;
+  if (length + width + height < 15) {
+    length = length || 5;
+    width = width || 5;
+    height = height || 5;
+    if (length + width + height < 15) height = Math.max(height, 15 - length - width);
+  }
+  const fromForm = Number.parseFloat(String(shipment.declaredValue ?? ""));
+  const fromProducts = productDeclaredValue(shipment);
+  const declaredAmount =
+    Number.isFinite(fromForm) && fromForm > 0
+      ? fromForm
+      : fromProducts > 0
+        ? fromProducts
+        : 100;
+  const declared = String(declaredAmount);
   const returnPin = (shipment.senderPincode ?? "").trim();
 
   const dest = cityAndState(shipment.receiverCity ?? "", shipment.receiverState ?? "");
@@ -143,7 +204,7 @@ export function buildDelhiveryShipmentBody(input: DelhiveryCreateInput) {
     weight: String(weightGm),
     cod_amount:
       shipment.orderPaymentType === "cod"
-        ? String(shipment.collectableAmount ?? shipment.declaredValue ?? "0")
+        ? String(shipment.collectableAmount ?? declared)
         : "0",
     shipping_mode: shipment.serviceType === "air" ? "Express" : "Surface",
     seller_name: delhiverySafeText(shipment.senderName),
@@ -154,16 +215,14 @@ export function buildDelhiveryShipmentBody(input: DelhiveryCreateInput) {
     return_state: origin.state,
     return_country: "India",
     return_phone: (shipment.senderPhone ?? "").replace(/\D/g, "").slice(-10),
+    shipment_length: String(length),
+    shipment_width: String(width),
+    shipment_height: String(height),
+    total_amount: declared,
+    shipment_value: declared,
   };
 
   if (returnPin) row.return_pin = returnPin;
-  if (length) row.shipment_length = length;
-  if (width) row.shipment_width = width;
-  if (height) row.shipment_height = height;
-  if (declared) {
-    row.total_amount = declared;
-    row.shipment_value = declared;
-  }
   // Do not send `client` unless it is the exact registered Delhivery client id.
   // A wrong value (company legal name, admin person, "M/S …") returns
   // "shipment list contains no data". The API token already selects the account.

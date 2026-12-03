@@ -50,7 +50,15 @@ import { bookingChannelFromSource, parseBookingChannel } from "@shared/booking-n
 import { mergePickupSettings, pickupSettingsSchema } from "@shared/pickup-settings";
 import { appBannerSettingsSchema, publishedAppBanners } from "@shared/app-banners";
 import { buildPartnerSyncPayload, PARTNER_SYNC_STATUSES } from "@shared/partner-sync";
-import { isDelhiveryPartner } from "@shared/delhivery";
+import {
+  ANALYTICS_IMPORT_SOURCES,
+  ANALYTICS_SHIPMENT_TYPES,
+  resolveAnalyticsDateRange,
+  type AnalyticsImportSource,
+  type AnalyticsShipmentType,
+} from "@shared/analytics-date-range";
+import { isDelhiveryB2bShipment, isDelhiveryPartner } from "@shared/delhivery";
+import type { ShipmentAnalyticsFilters } from "./storage";
 import { isWorldFirstPartner } from "@shared/world-first";
 import { findWorldFirstMaster, WORLD_FIRST_DESTINATIONS } from "@shared/world-first-masters";
 import {
@@ -64,24 +72,40 @@ import {
   checkDelhiveryPincode,
   fetchDelhiveryPackingSlipUrl,
 } from "./integrations/delhivery";
-import { listDelhiveryPickupLocations } from "./integrations/delhivery-one-mcp";
+import {
+  listDelhiveryClientMappings,
+  listDelhiveryPickupLocations,
+  resolveDelhiveryHqClientId,
+  trackDelhiveryB2bLrn,
+} from "./integrations/delhivery-one-mcp";
+import {
+  cancelDelhiveryB2bShipment,
+  delhiveryB2bConfigPublicStatus,
+  fetchDelhiveryB2bLabelUrl,
+  getDelhiveryB2bConfigFromEnv,
+  trackDelhiveryB2bShipment,
+} from "./integrations/delhivery-b2b";
 import {
   ensureWorldFirstShipmentColumns,
   getWorldFirstConfigFromEnv,
-  printWorldFirstAwb,
   trackWorldFirstShipment,
   worldFirstConfigPublicStatus,
   checkWorldFirstDestination,
 } from "./integrations/world-first";
 import { erpCourierPublicStatus } from "./integrations/erp-courier-portal";
 import {
+  fetchWorldFirstAwbDocument,
+  fetchWorldFirstAwbDocuments,
   formatWorldFirstDay,
   generateWorldFirstManifest,
   getWorldFirstCustomerRates,
   getWorldFirstWallet,
   listWorldFirstPendingAwbs,
   printWorldFirstManifest,
+  probeWorldFirstAwbDocuments,
   searchWorldFirstManifests,
+  WORLD_FIRST_AWB_DOCUMENTS,
+  type WorldFirstAwbDocumentId,
 } from "./integrations/world-first-portal";
 import {
   BookingEngineError,
@@ -359,8 +383,14 @@ const partnerCreateSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
+/** Empty / null optional ids from the booking form must not fail Zod. */
+const optionalId = z.preprocess(
+  (value) => (value === null || value === "" ? undefined : value),
+  z.string().optional(),
+);
+
 const shipmentCreateSchema = z.object({
-  customerId: z.string().optional(),
+  customerId: optionalId,
   courierPartnerId: z.string().min(1, "Courier partner is required"),
   awbNumber: z.string().optional(),
   shipmentType: z.enum(["domestic", "international"]).default("domestic"),
@@ -470,6 +500,38 @@ const partnerSyncUpdateSchema = z.object({
 });
 
 const dateParamSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD format");
+
+function parseShipmentAnalyticsFilters(query: Record<string, unknown>): {
+  from?: string;
+  to?: string;
+  partnerId?: string;
+  shipmentType?: AnalyticsShipmentType;
+  importSource?: AnalyticsImportSource;
+} {
+  const fromRaw = typeof query.from === "string" ? query.from : "";
+  const toRaw = typeof query.to === "string" ? query.to : "";
+  const fromOk = dateParamSchema.safeParse(fromRaw);
+  const toOk = dateParamSchema.safeParse(toRaw);
+  const partnerId =
+    typeof query.partnerId === "string" && query.partnerId.trim() && query.partnerId !== "all"
+      ? query.partnerId.trim()
+      : undefined;
+  const shipmentTypeRaw = typeof query.shipmentType === "string" ? query.shipmentType.trim() : "";
+  const shipmentType = (ANALYTICS_SHIPMENT_TYPES as readonly string[]).includes(shipmentTypeRaw)
+    ? (shipmentTypeRaw as AnalyticsShipmentType)
+    : undefined;
+  const importSourceRaw = typeof query.importSource === "string" ? query.importSource.trim() : "";
+  const importSource = (ANALYTICS_IMPORT_SOURCES as readonly string[]).includes(importSourceRaw)
+    ? (importSourceRaw as AnalyticsImportSource)
+    : undefined;
+  return {
+    from: fromOk.success ? fromOk.data : undefined,
+    to: toOk.success ? toOk.data : undefined,
+    partnerId,
+    shipmentType,
+    importSource,
+  };
+}
 
 function last10PhoneDigits(phone?: string | null) {
   const digits = String(phone || "").replace(/\D/g, "");
@@ -3137,7 +3199,16 @@ export async function registerRoutes(
   app.get("/api/dashboard/stats", isAuthenticated, async (req: any, res) => {
     try {
       const scope = await resolveHubDataScope(req);
-      const stats = await storage.getDashboardStats(scope.officeId, scope.branchId);
+      const parsed = parseShipmentAnalyticsFilters(req.query as Record<string, unknown>);
+      const defaults = resolveAnalyticsDateRange("this_month");
+      const filters: ShipmentAnalyticsFilters = {
+        from: parsed.from || defaults.from,
+        to: parsed.to || defaults.to,
+        partnerId: parsed.partnerId,
+        shipmentType: parsed.shipmentType,
+        importSource: parsed.importSource,
+      };
+      const stats = await storage.getDashboardStats(scope.officeId, scope.branchId, filters);
       res.json(stats);
     } catch (error) {
       console.error("Error fetching dashboard stats:", error);
@@ -4203,7 +4274,16 @@ export async function registerRoutes(
       res.json(shipment);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: "Validation error", errors: error.errors });
+        const parseErrors = error.errors.map((issue) => {
+          const path = issue.path.length ? issue.path.join(".") : "body";
+          return `${path}: ${issue.message}`;
+        });
+        console.warn("[shipments] create validation failed", parseErrors);
+        return res.status(400).json({
+          message: parseErrors[0] ? `Validation error — ${parseErrors[0]}` : "Validation error",
+          errors: error.errors,
+          parseErrors,
+        });
       }
       console.error("Error creating shipment:", error);
       res.status(500).json({ message: "Failed to create shipment" });
@@ -4346,12 +4426,43 @@ export async function registerRoutes(
   });
 
   app.get("/api/integrations/delhivery/status", isAuthenticated, async (_req: any, res) => {
-    res.json(delhiveryConfigPublicStatus());
+    const express = delhiveryConfigPublicStatus();
+    const b2b = delhiveryB2bConfigPublicStatus();
+    let clients: Awaited<ReturnType<typeof listDelhiveryClientMappings>> = [];
+    try {
+      clients = await listDelhiveryClientMappings();
+    } catch {
+      clients = [];
+    }
+    res.json({
+      ...express,
+      b2bConfigured: b2b.configured,
+      b2bBaseUrl: b2b.baseUrl,
+      clients,
+    });
   });
 
-  app.get("/api/integrations/delhivery/pickup-locations", isAuthenticated, async (_req: any, res) => {
+  app.get("/api/integrations/delhivery/clients", isAuthenticated, async (_req: any, res) => {
     try {
-      const result = await listDelhiveryPickupLocations();
+      const clients = await listDelhiveryClientMappings({ force: true });
+      res.json({ clients });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load Delhivery clients";
+      console.error("Delhivery clients error:", error);
+      res.status(502).json({ message, clients: [] });
+    }
+  });
+
+  app.get("/api/integrations/delhivery/pickup-locations", isAuthenticated, async (req: any, res) => {
+    try {
+      const mode = String(req.query.mode || "").toLowerCase();
+      const hq =
+        String(req.query.hqClientId || "").trim() ||
+        (mode === "b2b" ? await resolveDelhiveryHqClientId("b2b") : null);
+      const result = await listDelhiveryPickupLocations({
+        hqClientId: hq,
+        bypassCache: Boolean(hq),
+      });
       res.json(result);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to load Delhivery pickup locations";
@@ -4452,20 +4563,25 @@ export async function registerRoutes(
       if (!config) {
         return res.status(400).json({ message: "World First API is not configured on the server." });
       }
-      const printed = await printWorldFirstAwb(config, waybill);
+      const docs = await fetchWorldFirstAwbDocuments(waybill);
       const job = await storage.getLatestBookingJob(shipment.id);
-      if (job) {
+      const primaryLabel = docs.vendorAwbUrl || docs.printAwbUrl || docs.labelUrl;
+      if (job && primaryLabel) {
         await storage.updateBookingJob(job.id, {
-          labelUrl: printed.labelUrl,
-          bookingReference: printed.forwardingNo || job.bookingReference,
+          labelUrl: primaryLabel,
         });
       }
       res.json({
-        awb: printed.awb,
-        forwardingNo: printed.forwardingNo,
-        labelUrl: printed.labelUrl,
-        invoiceUrl: printed.invoiceUrl,
-        boxLabelUrl: printed.boxLabelUrl,
+        awb: docs.awb,
+        forwardingNo: null,
+        labelUrl: docs.printAwbUrl,
+        invoiceUrl: docs.invoiceUrl,
+        boxLabelUrl: docs.labelUrl,
+        authorityLetterUrl: docs.authorityLetterUrl,
+        vendorLabelUrl: docs.vendorAwbUrl,
+        vendorInvoiceUrl: docs.vendorInvoiceUrl,
+        printAwbUrl: docs.printAwbUrl,
+        available: docs.available,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "World First Print AWB failed";
@@ -4505,26 +4621,127 @@ export async function registerRoutes(
         if (!config) {
           return res.status(400).json({ message: "World First API is not configured on the server." });
         }
-        const printed = await printWorldFirstAwb(config, waybill);
+        const probeOnly = String(req.query.probe || "") === "1" || String(req.query.probe || "") === "true";
+        if (probeOnly) {
+          const probed = await probeWorldFirstAwbDocuments(waybill);
+          return res.json({
+            partner: "world_first",
+            awb: probed.awb,
+            forwardingNo: null,
+            shippingLabelUrl: null,
+            vendorLabelUrl: null,
+            boxLabelUrl: null,
+            invoiceUrl: null,
+            authorityLetterUrl: null,
+            vendorInvoiceUrl: null,
+            printAwbUrl: null,
+            available: probed.available,
+          });
+        }
+
+        const kindRaw = String(req.query.kind || "").trim();
+        const kindMap: Record<string, WorldFirstAwbDocumentId> = {
+          authority: "authority",
+          printAwb: "printAwb",
+          shipping: "printAwb",
+          box: "label",
+          label: "label",
+          invoice: "invoice",
+          vendor: "vendorAwb",
+          vendorAwb: "vendorAwb",
+          vendorInvoice: "vendorInvoice",
+        };
+        const kind = kindMap[kindRaw];
+        if (kind) {
+          const one = await fetchWorldFirstAwbDocument(waybill, kind);
+          if (!one.url) {
+            const label = WORLD_FIRST_AWB_DOCUMENTS.find((doc) => doc.id === kind)?.label || kind;
+            return res.status(404).json({
+              message:
+                kind === "vendorAwb" || kind === "vendorInvoice"
+                  ? `No ${label} yet for ${waybill}. World First only shows this after UPS (or the vendor) issues it — same as on Xpresion.`
+                  : `No ${label} is available for ${waybill} yet.`,
+              available: [],
+            });
+          }
+          const job = await storage.getLatestBookingJob(shipment.id);
+          if (job && (kind === "vendorAwb" || kind === "printAwb")) {
+            await storage.updateBookingJob(job.id, { labelUrl: one.url });
+          }
+          return res.json({
+            partner: "world_first",
+            awb: one.awb,
+            forwardingNo: null,
+            shippingLabelUrl: kind === "printAwb" ? one.url : null,
+            vendorLabelUrl: kind === "vendorAwb" ? one.url : null,
+            boxLabelUrl: kind === "label" ? one.url : null,
+            invoiceUrl: kind === "invoice" ? one.url : null,
+            authorityLetterUrl: kind === "authority" ? one.url : null,
+            vendorInvoiceUrl: kind === "vendorInvoice" ? one.url : null,
+            printAwbUrl: kind === "printAwb" ? one.url : null,
+            available: [kind],
+            openUrl: one.url,
+          });
+        }
+
+        const docs = await fetchWorldFirstAwbDocuments(waybill);
         const job = await storage.getLatestBookingJob(shipment.id);
-        if (job) {
+        const primaryLabel = docs.vendorAwbUrl || docs.printAwbUrl || docs.labelUrl;
+        if (job && primaryLabel) {
           await storage.updateBookingJob(job.id, {
-            labelUrl: printed.labelUrl,
-            bookingReference: printed.forwardingNo || job.bookingReference,
+            labelUrl: primaryLabel,
           });
         }
         return res.json({
           partner: "world_first",
-          awb: printed.awb,
-          forwardingNo: printed.forwardingNo,
-          shippingLabelUrl: printed.labelUrl,
-          vendorLabelUrl: printed.labelUrl,
-          boxLabelUrl: printed.boxLabelUrl,
-          invoiceUrl: printed.invoiceUrl,
+          awb: docs.awb,
+          forwardingNo: null,
+          shippingLabelUrl: docs.printAwbUrl,
+          vendorLabelUrl: docs.vendorAwbUrl,
+          boxLabelUrl: docs.labelUrl,
+          invoiceUrl: docs.invoiceUrl,
+          authorityLetterUrl: docs.authorityLetterUrl,
+          vendorInvoiceUrl: docs.vendorInvoiceUrl,
+          printAwbUrl: docs.printAwbUrl,
+          available: docs.available,
         });
       }
 
       if (isDelhivery) {
+        if (isDelhiveryB2bShipment(shipment)) {
+          const b2b = getDelhiveryB2bConfigFromEnv();
+          if (!b2b) {
+            return res.status(400).json({
+              message:
+                "Delhivery B2B API is not configured. Add DELHIVERY_B2B_API_TOKEN, then restart the server.",
+            });
+          }
+          const packingSlipUrl = await fetchDelhiveryB2bLabelUrl(b2b, waybill);
+          if (!packingSlipUrl) {
+            return res.status(502).json({
+              message: "Delhivery did not return a B2B shipping label for this LRN yet.",
+            });
+          }
+          const job = await storage.getLatestBookingJob(shipment.id);
+          if (job) {
+            try {
+              await storage.updateBookingJob(job.id, { labelUrl: packingSlipUrl });
+            } catch (persistError) {
+              console.warn("[partner-labels] could not cache Delhivery B2B labelUrl", persistError);
+            }
+          }
+          return res.json({
+            partner: "delhivery",
+            awb: waybill,
+            forwardingNo: null,
+            shippingLabelUrl: packingSlipUrl,
+            vendorLabelUrl: null,
+            boxLabelUrl: null,
+            invoiceUrl: null,
+            openUrl: packingSlipUrl,
+          });
+        }
+
         const config = getDelhiveryConfigFromEnv();
         if (!config) {
           return res.status(400).json({ message: "Delhivery API is not configured on the server." });
@@ -4537,7 +4754,12 @@ export async function registerRoutes(
         }
         const job = await storage.getLatestBookingJob(shipment.id);
         if (job) {
-          await storage.updateBookingJob(job.id, { labelUrl: packingSlipUrl });
+          try {
+            await storage.updateBookingJob(job.id, { labelUrl: packingSlipUrl });
+          } catch (persistError) {
+            // Pre-signed S3 URLs are long; never block opening the label on persist failure.
+            console.warn("[partner-labels] could not cache Delhivery labelUrl", persistError);
+          }
         }
         return res.json({
           partner: "delhivery",
@@ -4547,6 +4769,7 @@ export async function registerRoutes(
           vendorLabelUrl: null,
           boxLabelUrl: null,
           invoiceUrl: null,
+          openUrl: packingSlipUrl,
         });
       }
 
@@ -4775,12 +4998,42 @@ export async function registerRoutes(
       if (!waybill) {
         return res.status(400).json({ message: "Book on Delhivery first, then track with the AWB." });
       }
+
+      if (isDelhiveryB2bShipment(shipment)) {
+        let b2bTrack = await trackDelhiveryB2bLrn(waybill).catch(() => null);
+        if (!b2bTrack) {
+          const b2b = getDelhiveryB2bConfigFromEnv();
+          if (!b2b) {
+            return res.status(400).json({
+              message:
+                "Delhivery B2B API is not configured. Add DELHIVERY_B2B_API_TOKEN, then restart the server.",
+            });
+          }
+          const restTrack = await trackDelhiveryB2bShipment(b2b, waybill);
+          if (restTrack) {
+            return res.json({ ...restTrack, mode: "b2b" });
+          }
+          return res.status(404).json({
+            message: `No B2B tracking found for LRN ${waybill}.`,
+          });
+        }
+        return res.json({
+          waybill: b2bTrack.awb,
+          status: b2bTrack.status,
+          origin: b2bTrack.origin,
+          destination: b2bTrack.destination,
+          orderNumber: b2bTrack.orderNumber,
+          scans: b2bTrack.scans,
+          mode: "b2b",
+        });
+      }
+
       const config = getDelhiveryConfigFromEnv();
       if (!config) {
         return res.status(400).json({ message: "Delhivery API is not configured on the server." });
       }
       const tracking = await trackDelhiveryShipment(config, waybill);
-      res.json(tracking);
+      res.json({ ...tracking, mode: "c2c" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Delhivery tracking failed";
       console.error("Delhivery tracking error:", error);
@@ -4830,11 +5083,19 @@ export async function registerRoutes(
       if (!waybill) {
         return res.status(400).json({ message: "No active Delhivery waybill found on this shipment" });
       }
-      const config = getDelhiveryConfigFromEnv();
-      if (!config) {
-        return res.status(400).json({ message: "Delhivery API is not configured on the server." });
+      if (isDelhiveryB2bShipment(shipment)) {
+        const b2b = getDelhiveryB2bConfigFromEnv();
+        if (!b2b) {
+          return res.status(400).json({ message: "Delhivery B2B API is not configured on the server." });
+        }
+        await cancelDelhiveryB2bShipment(b2b, waybill);
+      } else {
+        const config = getDelhiveryConfigFromEnv();
+        if (!config) {
+          return res.status(400).json({ message: "Delhivery API is not configured on the server." });
+        }
+        await cancelDelhiveryShipment(config, waybill);
       }
-      await cancelDelhiveryShipment(config, waybill);
       const cancelled = await storage.updateShipmentStatus(shipment.id, "cancelled");
       if (cancelled) {
         void notifyShipmentStatusUpdated(cancelled).catch((error) => {
@@ -5149,16 +5410,16 @@ export async function registerRoutes(
   app.get("/api/reports", isAuthenticated, async (req: any, res) => {
     try {
       const scope = await resolveHubDataScope(req);
-      const { from, to } = req.query;
-
-      // Validate date parameters
-      const fromResult = dateParamSchema.safeParse(from);
-      const toResult = dateParamSchema.safeParse(to);
-      if (!fromResult.success || !toResult.success) {
+      const parsed = parseShipmentAnalyticsFilters(req.query as Record<string, unknown>);
+      if (!parsed.from || !parsed.to) {
         return res.status(400).json({ message: "From and to dates are required in YYYY-MM-DD format" });
       }
 
-      const reportData = await storage.getReportData(scope.officeId, fromResult.data, toResult.data, scope.branchId);
+      const reportData = await storage.getReportData(scope.officeId, parsed.from, parsed.to, scope.branchId, {
+        partnerId: parsed.partnerId,
+        shipmentType: parsed.shipmentType,
+        importSource: parsed.importSource,
+      });
       res.json(reportData);
     } catch (error) {
       console.error("Error fetching reports:", error);
@@ -5170,21 +5431,24 @@ export async function registerRoutes(
     try {
       const scope = await resolveHubDataScope(req);
       const officeId = scope.officeId;
-      const { type, from, to } = req.query;
+      const { type } = req.query;
+      const parsed = parseShipmentAnalyticsFilters(req.query as Record<string, unknown>);
 
       // Validate parameters
       const typeResult = reportTypeSchema.safeParse(type);
-      const fromResult = dateParamSchema.safeParse(from);
-      const toResult = dateParamSchema.safeParse(to);
 
       if (!typeResult.success) {
         return res.status(400).json({ message: "Invalid report type" });
       }
-      if (!fromResult.success || !toResult.success) {
+      if (!parsed.from || !parsed.to) {
         return res.status(400).json({ message: "From and to dates are required in YYYY-MM-DD format" });
       }
 
-      const reportData = await storage.getReportData(officeId, fromResult.data, toResult.data, scope.branchId);
+      const reportData = await storage.getReportData(officeId, parsed.from, parsed.to, scope.branchId, {
+        partnerId: parsed.partnerId,
+        shipmentType: parsed.shipmentType,
+        importSource: parsed.importSource,
+      });
 
       let csvContent = "";
       let filename = "";
@@ -5195,22 +5459,26 @@ export async function registerRoutes(
           reportData.dateWise.forEach((row) => {
             csvContent += `${row.date},${row.bookings},${row.revenue}\n`;
           });
-          filename = `date_wise_report_${fromResult.data}_${toResult.data}.csv`;
+          filename = `date_wise_report_${parsed.from}_${parsed.to}.csv`;
           break;
         case "customer_wise":
           csvContent = "Customer,Bookings,Revenue\n";
           reportData.customerWise.forEach((row) => {
             csvContent += `"${row.customerName}",${row.bookings},${row.revenue}\n`;
           });
-          filename = `customer_wise_report_${fromResult.data}_${toResult.data}.csv`;
+          filename = `customer_wise_report_${parsed.from}_${parsed.to}.csv`;
           break;
         case "partner_wise":
           csvContent = "Partner,Bookings,Revenue\n";
           reportData.partnerWise.forEach((row) => {
             csvContent += `"${row.partnerName}",${row.bookings},${row.revenue}\n`;
           });
-          filename = `partner_wise_report_${fromResult.data}_${toResult.data}.csv`;
+          filename = `partner_wise_report_${parsed.from}_${parsed.to}.csv`;
           break;
+        default: {
+          const exhaustive: never = typeResult.data;
+          return res.status(400).json({ message: `Unsupported report type: ${exhaustive}` });
+        }
       }
 
       res.setHeader("Content-Type", "text/csv");

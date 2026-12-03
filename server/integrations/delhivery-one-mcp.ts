@@ -19,6 +19,19 @@ export interface DelhiveryPickupLocationsResult {
   message?: string;
 }
 
+export type DelhiveryClientMode = "c2c" | "b2b";
+
+export interface DelhiveryClientMapping {
+  id: string;
+  serviceType: string;
+  hqClientId: string;
+  name: string;
+  username: string | null;
+  mode: DelhiveryClientMode;
+  mappingStatus: string;
+  disabled: boolean;
+}
+
 interface D1McpConfig {
   clientId: string;
   clientSecret: string;
@@ -31,8 +44,10 @@ interface D1McpConfig {
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 let cachedLocations: { at: number; result: DelhiveryPickupLocationsResult } | null = null;
+let cachedClients: { at: number; clients: DelhiveryClientMapping[] } | null = null;
 
 const LOCATIONS_TTL_MS = 60_000;
+const CLIENTS_TTL_MS = 120_000;
 
 function envTrim(name: string): string {
   return process.env[name]?.trim() || "";
@@ -101,13 +116,15 @@ async function callD1McpTool(
   config: D1McpConfig,
   name: string,
   arguments_: Record<string, unknown>,
+  hqClientId?: string | null,
 ): Promise<unknown> {
   const token = await mintD1AccessToken(config);
+  const clientHeader = (hqClientId || "").trim() || config.clientCms;
   const res = await fetch(config.mcpUrl, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
-      "x-hq-client-id": config.clientCms,
+      "x-hq-client-id": clientHeader,
       "X-UCP-User-Email": config.userEmail,
       "X-UCP-Realm": config.realm,
       "X-Request-ID": randomUUID(),
@@ -138,6 +155,70 @@ async function callD1McpTool(
   } catch {
     return content;
   }
+}
+
+function modeFromServiceType(serviceType: string, name: string): DelhiveryClientMode {
+  const st = serviceType.toUpperCase();
+  const label = name.toUpperCase();
+  if (st === "LTL" || st.includes("B2B") || label.includes("B2B")) return "b2b";
+  return "c2c";
+}
+
+function normalizeClientMapping(row: unknown): DelhiveryClientMapping | null {
+  const rec = asRecord(row);
+  if (!rec) return null;
+  const mapping = asRecord(rec.mapping_data);
+  const hqClientId =
+    asString(rec.hq_client_id) ||
+    asString(mapping?.uuid) ||
+    asString(rec.uuid);
+  if (!hqClientId) return null;
+  const name =
+    asString(rec.hq_client_name) ||
+    asString(mapping?.client_name) ||
+    asString(rec.client_name) ||
+    hqClientId;
+  const serviceType = asString(rec.service_type) || "DOMESTIC";
+  return {
+    id: asString(rec.id) || hqClientId,
+    serviceType,
+    hqClientId,
+    name,
+    username: asString(mapping?.username) || null,
+    mode: modeFromServiceType(serviceType, name),
+    mappingStatus: asString(rec.mapping_status) || "UNKNOWN",
+    disabled: Boolean(rec.disabled),
+  };
+}
+
+export async function listDelhiveryClientMappings(options?: {
+  force?: boolean;
+}): Promise<DelhiveryClientMapping[]> {
+  if (!options?.force && cachedClients && Date.now() - cachedClients.at < CLIENTS_TTL_MS) {
+    return cachedClients.clients;
+  }
+  const mcp = getDelhiveryOneMcpConfig();
+  if (!mcp) return [];
+  try {
+    const payload = await callD1McpTool(mcp, "list-client-mappings", {});
+    const rows = extractSearchResults(payload);
+    const clients = rows
+      .map(normalizeClientMapping)
+      .filter((row): row is DelhiveryClientMapping => row != null && !row.disabled);
+    cachedClients = { at: Date.now(), clients };
+    return clients;
+  } catch (error) {
+    console.warn("[delhivery] list-client-mappings failed", error instanceof Error ? error.message : error);
+    return cachedClients?.clients || [];
+  }
+}
+
+export async function resolveDelhiveryHqClientId(mode: DelhiveryClientMode): Promise<string | null> {
+  const clients = await listDelhiveryClientMappings();
+  const match = clients.find((row) => row.mode === mode);
+  if (match?.hqClientId) return match.hqClientId;
+  const mcp = getDelhiveryOneMcpConfig();
+  return mcp?.clientCms || null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -187,25 +268,33 @@ function extractFacilities(payload: unknown): unknown[] {
   return [];
 }
 
-async function listPickupLocationsFromMcp(config: D1McpConfig): Promise<DelhiveryPickupLocation[]> {
+async function listPickupLocationsFromMcp(
+  config: D1McpConfig,
+  hqClientId?: string | null,
+): Promise<DelhiveryPickupLocation[]> {
   const rows: DelhiveryPickupLocation[] = [];
   const seen = new Set<string>();
   const pageSize = 50;
   for (let page = 1; page <= 10; page += 1) {
-    const payload = await callD1McpTool(config, "list-pickup-locations", {
-      search_on: ["facility_name"],
-      search_term: "",
-      page_size: pageSize,
-      page,
-      field: "created_at",
-      direction: "DESC",
-      op: "GTE",
-      value: "2000-01-01T00:00:00+05:30",
-      range_updated_at_op: "GTE",
-      range_updated_at_value: "2000-01-01T00:00:00+05:30",
-      search_type: "CONTAINS",
-      filter_facility_status: ["ACTIVE"],
-    });
+    const payload = await callD1McpTool(
+      config,
+      "list-pickup-locations",
+      {
+        search_on: ["facility_name"],
+        search_term: "",
+        page_size: pageSize,
+        page,
+        field: "created_at",
+        direction: "DESC",
+        op: "GTE",
+        value: "2000-01-01T00:00:00+05:30",
+        range_updated_at_op: "GTE",
+        range_updated_at_value: "2000-01-01T00:00:00+05:30",
+        search_type: "CONTAINS",
+        filter_facility_status: ["ACTIVE"],
+      },
+      hqClientId,
+    );
     const batch = extractFacilities(payload)
       .map(normalizeFacility)
       .filter((row): row is DelhiveryPickupLocation => Boolean(row));
@@ -237,14 +326,18 @@ function envFallbackLocation(): DelhiveryPickupLocation | null {
   };
 }
 
-export async function listDelhiveryPickupLocations(): Promise<DelhiveryPickupLocationsResult> {
-  if (cachedLocations && Date.now() - cachedLocations.at < LOCATIONS_TTL_MS) {
+export async function listDelhiveryPickupLocations(options?: {
+  hqClientId?: string | null;
+  bypassCache?: boolean;
+}): Promise<DelhiveryPickupLocationsResult> {
+  const hqClientId = (options?.hqClientId || "").trim() || null;
+  if (!options?.bypassCache && !hqClientId && cachedLocations && Date.now() - cachedLocations.at < LOCATIONS_TTL_MS) {
     return cachedLocations.result;
   }
   const mcp = getDelhiveryOneMcpConfig();
   if (mcp) {
     try {
-      const locations = await listPickupLocationsFromMcp(mcp);
+      const locations = await listPickupLocationsFromMcp(mcp, hqClientId);
       const result: DelhiveryPickupLocationsResult = {
         locations,
         source: "mcp",
@@ -252,7 +345,7 @@ export async function listDelhiveryPickupLocations(): Promise<DelhiveryPickupLoc
           ? undefined
           : "Delhivery One returned no active pickup locations for this account.",
       };
-      cachedLocations = { at: Date.now(), result };
+      if (!hqClientId) cachedLocations = { at: Date.now(), result };
       return result;
     } catch (error) {
       console.warn("[delhivery] MCP pickup locations failed", error instanceof Error ? error.message : error);
@@ -296,8 +389,10 @@ function extractSearchResults(payload: unknown): unknown[] {
   const rec = asRecord(payload);
   if (!rec) return [];
   if (Array.isArray(rec.results)) return rec.results;
+  if (Array.isArray(rec.shipment_list)) return rec.shipment_list;
   const data = asRecord(rec.data);
   if (Array.isArray(data?.results)) return data.results;
+  if (Array.isArray(data?.shipment_list)) return data.shipment_list;
   return [];
 }
 
@@ -950,5 +1045,68 @@ export async function trackDelhiveryOneAwb(awb: string): Promise<DelhiveryOneTra
     destination: asString(details?.destination) || null,
     orderNumber: asString(details?.order_number) || null,
     scans,
+  };
+}
+
+/** Track a B2B / LTL shipment by LRN using the B2B hq client mapping. */
+export async function trackDelhiveryB2bLrn(lrn: string): Promise<DelhiveryOneTrackResult | null> {
+  const config = getDelhiveryOneMcpConfig();
+  if (!config) return null;
+  const id = lrn.trim();
+  if (!id) return null;
+  const hqClientId = await resolveDelhiveryHqClientId("b2b");
+  const payload = await callD1McpTool(
+    config,
+    "lrn-shipment-search",
+    {
+      page_size: 10,
+      page: 1,
+      filter_lrn: [id],
+    },
+    hqClientId,
+  );
+  const rows = extractSearchResults(payload);
+  const match =
+    rows
+      .map((row) => asRecord(row))
+      .find((row) => {
+        if (!row) return false;
+        const rowLrn = asString(row.lrn);
+        const mwn = asString(row.mwn);
+        return rowLrn === id || mwn === id || rowLrn.includes(id);
+      }) || asRecord(rows[0]);
+  if (!match) return null;
+
+  const originRec = asRecord(match.origin) || asRecord(match.pickup_details);
+  const destRec = asRecord(match.destination);
+  const dates = asRecord(match.dates);
+  const status = asString(match.shipment_status) || asString(match.status_type) || "Unknown";
+  const origin =
+    [asString(originRec?.city), asString(originRec?.state)].filter(Boolean).join(", ") ||
+    asString(originRec?.client_warehouse_name) ||
+    null;
+  const destination =
+    [asString(destRec?.city), asString(destRec?.state)].filter(Boolean).join(", ") || null;
+  const at =
+    dates?.manifested_at != null
+      ? String(dates.manifested_at)
+      : dates?.created_at != null
+        ? String(dates.created_at)
+        : null;
+
+  return {
+    awb: asString(match.lrn) || asString(match.mwn) || id,
+    status,
+    origin,
+    destination,
+    orderNumber: asString(match.order_id) || null,
+    scans: [
+      {
+        status,
+        location: destination || origin,
+        at,
+        instructions: asString(match.payment_status) || asString(match.freight_mode) || null,
+      },
+    ],
   };
 }

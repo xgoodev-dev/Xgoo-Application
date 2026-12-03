@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DELHIVERY_ACCOUNT_B2B } from "@shared/delhivery";
 import { emptyHubProduct, hubProductLineSchema } from "@shared/hub-booking";
 
 export const hubBookingFormSchema = z
@@ -96,6 +97,13 @@ export const hubBookingFormSchema = z
         code: z.ZodIssueCode.custom,
         path: ["collectableAmount"],
         message: "Collectable amount is required for COD",
+      });
+    }
+    if ((data.partnerProduct || "").trim() === DELHIVERY_ACCOUNT_B2B && !(data.invoiceNumber || "").trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["invoiceNumber"],
+        message: "Invoice number is required for Delhivery B2B Surface",
       });
     }
     if (data.shipmentType === "international") {

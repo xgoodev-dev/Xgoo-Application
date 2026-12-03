@@ -8,6 +8,14 @@ import { useToast } from "@/hooks/use-toast";
 import type { CourierPartner } from "@shared/schema";
 import { isDelhiveryPartner } from "@shared/delhivery";
 
+type DelhiveryClientRow = {
+  id: string;
+  name: string;
+  mode: "c2c" | "b2b";
+  serviceType: string;
+  hqClientId: string;
+};
+
 type DelhiveryStatus = {
   configured: boolean;
   baseUrl: string | null;
@@ -16,6 +24,9 @@ type DelhiveryStatus = {
   skipPickup: boolean;
   environment: "production" | "staging" | string;
   mcpConfigured?: boolean;
+  b2bConfigured?: boolean;
+  b2bBaseUrl?: string | null;
+  clients?: DelhiveryClientRow[];
 };
 
 type DelhiveryPickupLocation = {
@@ -72,14 +83,19 @@ export function DelhiveryApiSettings() {
               Delhivery booking API
             </CardTitle>
             <CardDescription>
-              XGoo books Delhivery shipments with the REST API token, and loads pickup addresses from
-              Delhivery One MCP so Hub shows registered warehouses instead of the store name.
+              Book Domestic C2C with the Express API token, and B2B Surface with a separate B2B API
+              token. Pickup warehouses load from Delhivery One MCP.
             </CardDescription>
           </div>
           {status ? (
-            <Badge variant={status.configured ? "secondary" : "outline"}>
-              {status.configured ? "Configured" : "Not configured"}
-            </Badge>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant={status.configured ? "secondary" : "outline"}>
+                C2C {status.configured ? "ready" : "missing"}
+              </Badge>
+              <Badge variant={status.b2bConfigured ? "secondary" : "outline"}>
+                B2B {status.b2bConfigured ? "ready" : "missing"}
+              </Badge>
+            </div>
           ) : null}
         </div>
       </CardHeader>
@@ -90,22 +106,37 @@ export function DelhiveryApiSettings() {
           <div className="flex gap-2 rounded-md border border-green-200 bg-green-50 p-3 text-green-900 dark:border-green-900/40 dark:bg-green-950/30 dark:text-green-200">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              Token is in <code className="text-xs">.env</code> ({status.environment}
-              {status.clientName ? `, client ${status.clientName}` : ""}). Pickup locations come from
-              Delhivery One{status.mcpConfigured ? " MCP" : ""}
-              {status.pickupLocation ? ` (default warehouse ${status.pickupLocation})` : ""}. Test the
-              connection, then New Booking lists those warehouses.
+              C2C Express token is in <code className="text-xs">.env</code> ({status.environment}
+              {status.clientName ? `, client ${status.clientName}` : ""}). B2B Surface is{" "}
+              {status.b2bConfigured ? "configured" : "not configured yet"}.
+              {status.pickupLocation ? ` Default warehouse ${status.pickupLocation}.` : ""}
             </p>
           </div>
         ) : (
           <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              Add the API token and registered warehouse name to <code className="text-xs">.env</code>,
+              Add the C2C API token and registered warehouse name to <code className="text-xs">.env</code>,
               then restart <code className="text-xs">npm run dev</code>.
             </p>
           </div>
         )}
+
+        {status?.clients?.length ? (
+          <div className="rounded-md border bg-muted/30 p-3">
+            <p className="mb-2 text-sm font-medium">Delhivery One clients</p>
+            <ul className="space-y-1 text-sm">
+              {status.clients.map((row) => (
+                <li key={row.id}>
+                  <span className="font-medium">{row.mode === "b2b" ? "B2B Surface" : "Domestic C2C"}</span>
+                  {" — "}
+                  {row.name}
+                  <span className="text-xs text-muted-foreground"> ({row.serviceType})</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         {pickupCatalog?.locations?.length ? (
           <div className="rounded-md border bg-muted/30 p-3">
@@ -127,20 +158,17 @@ export function DelhiveryApiSettings() {
 
         <ol className="list-decimal space-y-2 pl-5 text-muted-foreground">
           <li>
-            In Delhivery One open <strong>Settings → API and MCP Setup</strong> and copy the{" "}
-            <strong>API token</strong> (View / Copy), not the MCP block. Generating a new token
-            immediately invalidates the old one.
+            <strong>C2C:</strong> Delhivery One → Settings → API and MCP Setup → copy the{" "}
+            <strong>API token</strong> into <code className="text-xs">DELHIVERY_API_TOKEN</code>.
           </li>
           <li>
-            Match the URL to that token: <strong>Request Live API Token</strong> uses{" "}
-            <code className="text-xs">https://track.delhivery.com</code>. A staging/test token uses{" "}
-            <code className="text-xs">https://staging-express.delhivery.com</code>. Mixing them
-            returns 401.
+            <strong>B2B Surface:</strong> Developer Portal → B2B API → generate/copy token into{" "}
+            <code className="text-xs">DELHIVERY_B2B_API_TOKEN</code> (separate from C2C).
           </li>
           <li>
-            Copy the warehouse name from <strong>Pickup Locations</strong> exactly (case-sensitive).
-            That is <code className="text-xs">DELHIVERY_PICKUP_LOCATION</code>. Client name is the
-            registered Delhivery company name, not the admin person.
+            Match C2C URL to the token: live uses{" "}
+            <code className="text-xs">https://track.delhivery.com</code>. Copy the warehouse name
+            exactly into <code className="text-xs">DELHIVERY_PICKUP_LOCATION</code>.
           </li>
           <li>
             Put these in server <code className="text-xs">.env</code>, then restart{" "}
@@ -148,18 +176,20 @@ export function DelhiveryApiSettings() {
           </li>
         </ol>
         <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 text-xs leading-relaxed">
-{`DELHIVERY_API_TOKEN=paste-api-token
+{`DELHIVERY_API_TOKEN=paste-c2c-api-token
 DELHIVERY_PICKUP_LOCATION=YourWarehouseName
 DELHIVERY_CLIENT_NAME=YourRegisteredCompanyName
 DELHIVERY_SELLER_GST_TIN=YourGstin
 DELHIVERY_HSN_CODE=999799
 DELHIVERY_API_BASE_URL=https://track.delhivery.com
-# Staging token only: https://staging-express.delhivery.com
+DELHIVERY_B2B_API_TOKEN=paste-b2b-api-token
+# Optional: DELHIVERY_B2B_API_BASE_URL=https://ltl-clients-api.delhivery.com
+# Staging C2C only: https://staging-express.delhivery.com
 # DELHIVERY_SKIP_PICKUP=true`}
         </pre>
         <p className="text-muted-foreground">
-          On the Delhivery partner in Partners, set <strong>Booking method</strong> to API. Then Book
-          shipment on the shipment page creates the AWB and requests pickup.
+          On New Booking choose <strong>Domestic C2C</strong> or <strong>B2B Surface</strong>. Partner
+          booking method must stay <strong>API</strong>.
         </p>
         {delhiveryPartner ? (
           <Button

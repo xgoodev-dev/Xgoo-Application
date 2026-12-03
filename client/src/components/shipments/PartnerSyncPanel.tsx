@@ -29,6 +29,13 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import {
+  openPartnerLabel,
+  partnerLabelAvailabilityId,
+  partnerLabelDisplayName,
+  probePartnerLabels,
+  type PartnerLabelKind,
+} from "@/lib/partner-labels";
 import { copyPartnerPayload } from "@/lib/partner-sync-client";
 import {
   PARTNER_SYNC_STATUSES,
@@ -109,6 +116,18 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
     queryKey: ["/api/shipments", shipment.id, "booking"],
   });
 
+  const partnerAwbForDocs = (shipment.externalAwb || shipment.awbNumber || booking?.job?.awbNumber || "").trim();
+  const { data: wfDocs } = useQuery({
+    queryKey: ["/api/shipments", shipment.id, "partner-labels", "probe"],
+    queryFn: () => probePartnerLabels(shipment.id),
+    enabled:
+      Boolean(partnerAwbForDocs) &&
+      !/^ORD-/i.test(partnerAwbForDocs) &&
+      isWorldFirstPartner(partner?.code, partner?.name),
+    staleTime: 30_000,
+  });
+  const wfAvailable = new Set(wfDocs?.available || []);
+
   const payload = useMemo(() => {
     const base = buildPartnerSyncPayload(shipment, partner ?? undefined);
     return {
@@ -133,6 +152,7 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
     queryClient.invalidateQueries({ queryKey: ["/api/shipments"] });
     queryClient.invalidateQueries({ queryKey: ["/api/shipments", shipment.id] });
     queryClient.invalidateQueries({ queryKey: ["/api/shipments", shipment.id, "booking"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/shipments", shipment.id, "partner-labels"] });
   };
 
   const syncMutation = useMutation({
@@ -254,48 +274,14 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
   });
 
   const printAwbMutation = useMutation({
-    mutationFn: async (kind: "label" | "invoice" | "box" = "label") => {
-      const res = await apiRequest("GET", `/api/shipments/${shipment.id}/partner-labels`);
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(err.message || "Print label failed");
-      }
-      const data = (await res.json()) as {
-        partner: string;
-        awb: string;
-        forwardingNo?: string | null;
-        shippingLabelUrl?: string | null;
-        vendorLabelUrl?: string | null;
-        invoiceUrl?: string | null;
-        boxLabelUrl?: string | null;
-      };
-      const openUrl =
-        kind === "invoice"
-          ? data.invoiceUrl
-          : kind === "box"
-            ? data.boxLabelUrl
-            : data.vendorLabelUrl || data.shippingLabelUrl;
-      if (!openUrl) {
-        throw new Error(
-          kind === "invoice"
-            ? "No invoice PDF is available for this AWB."
-            : kind === "box"
-              ? "No box label is available for this AWB."
-              : "No shipping / vendor AWB label is available for this AWB.",
-        );
-      }
-      return { ...data, kind, openUrl };
+    mutationFn: async (kind: PartnerLabelKind = "vendor") => {
+      const result = await openPartnerLabel(shipment.id, kind);
+      return { ...result, kind, title: partnerLabelDisplayName(kind) };
     },
     onSuccess: (result) => {
       invalidateBooking();
-      window.open(result.openUrl, "_blank", "noopener,noreferrer");
-      const titles = {
-        label: result.partner === "delhivery" ? "Packing slip ready" : "Vendor AWB ready",
-        invoice: "Invoice ready",
-        box: "Box label ready",
-      };
       toast({
-        title: titles[result.kind],
+        title: `${result.title} ready`,
         description: result.forwardingNo
           ? `AWB ${result.awb} · Vendor ${result.forwardingNo}`
           : `AWB ${result.awb}`,
@@ -525,34 +511,42 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
           ) : null}
           {isWorldFirst && partnerAwb ? (
             <>
-              <Button
-                variant="outline"
-                onClick={() => printAwbMutation.mutate("label")}
-                disabled={printAwbMutation.isPending}
-              >
-                {printAwbMutation.isPending ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Printer className="mr-2 h-4 w-4" />
-                )}
-                Vendor AWB
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => printAwbMutation.mutate("box")}
-                disabled={printAwbMutation.isPending}
-              >
-                <Printer className="mr-2 h-4 w-4" />
-                Box label
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => printAwbMutation.mutate("invoice")}
-                disabled={printAwbMutation.isPending}
-              >
-                <FileText className="mr-2 h-4 w-4" />
-                Invoice
-              </Button>
+              {(
+                [
+                  ["authority", "Authority Letter"],
+                  ["printAwb", "Print AWB"],
+                  ["box", "Label"],
+                  ["invoice", "Invoice"],
+                  ["vendor", "Vendor AWB"],
+                  ["vendorInvoice", "Vendor Invoice"],
+                ] as const
+              ).map(([kind, label]) => {
+                const availabilityId = partnerLabelAvailabilityId(kind);
+                const known = wfDocs != null;
+                const ready = !known || wfAvailable.has(availabilityId);
+                return (
+                  <Button
+                    key={kind}
+                    variant="outline"
+                    title={
+                      ready
+                        ? undefined
+                        : `${label} is not on Xpresion for this AWB yet (UPS has not issued it).`
+                    }
+                    onClick={() => printAwbMutation.mutate(kind)}
+                    disabled={printAwbMutation.isPending || !ready}
+                  >
+                    {printAwbMutation.isPending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : kind === "invoice" || kind === "vendorInvoice" || kind === "authority" ? (
+                      <FileText className="mr-2 h-4 w-4" />
+                    ) : (
+                      <Printer className="mr-2 h-4 w-4" />
+                    )}
+                    {label}
+                  </Button>
+                );
+              })}
               <Button variant="outline" asChild>
                 <Link href="/bookings/new?view=day-end">Day End</Link>
               </Button>
@@ -610,6 +604,12 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
             {booking?.job?.bookingReference && booking.job.bookingReference !== partnerAwb ? (
               <p className="mt-1 text-xs text-muted-foreground">
                 Vendor AWB {booking.job.bookingReference}
+              </p>
+            ) : null}
+            {wfDocs && !wfAvailable.has("vendorAwb") ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Vendor AWB / Vendor Invoice are not on Xpresion for this AWB yet. They appear after
+                UPS issues the forwarding label — refresh this page then.
               </p>
             ) : null}
           </div>
@@ -840,7 +840,7 @@ export function PartnerSyncPanel({ shipment }: PartnerSyncPanelProps) {
         <p className="text-xs text-muted-foreground">
           {isApiBooking
             ? isWorldFirst
-              ? "API booking creates the World First AWB from this screen. Download Vendor AWB and Invoice here, then use Day End to view pending AWBs and manifest."
+              ? "API booking creates the World First AWB from this screen. Download Authority Letter, Print AWB, Label, Invoice, Vendor AWB, and Vendor Invoice here (Vendor docs appear after UPS issues them). Use Day End to manifest."
               : "API booking creates the Delhivery AWB from this screen, then requests pickup. MCP in Cursor is separate and read-only."
             : needsBrowserAssist
               ? "Open the partner portal, complete the booking, then paste the AWB here."

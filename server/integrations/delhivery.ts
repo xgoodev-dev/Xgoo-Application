@@ -504,25 +504,46 @@ export async function trackDelhiveryShipment(
   throw new Error(`Delhivery has no tracking data for ${q}.`);
 }
 
+function packingSlipPdfLink(parsed: Record<string, unknown>): string | null {
+  const packages = parsed.packages as Array<Record<string, unknown>> | undefined;
+  const pkg = packages?.[0];
+  const link =
+    (pkg?.pdf_download_link as string) ||
+    (pkg?.pdf_download_lnk as string) ||
+    (parsed.pdf_download_link as string) ||
+    (parsed.pdf_download_lnk as string) ||
+    null;
+  return typeof link === "string" && link.trim() ? link.trim() : null;
+}
+
 export async function fetchDelhiveryPackingSlipUrl(
   config: DelhiveryConfig,
   waybill: string,
 ): Promise<string | null> {
-  const res = await fetch(
-    `${config.baseUrl}/api/p/packing_slip?wbns=${encodeURIComponent(waybill.trim())}`,
-    { headers: authHeaders(config) },
-  );
-  if (!res.ok) return null;
+  const wbn = waybill.trim();
+  if (!wbn) return null;
+  // Without pdf=true Delhivery returns layout JSON only (no downloadable PDF URL).
+  const url = `${config.baseUrl}/api/p/packing_slip?wbns=${encodeURIComponent(wbn)}&pdf=true`;
+  const res = await fetch(url, {
+    headers: authHeaders(config),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    console.warn("[delhivery] packing slip HTTP", res.status, wbn);
+    return null;
+  }
   try {
     const parsed = await readJson(res);
-    const packages = parsed.packages as Array<Record<string, unknown>> | undefined;
-    const link =
-      (packages?.[0]?.pdf_download_lnk as string) ||
-      (packages?.[0]?.pdf_download_link as string) ||
-      (parsed.pdf_download_lnk as string) ||
-      null;
+    const link = packingSlipPdfLink(parsed);
+    if (!link) {
+      console.warn("[delhivery] packing slip missing pdf link", {
+        wbn,
+        keys: Object.keys((parsed.packages as unknown[])?.[0] || parsed || {}),
+      });
+    }
     return link;
-  } catch {
+  } catch (error) {
+    console.warn("[delhivery] packing slip parse failed", error);
     return null;
   }
 }
@@ -787,10 +808,10 @@ export async function downloadDelhiveryDocument(
   const wbns = waybills.map((w) => w.trim()).filter(Boolean).join(",");
   if (!wbns) throw new Error("At least one waybill is required to download document.");
 
-  const url = `${config.baseUrl}/api/p/packing_slip?wbns=${encodeURIComponent(wbns)}`;
+  const url = `${config.baseUrl}/api/p/packing_slip?wbns=${encodeURIComponent(wbns)}&pdf=true`;
   const res = await fetch(url, {
     headers: authHeaders(config),
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(30_000),
   });
 
   if (!res.ok) {
@@ -798,12 +819,7 @@ export async function downloadDelhiveryDocument(
   }
 
   const parsed = await readJson(res);
-  const packages = parsed.packages as Array<Record<string, unknown>> | undefined;
-  const link =
-    (packages?.[0]?.pdf_download_lnk as string) ||
-    (packages?.[0]?.pdf_download_link as string) ||
-    (parsed.pdf_download_lnk as string) ||
-    undefined;
+  const link = packingSlipPdfLink(parsed) || undefined;
 
   return {
     url: link,

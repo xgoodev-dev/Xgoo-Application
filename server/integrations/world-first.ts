@@ -5,6 +5,7 @@ import type { Shipment } from "@shared/schema";
 import {
   WORLD_FIRST_API_DEFAULT_BASE_URL,
   WORLD_FIRST_API_PATHS,
+  normalizeVendorProvinceCode,
 } from "@shared/world-first";
 import {
   formatWorldFirstItemDescription,
@@ -95,7 +96,46 @@ function digits(value: string | null | undefined): string {
 
 function phone10(value: string | null | undefined): string {
   const d = digits(value);
-  return d.slice(-10);
+  const last10 = d.slice(-10);
+  // All-zero placeholders break UPS vendor-label creation.
+  if (!last10 || /^0+$/.test(last10)) return "";
+  return last10;
+}
+
+/** Expand common India state abbreviations so portal/API shipper state matches Xpresion. */
+function expandIndiaState(state: string | null | undefined): string {
+  const raw = String(state || "").trim();
+  if (!raw) return "";
+  const key = raw.toUpperCase().replace(/\./g, "").trim();
+  const map: Record<string, string> = {
+    AP: "ANDHRA PRADESH",
+    TS: "TELANGANA",
+    TG: "TELANGANA",
+    KA: "KARNATAKA",
+    MH: "MAHARASHTRA",
+    TN: "TAMIL NADU",
+    KL: "KERALA",
+    GJ: "GUJARAT",
+    RJ: "RAJASTHAN",
+    DL: "DELHI",
+    UP: "UTTAR PRADESH",
+    WB: "WEST BENGAL",
+    OR: "ODISHA",
+    OD: "ODISHA",
+    PB: "PUNJAB",
+    HR: "HARYANA",
+    MP: "MADHYA PRADESH",
+  };
+  return map[key] || raw;
+}
+
+function looksLikeCountryName(value: string | null | undefined): boolean {
+  const v = String(value || "").trim();
+  if (!v) return false;
+  if (findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, v)) return true;
+  return /^(UNITED STATES|USA|U\.S\.A\.|INDIA|CANADA|UNITED KINGDOM|UAE|AUSTRALIA)(\s*\([A-Z]{2}\))?$/i.test(
+    v,
+  );
 }
 
 function splitAddress(address: string | null | undefined): { line1: string; line2: string } {
@@ -171,28 +211,91 @@ function portalDate(value: string | null | undefined): string {
   return `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
 }
 
+/** World First rejects DocumentType GSTIN when the number is not exactly 15 chars. */
+function isWorldFirstGstin(value: string): boolean {
+  return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value) || /^[0-9A-Z]{15}$/.test(value);
+}
+
+function isWorldFirstAadhaar(value: string): boolean {
+  return /^\d{12}$/.test(value);
+}
+
+/**
+ * Hub stores KYC/doc no. in `shipment.gstin` (form mirrors Document No. into gstin).
+ * Infer DocumentType from the value so Aadhaar is not sent as GSTIN (Normal).
+ */
+function resolveWorldFirstShipperDocument(shipment: Shipment): {
+  documentType: string;
+  documentNumber: string;
+  gstin: string;
+} {
+  const raw = (shipment.gstin || "").trim();
+  const compact = raw.replace(/\s+/g, "").toUpperCase();
+  const digits = raw.replace(/\D/g, "");
+
+  if (compact && isWorldFirstGstin(compact)) {
+    return {
+      documentType: "GSTIN (Normal)",
+      documentNumber: compact,
+      gstin: compact,
+    };
+  }
+  if (digits && isWorldFirstAadhaar(digits)) {
+    return {
+      documentType: "Aadhaar Number",
+      documentNumber: digits,
+      gstin: "",
+    };
+  }
+  if (shipment.isDemo) {
+    return {
+      documentType: "Aadhaar Number",
+      documentNumber: "123456789012",
+      gstin: "",
+    };
+  }
+  if (raw) {
+    // Non-GSTIN leftover (short/partial) — never claim GSTIN (Normal).
+    return {
+      documentType: "Aadhaar Number",
+      documentNumber: digits || raw,
+      gstin: "",
+    };
+  }
+  return {
+    documentType: "Aadhaar Number",
+    documentNumber: "",
+    gstin: "",
+  };
+}
+
 function partyPayload(kind: "shipper" | "consignee", shipment: Shipment) {
   const isShipper = kind === "shipper";
   const name = (isShipper ? shipment.senderName : shipment.receiverName) || "";
   const contact =
     (isShipper ? shipment.senderContactName : shipment.receiverContactName) || name;
-  const address = isShipper ? shipment.senderAddress : shipment.receiverAddress;
+  const rawAddress = (isShipper ? shipment.senderAddress : shipment.receiverAddress) || "";
   const line2Extra = isShipper ? shipment.senderAddressLine2 : shipment.receiverAddressLine2;
+  // Hub/partner-sync sometimes parks the destination country in address/city — don't send that to UPS.
+  const address = looksLikeCountryName(rawAddress) ? "" : rawAddress;
   const lines = splitAddress(address);
   const line2 = [lines.line2, line2Extra].filter((part) => (part || "").trim()).join(", ");
-  const city = (isShipper ? shipment.senderCity : shipment.receiverCity) || "";
+  let city = (isShipper ? shipment.senderCity : shipment.receiverCity) || "";
+  if (!isShipper && looksLikeCountryName(city)) city = "";
   const state = (isShipper ? shipment.senderState : shipment.receiverState) || "";
   const pin =
     (isShipper ? shipment.senderPincode : shipment.receiverPincode) ||
-    (!isShipper ? shipment.receiverAddressLine2 : "") ||
     "";
-  const mobile = phone10(isShipper ? shipment.senderPhone : shipment.receiverPhone);
+  const mobile =
+    phone10(isShipper ? shipment.senderPhone : shipment.receiverPhone) ||
+    phone10(isShipper ? shipment.senderAlternatePhone : shipment.receiverAlternatePhone);
   const telephone =
     phone10(isShipper ? shipment.senderAlternatePhone : shipment.receiverAlternatePhone) || mobile;
   const email = (isShipper ? shipment.senderEmail : shipment.receiverEmail) || "";
   const country = (
     isShipper ? shipment.senderCountry : shipment.receiverCountry || shipment.destinationCountry
   ) || "INDIA";
+  const countryIso = countryCode(country, country.toUpperCase() || "IN");
   return {
     Name: name,
     ContactName: contact,
@@ -201,19 +304,20 @@ function partyPayload(kind: "shipper" | "consignee", shipment: Shipment) {
     Address1: lines.line1 || address || "",
     Address2: line2,
     City: city,
-    State: state,
+    State: isShipper ? expandIndiaState(state) : state,
     Pincode: pin,
     Pin: pin,
     Mobile: mobile,
     Telephone: telephone,
     Phone: mobile || telephone,
     Email: email,
-    Country: countryCode(country, country.toUpperCase() || "IN"),
-    GSTIN: shipment.gstin || "",
+    Country: countryIso,
+    GSTIN: isShipper ? resolveWorldFirstShipperDocument(shipment).gstin : "",
   };
 }
 
 export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstConfig): Record<string, unknown> {
+  const shipperDoc = resolveWorldFirstShipperDocument(shipment);
   const shipper = partyPayload("shipper", shipment);
   const consignee = partyPayload("consignee", shipment);
   const pieces = Math.max(1, shipment.numberOfPieces ?? 1);
@@ -222,11 +326,26 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
   const length = num(shipment.length, "10");
   const width = num(shipment.width, "10");
   const height = num(shipment.height, "10");
-  const value = num(shipment.declaredValue, "0");
-  const productRows = performaLines(shipment, value, actual);
+  const declared = num(shipment.declaredValue, "0");
+  const productRows = performaLines(shipment, declared, actual);
+  const performaTotal = productRows.reduce((sum, row) => {
+    const amount = Number.parseFloat(String(row.Amount || row.Rate || "0"));
+    return sum + (Number.isFinite(amount) ? amount : 0);
+  }, 0);
+  // APIDoc: ShipmentValue is required for SPX. Use the stronger of declared vs performa total
+  // so a tiny declared value does not block UPS vendor-label creation.
+  const declaredNum = Number.parseFloat(declared);
+  const value =
+    performaTotal > 0 && (!(Number.isFinite(declaredNum) && declaredNum > 0) || performaTotal > declaredNum)
+      ? String(performaTotal)
+      : Number.isFinite(declaredNum) && declaredNum > 0
+        ? declared
+        : declared;
+  const productDescriptions = productRows.map((row) => row.Description).filter(Boolean).join(", ");
+  const rawContents = (shipment.contentDescription || "").trim();
   const contents = (
-    shipment.contentDescription ||
-    productRows.map((row) => row.Description).filter(Boolean).join(", ") ||
+    (!rawContents || /^world first shipment$/i.test(rawContents) ? productDescriptions : rawContents) ||
+    productDescriptions ||
     "General goods"
   ).trim();
   const product = worldFirstMasterCode(WORLD_FIRST_PRODUCTS, shipment.partnerProduct || config.product);
@@ -234,6 +353,16 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
   const service =
     worldFirstMasterName(WORLD_FIRST_SERVICES, shipment.partnerService || config.service) ||
     (shipment.serviceType === "air" ? "AIR" : "SURFACE");
+  // Portal txtRefer uses channel/customer ref (e.g. WF696). Prefer that when present.
+  const customerRefNo = (
+    shipment.channelOrderId ||
+    shipment.bookingNumber ||
+    shipment.xgooOrderId ||
+    shipment.id
+  )
+    .toString()
+    .trim()
+    .slice(0, 30);
   const originMatch =
     findWorldFirstMaster(WORLD_FIRST_STATIONS, shipment.originCode) ||
     findWorldFirstMaster(WORLD_FIRST_STATIONS, shipment.senderCity);
@@ -253,11 +382,14 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     "IN",
   );
   const isIntl = shipment.shipmentType === "international" || destCountry !== "IN";
-  const gstin = (shipment.gstin || "").trim();
-  const documentType = gstin ? "GSTIN (Normal)" : "Aadhaar Number";
-  const documentNumber = gstin || (shipment.isDemo ? "123456789012" : "");
+  // UPS needs 2-letter ConsigneeState (CA not California) or Vendor AWB / ForwardingNo never issues.
+  const consigneeState = normalizeVendorProvinceCode(String(consignee.State || ""), destCountry);
+  // Keep Add2 as a real street/locality line (API truncates ~30 chars). Don't stuff country here.
+  const consigneeAdd2 = String(consignee.Address2 || consignee.City || "").trim().slice(0, 30);
+  const { documentType, documentNumber } = shipperDoc;
+  // Portal stores CSB4 / CSB5 without a space — "CSB 4" never matches their vendor hooks.
   const csbType =
-    (shipment.customsDocumentType || "").toLowerCase() === "csb5" ? "CSB 5" : "CSB 4";
+    (shipment.customsDocumentType || "").toLowerCase() === "csb5" ? "CSB5" : "CSB4";
   const weight3 = Number.parseFloat(actual);
   const weightFmt = Number.isFinite(weight3) ? weight3.toFixed(3) : "0.500";
   const fallbackHsn =
@@ -299,14 +431,13 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     UserID: config.userId,
     Password: config.password,
     CustomerCode: config.userId,
-    // World First Reference No. is the API login ID (e.g. WF696), not the Hub booking number.
-    CustomerRefNo: config.userId,
+    CustomerRefNo: customerRefNo || config.userId,
     OriginName: originCode || originName || "HYD",
     DestinationName: isIntl ? destCountry : destinationCode || destinationName,
     ShipperName: shipper.Name,
     ShipperContact: shipper.ContactName || shipper.Name,
-    ShipperAdd1: shipper.Address1,
-    ShipperAdd2: shipper.Address2,
+    ShipperAdd1: String(shipper.Address1 || "").slice(0, 30),
+    ShipperAdd2: String(shipper.Address2 || "").slice(0, 30),
     ShipperCity: shipper.City,
     ShipperState: shipper.State,
     ShipperPin: shipper.Pincode,
@@ -314,13 +445,13 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     ShipperMobile: shipper.Mobile,
     ShipperEmail: shipper.Email,
     DocumentType: documentType,
-    DocumentNumber: documentNumber,
+    DocumentNumber: String(documentNumber || "").slice(0, 15),
     ConsigneeName: consignee.Name,
     ConsigneeContact: consignee.ContactName || consignee.Name,
-    ConsigneeAdd1: consignee.Address1,
-    ConsigneeAdd2: consignee.Address2,
+    ConsigneeAdd1: String(consignee.Address1 || "").slice(0, 30),
+    ConsigneeAdd2: consigneeAdd2.slice(0, 30),
     ConsigneeCity: consignee.City,
-    ConsigneeState: consignee.State,
+    ConsigneeState: consigneeState,
     ConsigneePin: consignee.Pincode,
     ConsigneeTelno: consignee.Telephone,
     ConsigneeMobile: consignee.Mobile,
@@ -339,9 +470,11 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     ShipmentValue: value,
     CODAmount: "0.00",
     CSBType: csbType,
-    TermofInvoice: shipment.incoTerms || "DAP",
+    // Working portal UPS gift bookings leave terms blank; Hub defaults DAP which skips Vendor AWB.
+    TermofInvoice: csbType === "CSB4" ? "" : (shipment.incoTerms || "").trim(),
     InvoiceNo: shipment.invoiceNumber || shipment.bookingNumber,
     InvoiceDate: portalDate(shipment.invoiceDate || shipment.orderDate),
+    // APIDoc sample sets CompanyCode to the same vendor code used in VendorName.
     CompanyCode: vendor || config.userId,
     IsCommercial: 0,
     IsMedical: 0,
@@ -379,10 +512,10 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
       Name: consignee.Name,
       Person: consignee.Name,
       Address1: consignee.Address1,
-      Address2: consignee.Address2,
+      Address2: consigneeAdd2.slice(0, 30),
       PinCode: consignee.Pincode,
       City: consignee.City,
-      State: consignee.State,
+      State: consigneeState,
       Telephone: consignee.Telephone,
       Mobile: consignee.Mobile,
       Email: consignee.Email,
@@ -398,15 +531,51 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
       BankIFSC: "",
       LUTNumber: "",
       ExchangeRate: "0.00",
-      Firm: "NG",
+      // Working portal UPS bookings leave Firm/Format empty for gift CSB4.
+      Firm: "",
       NFEI: "1",
       PayofIGST: "0",
       ECommerce: "0",
       MEISScheme: "0",
-      Format: "C2C",
+      Format: "",
       IECNo: shipment.iec || "",
       LUTIssueDate: "",
       LUTTillDate: "",
+    },
+    // Present in official CreateshipmentRequest — omit/null can skip vendor-label hooks.
+    fedexSpecial: {
+      chkDangerousgd: "",
+      Dangergd: "",
+      chkDryIce: "",
+      Totalwt: "",
+      chkSatdelv: "0",
+      satddil: "",
+      chkAlcohol: "0",
+      AlcoholPck: "",
+      AlcoholCnt: "",
+      FdxBillShipmentTo: "",
+      ShipmentChargesAccountNo: "",
+      fdxPaidBy: "",
+      DutiesPaymentAccountNo: "",
+      bsobroker: {
+        chkBSOBroker: "0",
+        bsobrokername: "",
+        bsocontactname: "",
+        country_code: "",
+        bso_address1: "",
+        bso_statecode: "",
+        bso_city: "",
+        bso_postalcode: "",
+        bso_phoneno: "",
+      },
+    },
+    upsSpecial: {
+      chkInsuCvrg: "",
+      Insurance_value: "",
+      UPSBillShipmentTo: "",
+      UPSShipmentChargesAccountNo: "",
+      UPSPostalCode: "",
+      UPSCountryCode: "",
     },
   };
 }
@@ -605,6 +774,31 @@ export interface WorldFirstCreateResult {
   raw: unknown;
 }
 
+async function wait(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Vendor AWB (ForwardingNo / UPS label) is often filled just after create — poll printawb briefly. */
+async function waitForWorldFirstVendorLabel(
+  config: WorldFirstConfig,
+  awb: string,
+): Promise<{ forwardingNo: string | null; labelUrl: string | null }> {
+  let forwardingNo: string | null = null;
+  let labelUrl: string | null = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await wait(1500 * attempt);
+    try {
+      const printed = await printWorldFirstAwb(config, awb);
+      labelUrl = printed.labelUrl || labelUrl;
+      forwardingNo = printed.forwardingNo || forwardingNo;
+      if (forwardingNo) break;
+    } catch {
+      /* keep trying — vendor label may not be ready yet */
+    }
+  }
+  return { forwardingNo, labelUrl };
+}
+
 export async function createWorldFirstShipment(
   config: WorldFirstConfig,
   shipment: Shipment,
@@ -621,6 +815,27 @@ export async function createWorldFirstShipment(
   }
 
   let labelUrl: string | undefined;
+  let forwardingNo = String(bag.ForwardingNo || bag.ForwardingNo1 || "").trim() || null;
+  const apiStatus = String(bag.APIStatus || "").trim();
+  const apiError = String(bag.APIError || "").trim();
+  console.warn(
+    `[world-first] create AWB ${awb}`,
+    JSON.stringify({
+      APIStatus: apiStatus || null,
+      APIError: apiError || null,
+      ForwardingNo: forwardingNo,
+      RefNo: bag.RefNo || null,
+      ResponseCode: bag.ResponseCode || null,
+    }),
+  );
+  if (apiError || (/fail/i.test(apiStatus) && !forwardingNo)) {
+    console.warn(
+      `[world-first] AWB ${awb} created but vendor API reported:`,
+      apiStatus || "(no status)",
+      apiError || "(no error)",
+    );
+  }
+
   const embedded = String(bag.Pdfdownload || bag.Label || "").trim();
   if (embedded) {
     labelUrl = (await saveWorldFirstPdf(awb, embedded)) || undefined;
@@ -628,18 +843,17 @@ export async function createWorldFirstShipment(
     if (invoiceB64 && invoiceB64 !== embedded) {
       await saveWorldFirstPdf(awb, invoiceB64, "-invoice");
     }
-  } else {
-    try {
-      const printed = await printWorldFirstAwb(config, awb);
-      labelUrl = printed.labelUrl;
-    } catch {
-      /* print is retried from Partner sync */
-    }
+  }
+
+  if (!forwardingNo || !labelUrl) {
+    const waited = await waitForWorldFirstVendorLabel(config, awb);
+    forwardingNo = forwardingNo || waited.forwardingNo;
+    labelUrl = labelUrl || waited.labelUrl || undefined;
   }
 
   return {
     awb,
-    forwardingNo: String(bag.ForwardingNo || bag.ForwardingNo1 || "").trim() || null,
+    forwardingNo,
     labelUrl,
     raw: parsed,
   };

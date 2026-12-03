@@ -519,10 +519,13 @@ export default function ShipmentsPage() {
     try {
       const result = await openPartnerLabel(shipment.id, kind);
       const titles: Record<PartnerLabelKind, string> = {
-        shipping: "Courier label ready",
+        shipping: "Print AWB ready",
+        printAwb: "Print AWB ready",
         vendor: "Vendor AWB ready",
-        box: "Box label ready",
+        box: "Label ready",
         invoice: "Invoice ready",
+        authority: "Authority Letter ready",
+        vendorInvoice: "Vendor Invoice ready",
       };
       toast({
         title: titles[kind],
@@ -892,29 +895,35 @@ export default function ShipmentsPage() {
                                   {shipmentSupportsPartnerLabels(shipment) ? (
                                     <>
                                       <DropdownMenuSeparator />
-                                      <DropdownMenuItem
-                                        onSelect={() =>
-                                          void handlePartnerLabel(
-                                            shipment,
-                                            carrierTabKey(shipment) === "world_first"
-                                              ? "vendor"
-                                              : "shipping",
-                                          )
-                                        }
-                                      >
-                                        <Printer className="mr-2 h-4 w-4" />
-                                        {carrierTabKey(shipment) === "world_first"
-                                          ? "Vendor AWB label"
-                                          : "Courier packing slip"}
-                                      </DropdownMenuItem>
                                       {carrierTabKey(shipment) === "world_first" ? (
+                                        <>
+                                          {(
+                                            [
+                                              ["authority", "Authority Letter"],
+                                              ["printAwb", "Print AWB"],
+                                              ["box", "Label"],
+                                              ["invoice", "Invoice"],
+                                              ["vendor", "Vendor AWB"],
+                                              ["vendorInvoice", "Vendor Invoice"],
+                                            ] as const
+                                          ).map(([kind, label]) => (
+                                            <DropdownMenuItem
+                                              key={kind}
+                                              onSelect={() => void handlePartnerLabel(shipment, kind)}
+                                            >
+                                              <Printer className="mr-2 h-4 w-4" />
+                                              {label}
+                                            </DropdownMenuItem>
+                                          ))}
+                                        </>
+                                      ) : (
                                         <DropdownMenuItem
-                                          onSelect={() => void handlePartnerLabel(shipment, "box")}
+                                          onSelect={() => void handlePartnerLabel(shipment, "shipping")}
                                         >
-                                          <Download className="mr-2 h-4 w-4" />
-                                          Box / aux label
+                                          <Printer className="mr-2 h-4 w-4" />
+                                          Courier packing slip
                                         </DropdownMenuItem>
-                                      ) : null}
+                                      )}
                                     </>
                                   ) : null}
                                 </DropdownMenuContent>

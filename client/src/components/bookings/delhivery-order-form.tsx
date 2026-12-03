@@ -54,6 +54,13 @@ import type { BranchWithServiceAreas, Customer, Office } from "@shared/schema";
 import { SavedPartyLookup } from "@/components/bookings/saved-party-lookup";
 import { partyPayloadFromForm, upsertSavedParty } from "@/lib/saved-party";
 import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
+import {
+  DELHIVERY_ACCOUNT_B2B,
+  DELHIVERY_ACCOUNT_C2C,
+  delhiveryAccountLabel,
+  parseDelhiveryAccountMode,
+} from "@shared/delhivery";
 
 const PACKAGING_TYPES = [
   { value: "cardboard", label: "Cardboard" },
@@ -61,6 +68,14 @@ const PACKAGING_TYPES = [
   { value: "plastic", label: "Plastic" },
   { value: "wooden", label: "Wooden" },
 ];
+
+type DelhiveryClientRow = {
+  id: string;
+  serviceType: string;
+  hqClientId: string;
+  name: string;
+  mode: "c2c" | "b2b";
+};
 
 export type DelhiveryBoxRow = {
   id: string;
@@ -103,10 +118,16 @@ type DelhiveryPickupLocationsResponse = {
   message?: string;
 };
 
+function digitsPhone(value?: string | null) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
 function applyPickupWarehouse(
   form: UseFormReturn<HubBookingFormData>,
   location: DelhiveryPickupLocation,
   sellerName?: string | null,
+  fallbackPhone?: string | null,
 ) {
   form.setValue("pickupLocationName", location.name, { shouldDirty: true });
   if (location.addressLine1 || location.address) {
@@ -115,7 +136,10 @@ function applyPickupWarehouse(
   if (location.city) form.setValue("senderCity", location.city, { shouldDirty: true });
   if (location.state) form.setValue("senderState", location.state, { shouldDirty: true });
   if (location.pin) form.setValue("senderPincode", location.pin, { shouldDirty: true });
-  if (location.phone) form.setValue("senderPhone", location.phone.replace(/^\+91/, ""), { shouldDirty: true });
+  const phone = digitsPhone(location.phone) || digitsPhone(fallbackPhone) || digitsPhone(form.getValues("senderPhone"));
+  if (phone.length >= 10) {
+    form.setValue("senderPhone", phone, { shouldDirty: true });
+  }
   form.setValue(
     "senderName",
     sellerName || location.contactPerson || location.name,
@@ -168,8 +192,30 @@ export function DelhiveryOrderForm({
   const autoAppliedPickup = useRef(false);
   const { toast } = useToast();
 
+  const partnerProduct = form.watch("partnerProduct");
+  const accountMode = parseDelhiveryAccountMode(partnerProduct);
+  const isB2bAccount = accountMode === DELHIVERY_ACCOUNT_B2B;
+
+  const { data: clientsPayload } = useQuery<{ clients: DelhiveryClientRow[] }>({
+    queryKey: ["/api/integrations/delhivery/clients"],
+  });
+  const clients = clientsPayload?.clients ?? [];
+  const c2cClient = clients.find((row) => row.mode === "c2c");
+  const b2bClient = clients.find((row) => row.mode === "b2b");
+
   const { data: pickupCatalog, isLoading: pickupLoading } = useQuery<DelhiveryPickupLocationsResponse>({
-    queryKey: ["/api/integrations/delhivery/pickup-locations"],
+    queryKey: [
+      "/api/integrations/delhivery/pickup-locations",
+      accountMode,
+      isB2bAccount ? b2bClient?.hqClientId : c2cClient?.hqClientId,
+    ],
+    queryFn: async () => {
+      const params = new URLSearchParams({ mode: isB2bAccount ? "b2b" : "c2c" });
+      const hq = isB2bAccount ? b2bClient?.hqClientId : c2cClient?.hqClientId;
+      if (hq) params.set("hqClientId", hq);
+      const res = await apiRequest("GET", `/api/integrations/delhivery/pickup-locations?${params.toString()}`);
+      return (await res.json()) as DelhiveryPickupLocationsResponse;
+    },
   });
   const warehouses = pickupCatalog?.locations ?? [];
 
@@ -197,6 +243,17 @@ export function DelhiveryOrderForm({
   const numberOfPieces = form.watch("numberOfPieces");
 
   useEffect(() => {
+    const current = (form.getValues("partnerProduct") || "").trim();
+    if (!current || (current !== DELHIVERY_ACCOUNT_C2C && current !== DELHIVERY_ACCOUNT_B2B)) {
+      form.setValue("partnerProduct", DELHIVERY_ACCOUNT_C2C, { shouldDirty: false });
+    }
+  }, [form]);
+
+  useEffect(() => {
+    autoAppliedPickup.current = false;
+  }, [accountMode]);
+
+  useEffect(() => {
     const pin = extractIndianPincode(receiverAddress || "");
     if (pin && (form.getValues("receiverPincode") || "").replace(/\D/g, "").length !== 6) {
       form.setValue("receiverPincode", pin, { shouldDirty: true });
@@ -220,9 +277,9 @@ export function DelhiveryOrderForm({
       warehouses.find((row) => row.name.toLowerCase() === (delhiveryPickupLocation || "").trim().toLowerCase()) ||
       warehouses[0];
     if (!match) return;
-    applyPickupWarehouse(form, match, sellerName);
+    applyPickupWarehouse(form, match, sellerName, office?.phone);
     autoAppliedPickup.current = true;
-  }, [warehouses, delhiveryPickupLocation, form, sellerName]);
+  }, [warehouses, delhiveryPickupLocation, form, sellerName, office?.phone]);
 
   const pickupOptions = useMemo(() => {
     const q = pickupQuery.trim().toLowerCase();
@@ -290,7 +347,7 @@ export function DelhiveryOrderForm({
                               type="button"
                               className="w-full rounded-md px-2 py-2 text-left hover:bg-accent"
                               onClick={() => {
-                                applyPickupWarehouse(form, row, sellerName);
+                                applyPickupWarehouse(form, row, sellerName, office?.phone);
                                 setPickupOpen(false);
                               }}
                             >
@@ -380,23 +437,38 @@ export function DelhiveryOrderForm({
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   control={form.control}
-                  name="orderChannel"
+                  name="partnerProduct"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Select channel</FormLabel>
-                      <Select value={field.value || "Default Channel"} onValueChange={field.onChange}>
+                      <FormLabel>Delhivery account</FormLabel>
+                      <Select
+                        value={parseDelhiveryAccountMode(field.value)}
+                        onValueChange={(value) => {
+                          field.onChange(value);
+                          form.setValue("serviceType", "surface", { shouldDirty: true });
+                        }}
+                      >
                         <FormControl>
-                          <SelectTrigger data-testid="select-delhivery-channel">
+                          <SelectTrigger data-testid="select-delhivery-account">
                             <SelectValue />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="Default Channel">Default Channel</SelectItem>
-                          <SelectItem value="XGoo Go">XGoo Go</SelectItem>
-                          <SelectItem value="XGoo Pro">XGoo Pro</SelectItem>
-                          <SelectItem value="In Store">In Store</SelectItem>
+                          <SelectItem value={DELHIVERY_ACCOUNT_C2C}>
+                            {delhiveryAccountLabel(DELHIVERY_ACCOUNT_C2C)}
+                            {c2cClient?.name ? ` — ${c2cClient.name}` : ""}
+                          </SelectItem>
+                          <SelectItem value={DELHIVERY_ACCOUNT_B2B}>
+                            {delhiveryAccountLabel(DELHIVERY_ACCOUNT_B2B)}
+                            {b2bClient?.name ? ` — ${b2bClient.name}` : ""}
+                          </SelectItem>
                         </SelectContent>
                       </Select>
+                      <p className="text-[11px] text-muted-foreground">
+                        {isB2bAccount
+                          ? "Books an LR on your B2B Surface client (needs DELHIVERY_B2B_API_TOKEN)."
+                          : "Books an Express AWB on your Domestic C2C client."}
+                      </p>
                     </FormItem>
                   )}
                 />
@@ -414,14 +486,43 @@ export function DelhiveryOrderForm({
                   control={form.control}
                   name="channelOrderId"
                   render={({ field }) => (
-                    <FormItem className="sm:col-span-2">
+                    <FormItem className={isB2bAccount ? "" : "sm:col-span-2"}>
                       <FormLabel>Order ID / reference no.</FormLabel>
                       <FormControl>
-                        <Input {...field} placeholder="Enter order ID / reference no." data-testid="input-delhivery-order-id" />
+                        <Input
+                          {...field}
+                          readOnly
+                          placeholder="Auto-assigned from booking queue"
+                          className="bg-muted/40 font-mono"
+                          data-testid="input-delhivery-order-id"
+                          title="Assigned from the next Hub booking ID in the queue"
+                        />
                       </FormControl>
+                      <p className="text-[11px] text-muted-foreground">
+                        Auto-assigned from the next ID in the booking queue.
+                      </p>
                     </FormItem>
                   )}
                 />
+                {isB2bAccount ? (
+                  <FormField
+                    control={form.control}
+                    name="invoiceNumber"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Invoice number *</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            placeholder="GST invoice no."
+                            data-testid="input-delhivery-invoice-number"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ) : null}
               </div>
             </AccordionContent>
           </AccordionItem>
@@ -434,18 +535,57 @@ export function DelhiveryOrderForm({
               </span>
             </AccordionTrigger>
             <AccordionContent className="px-4 pb-4 space-y-5">
-              <div className="space-y-2">
-                <Label>Product details</Label>
-                <ItemDescriptionLookup
-                  value={products?.[0]?.name || ""}
-                  placeholder="Search by SKU name or code"
-                  testId="input-delhivery-sku"
-                  onChange={(name) => form.setValue("products.0.name", name, { shouldDirty: true })}
-                  onSelect={(item) => {
-                    form.setValue("products.0.name", item.name, { shouldDirty: true });
-                    form.setValue("products.0.hsn", item.hsn, { shouldDirty: true });
-                    form.setValue("contentDescription", item.name, { shouldDirty: true });
-                  }}
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem]">
+                <div className="space-y-2">
+                  <Label>Product details</Label>
+                  <ItemDescriptionLookup
+                    value={products?.[0]?.name || ""}
+                    placeholder="Search by SKU name or code"
+                    testId="input-delhivery-sku"
+                    onChange={(name) => form.setValue("products.0.name", name, { shouldDirty: true })}
+                    onSelect={(item) => {
+                      form.setValue("products.0.name", item.name, { shouldDirty: true });
+                      form.setValue("products.0.hsn", item.hsn, { shouldDirty: true });
+                      form.setValue("contentDescription", item.name, { shouldDirty: true });
+                    }}
+                  />
+                </div>
+                <FormField
+                  control={form.control}
+                  name="products.0.unitPrice"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Unit price (INR)</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          placeholder="e.g. 499"
+                          data-testid="input-delhivery-unit-price"
+                          onChange={(event) => {
+                            field.onChange(event);
+                            form.setValue("declaredValue", event.target.value, { shouldDirty: true });
+                          }}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="products.0.hsn"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>HSN</FormLabel>
+                      <FormControl>
+                        <Input {...field} placeholder="491191" data-testid="input-delhivery-hsn" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
                 />
               </div>
               <FormField

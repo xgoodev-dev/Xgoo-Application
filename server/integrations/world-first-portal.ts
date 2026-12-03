@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { WORLD_FIRST_API_DEFAULT_BASE_URL } from "@shared/world-first";
 import {
   findWorldFirstMaster,
@@ -11,6 +13,41 @@ import {
   worldFirstMasterName,
 } from "@shared/world-first-masters";
 import { getWorldFirstConfigFromEnv } from "./world-first";
+
+/** Matches the print icons on Xpresion AWB Entry (pdfreport.aspx). */
+export type WorldFirstAwbDocumentId =
+  | "authority"
+  | "printAwb"
+  | "label"
+  | "invoice"
+  | "vendorAwb"
+  | "vendorInvoice";
+
+export const WORLD_FIRST_AWB_DOCUMENTS: ReadonlyArray<{
+  id: WorldFirstAwbDocumentId;
+  label: string;
+  prttype: string;
+  query?: string;
+  suffix: string;
+}> = [
+  { id: "authority", label: "Authority Letter", prttype: "Authorityletter", suffix: "-authority" },
+  { id: "printAwb", label: "Print AWB", prttype: "mawbno", suffix: "-awb" },
+  { id: "label", label: "Label", prttype: "mawbno", query: "type=c", suffix: "-label" },
+  { id: "invoice", label: "Invoice", prttype: "pinv", suffix: "-invoice" },
+  { id: "vendorAwb", label: "Vendor AWB", prttype: "API", suffix: "-vendor" },
+  { id: "vendorInvoice", label: "Vendor Invoice", prttype: "APIINV", suffix: "-vendor-invoice" },
+];
+
+export type WorldFirstAwbDocuments = {
+  awb: string;
+  authorityLetterUrl: string | null;
+  printAwbUrl: string | null;
+  labelUrl: string | null;
+  invoiceUrl: string | null;
+  vendorAwbUrl: string | null;
+  vendorInvoiceUrl: string | null;
+  available: WorldFirstAwbDocumentId[];
+};
 
 export type WorldFirstWallet = {
   limit: number;
@@ -244,6 +281,153 @@ export async function printWorldFirstManifest(manifestNo: string, type: "label" 
     });
     if (pdf.buffer.length < 20) throw new Error("World First did not return a manifest PDF.");
     return pdf.buffer;
+  });
+}
+
+function uploadDir(): string {
+  const dir = process.env.VERCEL ? path.join("/tmp", "uploads") : path.join(process.cwd(), "uploads");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function awbFileSafe(awb: string): string {
+  return awb.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) || "awb";
+}
+
+async function savePortalPdf(awb: string, buffer: Buffer, suffix: string): Promise<string | null> {
+  if (buffer.length < 20 || buffer.subarray(0, 4).toString() !== "%PDF") return null;
+  const filename = `wf-${awbFileSafe(awb)}${suffix}.pdf`;
+  await fs.promises.writeFile(path.join(uploadDir(), filename), buffer);
+  return `/objects/${filename}`;
+}
+
+async function fetchPortalPdf(
+  jar: Map<string, string>,
+  awb: string,
+  prttype: string,
+  query = "",
+): Promise<Buffer | null> {
+  const qs = new URLSearchParams({
+    prttype,
+    prtvalue: awb.trim(),
+    ContentType: "inline",
+  });
+  if (query) {
+    for (const part of query.split("&")) {
+      const [key, value] = part.split("=");
+      if (key) qs.set(key, value ?? "");
+    }
+  }
+  const pdf = await portalFetch(jar, `/pdfreport.aspx?${qs.toString()}`, {
+    accept: "application/pdf,*/*",
+    referer: `${baseUrl()}/ShipEntry/Edit_shipEntry?AWBNo=${encodeURIComponent(awb)}&Type=CustomerShipEntry`,
+  });
+  if (pdf.buffer.length < 20 || pdf.buffer.subarray(0, 4).toString() !== "%PDF") return null;
+  return pdf.buffer;
+}
+
+function emptyWorldFirstAwbDocuments(awb: string): WorldFirstAwbDocuments {
+  return {
+    awb,
+    authorityLetterUrl: null,
+    printAwbUrl: null,
+    labelUrl: null,
+    invoiceUrl: null,
+    vendorAwbUrl: null,
+    vendorInvoiceUrl: null,
+    available: [],
+  };
+}
+
+function docSpec(id: WorldFirstAwbDocumentId) {
+  const spec = WORLD_FIRST_AWB_DOCUMENTS.find((row) => row.id === id);
+  if (!spec) {
+    const _exhaustive: never = id;
+    throw new Error(`Unknown World First document ${_exhaustive}`);
+  }
+  return spec;
+}
+
+/** Fast availability check (no files written) — used to enable/disable Hub print buttons. */
+export async function probeWorldFirstAwbDocuments(awb: string): Promise<{
+  awb: string;
+  available: WorldFirstAwbDocumentId[];
+}> {
+  const trimmed = awb.trim();
+  if (!trimmed) throw new Error("World First AWB is required to download documents.");
+  return withPortal(async (jar) => {
+    const available: WorldFirstAwbDocumentId[] = [];
+    for (const doc of WORLD_FIRST_AWB_DOCUMENTS) {
+      const buffer = await fetchPortalPdf(jar, trimmed, doc.prttype, doc.query || "");
+      if (buffer) available.push(doc.id);
+    }
+    return { awb: trimmed, available };
+  });
+}
+
+export async function fetchWorldFirstAwbDocument(
+  awb: string,
+  id: WorldFirstAwbDocumentId,
+): Promise<{ awb: string; id: WorldFirstAwbDocumentId; url: string | null }> {
+  const trimmed = awb.trim();
+  if (!trimmed) throw new Error("World First AWB is required to download documents.");
+  const spec = docSpec(id);
+  return withPortal(async (jar) => {
+    const buffer = await fetchPortalPdf(jar, trimmed, spec.prttype, spec.query || "");
+    const url = buffer ? await savePortalPdf(trimmed, buffer, spec.suffix) : null;
+    return { awb: trimmed, id, url };
+  });
+}
+
+/**
+ * Pull every AWB Entry print icon that World First currently exposes for this AWB.
+ * Vendor AWB / Vendor Invoice appear only after the vendor (e.g. UPS) has issued them.
+ */
+export async function fetchWorldFirstAwbDocuments(awb: string): Promise<WorldFirstAwbDocuments> {
+  const trimmed = awb.trim();
+  if (!trimmed) throw new Error("World First AWB is required to download documents.");
+
+  return withPortal(async (jar) => {
+    const out = emptyWorldFirstAwbDocuments(trimmed);
+
+    for (const doc of WORLD_FIRST_AWB_DOCUMENTS) {
+      const buffer = await fetchPortalPdf(jar, trimmed, doc.prttype, doc.query || "");
+      const url = buffer ? await savePortalPdf(trimmed, buffer, doc.suffix) : null;
+      if (!url) continue;
+      out.available.push(doc.id);
+      switch (doc.id) {
+        case "authority":
+          out.authorityLetterUrl = url;
+          break;
+        case "printAwb":
+          out.printAwbUrl = url;
+          break;
+        case "label":
+          out.labelUrl = url;
+          break;
+        case "invoice":
+          out.invoiceUrl = url;
+          break;
+        case "vendorAwb":
+          out.vendorAwbUrl = url;
+          break;
+        case "vendorInvoice":
+          out.vendorInvoiceUrl = url;
+          break;
+        default: {
+          const _exhaustive: never = doc.id;
+          throw new Error(`Unhandled World First document: ${String(_exhaustive)}`);
+        }
+      }
+    }
+
+    if (out.available.length === 0) {
+      throw new Error(
+        `World First has no downloadable PDFs for AWB ${trimmed} yet. Open the AWB on Xpresion or try again after the vendor label is issued.`,
+      );
+    }
+
+    return out;
   });
 }
 

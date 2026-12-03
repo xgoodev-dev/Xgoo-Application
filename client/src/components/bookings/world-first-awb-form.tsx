@@ -841,7 +841,15 @@ export function WorldFirstAwbForm({
                         data-testid="input-wf-shipper-doc-no"
                         onChange={(event) => {
                           field.onChange(event);
+                          const value = event.target.value.trim();
                           form.setValue("gstin", event.target.value, { shouldDirty: true });
+                          const compact = value.replace(/\s+/g, "").toUpperCase();
+                          const digits = value.replace(/\D/g, "");
+                          if (/^[0-9A-Z]{15}$/.test(compact)) {
+                            form.setValue("senderDocumentType", "GSTIN (Normal)", { shouldDirty: true });
+                          } else if (/^\d{12}$/.test(digits)) {
+                            form.setValue("senderDocumentType", "Aadhaar", { shouldDirty: true });
+                          }
                         }}
                       />
                     </FormControl>

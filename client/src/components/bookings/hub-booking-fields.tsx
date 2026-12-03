@@ -210,8 +210,18 @@ export function HubBookingOrderSection({
             <FormItem>
               <FormLabel>Order ID</FormLabel>
               <FormControl>
-                <Input {...field} placeholder="Optional channel / store order ID" data-testid="input-channel-order-id" />
+                <Input
+                  {...field}
+                  readOnly
+                  placeholder="Auto-assigned from booking queue"
+                  className="bg-muted/40 font-mono"
+                  data-testid="input-channel-order-id"
+                  title="Assigned from the next Hub booking ID in the queue"
+                />
               </FormControl>
+              <p className="text-[11px] text-muted-foreground">
+                Auto-assigned from the next ID in the booking queue.
+              </p>
             </FormItem>
           )}
         />

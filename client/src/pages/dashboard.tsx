@@ -1,6 +1,7 @@
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { format, subDays } from "date-fns";
+import { format } from "date-fns";
 import {
   Package,
   IndianRupee,
@@ -14,6 +15,7 @@ import {
   Receipt,
   BarChart3,
   Bot,
+  Calendar,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -33,7 +35,15 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   ChartContainer,
   ChartTooltip,
@@ -45,27 +55,26 @@ import {
 import { CommandStoreOverview } from "@/components/command/CommandStoreOverview";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
-import { emptyHubDashboardStats, scopeHubRecords } from "@/lib/hub-store-scope";
+import { useOperatingStore } from "@/hooks/use-operating-store";
+import { scopeHubRecords } from "@/lib/hub-store-scope";
 import { apiRequest } from "@/lib/queryClient";
 import { quotationForEnquiry, type EnquiryWithQuote } from "@/lib/enquiry-quote";
 import { isCustomerBookingOrder } from "@/lib/booking-orders";
-import type { ShipmentWithRelations, Quotation } from "@shared/schema";
-
-interface DashboardStats {
-  todayBookings: number;
-  todayRevenue: string;
-  pendingPayments: string;
-  monthlyBookings: number;
-  monthlyRevenue: string;
-  pendingBookingRequests: number;
-  todayBookingRequests: number;
-  statusCounts: {
-    booked: number;
-    picked_up: number;
-    in_transit: number;
-    delivered: number;
-  };
-}
+import type { CourierPartner, ShipmentWithRelations, Quotation } from "@shared/schema";
+import {
+  ANALYTICS_DATE_PRESET_LABELS,
+  ANALYTICS_DATE_PRESETS,
+  ANALYTICS_IMPORT_SOURCES,
+  ANALYTICS_SHIPMENT_TYPES,
+  buildAnalyticsQueryString,
+  formatAnalyticsRangeLabel,
+  parseAnalyticsDatePreset,
+  resolveAnalyticsDateRange,
+  type AnalyticsDatePreset,
+  type AnalyticsImportSource,
+  type AnalyticsShipmentType,
+  type DashboardStatsPayload,
+} from "@shared/analytics-date-range";
 
 interface ReportData {
   dateWise: Array<{ date: string; bookings: number; revenue: string }>;
@@ -111,6 +120,7 @@ const statusChartConfig = {
   picked_up: { label: "Picked Up", color: "hsl(217 91% 60%)" },
   in_transit: { label: "In Transit", color: "hsl(271 81% 56%)" },
   delivered: { label: "Delivered", color: "hsl(142 76% 36%)" },
+  cancelled: { label: "Cancelled", color: "hsl(0 72% 51%)" },
 } satisfies ChartConfig;
 
 const partnerChartConfig = {
@@ -123,13 +133,22 @@ function formatCurrency(amount: string | number) {
     style: "currency",
     currency: "INR",
     maximumFractionDigits: 0,
-  }).format(num);
+  }).format(Number.isFinite(num) ? num : 0);
 }
 
 function formatCurrencyShort(amount: number) {
   if (amount >= 100000) return `₹${(amount / 100000).toFixed(1)}L`;
   if (amount >= 1000) return `₹${(amount / 1000).toFixed(1)}k`;
   return `₹${Math.round(amount)}`;
+}
+
+function percentDelta(current: number, previous: number): string | null {
+  if (!Number.isFinite(current) || !Number.isFinite(previous)) return null;
+  if (previous === 0) return current > 0 ? "+100%" : null;
+  const pct = ((current - previous) / previous) * 100;
+  const rounded = Math.round(pct);
+  if (rounded === 0) return "0% vs prior";
+  return `${rounded > 0 ? "+" : ""}${rounded}% vs prior`;
 }
 
 function QuickActionIcon({
@@ -219,7 +238,7 @@ function RecentShipmentRow({ shipment }: { shipment: ShipmentWithRelations }) {
           <div className="text-xs text-muted-foreground">{shipment.courierPartner?.name || "N/A"}</div>
         </div>
         <Badge variant="secondary" className={statusColors[shipment.status]}>
-          {statusLabels[shipment.status]}
+          {statusLabels[shipment.status] || shipment.status}
         </Badge>
       </div>
     </div>
@@ -228,11 +247,47 @@ function RecentShipmentRow({ shipment }: { shipment: ShipmentWithRelations }) {
 
 export default function DashboardPage() {
   const { isCommandWorkspace, branchId } = useStaffAccess();
-  const chartFrom = format(subDays(new Date(), 29), "yyyy-MM-dd");
-  const chartTo = format(new Date(), "yyyy-MM-dd");
+  const { store: operatingStore } = useOperatingStore();
+  const [preset, setPreset] = useState<AnalyticsDatePreset>("this_month");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [partnerId, setPartnerId] = useState("all");
+  const [shipmentType, setShipmentType] = useState<"all" | AnalyticsShipmentType>("all");
+  const [importSource, setImportSource] = useState<"all" | AnalyticsImportSource>("all");
 
-  const { data: stats, isLoading: statsLoading } = useQuery<DashboardStats>({
-    queryKey: ["/api/dashboard/stats"],
+  const range = useMemo(
+    () =>
+      resolveAnalyticsDateRange(preset, {
+        customFrom,
+        customTo,
+      }),
+    [preset, customFrom, customTo],
+  );
+
+  const analyticsQuery = useMemo(
+    () =>
+      buildAnalyticsQueryString({
+        from: range.from,
+        to: range.to,
+        partnerId: partnerId === "all" ? null : partnerId,
+        shipmentType: shipmentType === "all" ? null : shipmentType,
+        importSource: importSource === "all" ? null : importSource,
+      }),
+    [range.from, range.to, partnerId, shipmentType, importSource],
+  );
+
+  const rangeLabel = formatAnalyticsRangeLabel(range.from, range.to);
+
+  const { data: partners = [] } = useQuery<CourierPartner[]>({
+    queryKey: ["/api/partners"],
+  });
+
+  const { data: stats, isLoading: statsLoading } = useQuery<DashboardStatsPayload>({
+    queryKey: ["/api/dashboard/stats", analyticsQuery],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/dashboard/stats?${analyticsQuery}`);
+      return (await res.json()) as DashboardStatsPayload;
+    },
     staleTime: 0,
   });
 
@@ -240,10 +295,12 @@ export default function DashboardPage() {
     queryKey: ["/api/shipments"],
     staleTime: 0,
   });
-  const hubShipments = scopeHubRecords(recentShipments, { isCommandWorkspace, branchId });
-  const hubStats = !isCommandWorkspace && hubShipments.length === 0
-    ? emptyHubDashboardStats()
-    : stats;
+  // Match Shipments page: super admin on Hub falls back to primary/operating store.
+  const hubShipments = scopeHubRecords(recentShipments, {
+    isCommandWorkspace,
+    branchId: branchId || operatingStore?.id || null,
+  });
+  const hubStats = stats;
 
   const { data: bookingRequests, isLoading: requestsLoading } = useQuery<EnquiryWithQuote[]>({
     queryKey: ["/api/booking-requests"],
@@ -262,57 +319,184 @@ export default function DashboardPage() {
     }));
 
   const { data: reportData, isLoading: chartsLoading } = useQuery<ReportData>({
-    queryKey: ["dashboard-charts", chartFrom, chartTo],
+    queryKey: ["/api/reports", analyticsQuery],
     queryFn: async () => {
-      const res = await apiRequest("GET", `/api/reports?from=${chartFrom}&to=${chartTo}`);
-      return res.json();
+      const res = await apiRequest("GET", `/api/reports?${analyticsQuery}`);
+      return (await res.json()) as ReportData;
     },
   });
 
-  const hubReportEmpty = !isCommandWorkspace && hubShipments.length === 0;
-  const trendData = hubReportEmpty
-    ? []
-    : reportData?.dateWise.map((row) => ({
-      date: format(new Date(row.date), "MMM d"),
-      revenue: parseFloat(row.revenue) || 0,
-      bookings: row.bookings,
-    })) ?? [];
+  const trendData =
+    reportData?.dateWise
+      .slice()
+      .reverse()
+      .map((row) => ({
+        date: format(new Date(`${row.date}T00:00:00`), "MMM d"),
+        revenue: parseFloat(row.revenue) || 0,
+        bookings: row.bookings,
+      })) ?? [];
 
   const statusPieData = hubStats
-    ? [
-        { name: "booked", value: hubStats.statusCounts.booked, fill: "var(--color-booked)" },
-        { name: "picked_up", value: hubStats.statusCounts.picked_up, fill: "var(--color-picked_up)" },
-        { name: "in_transit", value: hubStats.statusCounts.in_transit, fill: "var(--color-in_transit)" },
-        { name: "delivered", value: hubStats.statusCounts.delivered, fill: "var(--color-delivered)" },
-      ].filter((d) => d.value > 0)
+    ? (
+        [
+          "booked",
+          "picked_up",
+          "in_transit",
+          "delivered",
+          "cancelled",
+        ] as const
+      )
+        .map((name) => ({
+          name,
+          value: hubStats.statusCounts[name] || 0,
+          fill: `var(--color-${name})`,
+        }))
+        .filter((d) => d.value > 0)
     : [];
 
-  const partnerBarData = hubReportEmpty
-    ? []
-    : reportData?.partnerWise.slice(0, 6).map((p) => ({
+  const partnerBarData = (hubStats?.byPartner.length ? hubStats.byPartner : reportData?.partnerWise || [])
+    .slice(0, 6)
+    .map((p) => ({
       name: p.partnerName.length > 12 ? `${p.partnerName.slice(0, 12)}…` : p.partnerName,
       bookings: p.bookings,
       revenue: parseFloat(p.revenue) || 0,
-    })) ?? [];
+    }));
 
   const totalStatus = statusPieData.reduce((s, d) => s + d.value, 0);
+  const bookingDelta = percentDelta(
+    hubStats?.period.bookings || 0,
+    hubStats?.compare.bookings || 0,
+  );
+  const revenueDelta = percentDelta(
+    parseFloat(hubStats?.period.revenue || "0"),
+    parseFloat(hubStats?.compare.revenue || "0"),
+  );
+  const pendingPayments = parseFloat(hubStats?.pendingPayments || "0");
+  const showAttention =
+    (hubStats?.pendingBookingRequests ?? 0) > 0 ||
+    (hubStats?.todayBookingRequests ?? 0) > 0 ||
+    pendingPayments > 0;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">
-          {isCommandWorkspace ? `${XGOO_MODULES.command.name} dashboard` : `${XGOO_MODULES.hub.name} dashboard`}
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          {isCommandWorkspace
-            ? `Control every XGoo app and ${XGOO_MODULES.hub.name} store from one place.`
-            : `Book shipments, manage customers, and run this store.`}
-        </p>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">
+            {isCommandWorkspace
+              ? `${XGOO_MODULES.command.name} dashboard`
+              : `${XGOO_MODULES.hub.name} dashboard`}
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            {isCommandWorkspace
+              ? `Control every XGoo app and ${XGOO_MODULES.hub.name} store from one place.`
+              : `Shipments and bookings for ${rangeLabel}.`}
+          </p>
+        </div>
       </div>
 
       {isCommandWorkspace ? <CommandStoreOverview compact /> : null}
 
-      {/* App-icon quick actions — top */}
+      <Card>
+        <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={preset}
+              onValueChange={(value) => setPreset(parseAnalyticsDatePreset(value))}
+            >
+              <SelectTrigger className="w-[160px]" data-testid="select-dashboard-period">
+                <Calendar className="mr-2 h-4 w-4" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ANALYTICS_DATE_PRESETS.map((key) => (
+                  <SelectItem key={key} value={key}>
+                    {ANALYTICS_DATE_PRESET_LABELS[key]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {preset === "custom" ? (
+              <>
+                <Input
+                  type="date"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="w-[150px]"
+                  data-testid="input-dashboard-from"
+                />
+                <Input
+                  type="date"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="w-[150px]"
+                  data-testid="input-dashboard-to"
+                />
+              </>
+            ) : null}
+
+            <Select value={partnerId} onValueChange={setPartnerId}>
+              <SelectTrigger className="w-[180px]" data-testid="select-dashboard-partner">
+                <SelectValue placeholder="All partners" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All partners</SelectItem>
+                {partners
+                  .filter((p) => p.isActive !== false)
+                  .map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={shipmentType}
+              onValueChange={(value) =>
+                setShipmentType(value === "all" ? "all" : (value as AnalyticsShipmentType))
+              }
+            >
+              <SelectTrigger className="w-[150px]" data-testid="select-dashboard-type">
+                <SelectValue placeholder="All types" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                {ANALYTICS_SHIPMENT_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {type === "domestic" ? "Domestic" : "International"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={importSource}
+              onValueChange={(value) =>
+                setImportSource(value === "all" ? "all" : (value as AnalyticsImportSource))
+              }
+            >
+              <SelectTrigger className="w-[160px]" data-testid="select-dashboard-source">
+                <SelectValue placeholder="All sources" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sources</SelectItem>
+                {ANALYTICS_IMPORT_SOURCES.map((source) => (
+                  <SelectItem key={source} value={source}>
+                    {source === "hub"
+                      ? "Hub booked"
+                      : source === "delhivery"
+                        ? "Delhivery"
+                        : "World First"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <p className="text-xs text-muted-foreground">Showing {rangeLabel} · cancelled excluded from revenue</p>
+        </CardContent>
+      </Card>
+
       <Card className="border-none shadow-sm bg-muted/30">
         <CardContent className="p-4 sm:p-5">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3 px-1">
@@ -343,14 +527,14 @@ export default function DashboardPage() {
               iconClassName="text-violet-500"
             />
             {isCommandWorkspace ? (
-            <QuickActionIcon
-              href="/partners"
-              icon={Truck}
-              label="Partners"
-              testId="button-quick-partners"
-              bgClassName="from-emerald-500/25 to-emerald-500/5 border-emerald-500/25"
-              iconClassName="text-emerald-500"
-            />
+              <QuickActionIcon
+                href="/partners"
+                icon={Truck}
+                label="Partners"
+                testId="button-quick-partners"
+                bgClassName="from-emerald-500/25 to-emerald-500/5 border-emerald-500/25"
+                iconClassName="text-emerald-500"
+              />
             ) : null}
             <QuickActionIcon
               href="/bookings"
@@ -396,7 +580,54 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
 
-      {/* KPI cards */}
+      {showAttention ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(hubStats?.pendingBookingRequests ?? 0) > 0 ||
+          (hubStats?.todayBookingRequests ?? 0) > 0 ? (
+            <Card className="border-amber-200 bg-amber-50/50 dark:bg-zinc-900 dark:border-zinc-700">
+              <CardContent className="p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-zinc-800">
+                    <Inbox className="h-5 w-5 text-amber-700 dark:text-amber-400" />
+                  </div>
+                  <div>
+                    <p className="font-semibold">Needs attention — bookings</p>
+                    <p className="text-sm text-muted-foreground">
+                      {hubStats?.pendingBookingRequests || 0} pending
+                      {(hubStats?.todayBookingRequests ?? 0) > 0 &&
+                        ` · ${hubStats?.todayBookingRequests} created today`}
+                    </p>
+                  </div>
+                </div>
+                <Button asChild size="sm">
+                  <Link href="/bookings">Open</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+          {pendingPayments > 0 ? (
+            <Card className="border-rose-200 bg-rose-50/40 dark:bg-zinc-900 dark:border-zinc-700">
+              <CardContent className="p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-100 dark:bg-zinc-800">
+                    <Clock className="h-5 w-5 text-rose-700 dark:text-rose-400" />
+                  </div>
+                  <div>
+                    <p className="font-semibold">Needs attention — payments</p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatCurrency(pendingPayments)} unpaid / credit outstanding
+                    </p>
+                  </div>
+                </div>
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/invoices">Invoices</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {statsLoading ? (
           [...Array(4)].map((_, i) => (
@@ -410,39 +641,38 @@ export default function DashboardPage() {
         ) : (
           <>
             <StatsCard
-              title="Today's Bookings"
-              value={hubStats?.todayBookings?.toString() || "0"}
-              subtitle="Shipments booked today"
+              title="Bookings"
+              value={hubStats?.period.bookings?.toString() || "0"}
+              subtitle={bookingDelta || rangeLabel}
               icon={Package}
             />
             <StatsCard
-              title="Today's Revenue"
-              value={formatCurrency(hubStats?.todayRevenue || "0")}
-              subtitle="Total collected"
+              title="Revenue"
+              value={formatCurrency(hubStats?.period.revenue || "0")}
+              subtitle={revenueDelta || "Excludes cancelled"}
               icon={IndianRupee}
             />
             <StatsCard
-              title="Pending Payments"
-              value={formatCurrency(hubStats?.pendingPayments || "0")}
-              subtitle="Credit outstanding"
-              icon={Clock}
+              title="Avg booking value"
+              value={formatCurrency(hubStats?.period.avgBookingValue || "0")}
+              subtitle={rangeLabel}
+              icon={TrendingUp}
             />
             <StatsCard
-              title="Monthly Bookings"
-              value={hubStats?.monthlyBookings?.toString() || "0"}
-              subtitle={`${formatCurrency(hubStats?.monthlyRevenue || "0")} revenue`}
-              icon={TrendingUp}
+              title="Delivered / moving"
+              value={`${hubStats?.period.delivered || 0} / ${hubStats?.period.inTransit || 0}`}
+              subtitle="Delivered · picked up + in transit"
+              icon={Truck}
             />
           </>
         )}
       </div>
 
-      {/* Charts */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Revenue trend</CardTitle>
-            <CardDescription>Last 30 days — area curve</CardDescription>
+            <CardDescription>{rangeLabel}</CardDescription>
           </CardHeader>
           <CardContent>
             {chartsLoading ? (
@@ -457,8 +687,19 @@ export default function DashboardPage() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
-                  <YAxis tickLine={false} axisLine={false} tickFormatter={formatCurrencyShort} width={48} />
+                  <XAxis
+                    dataKey="date"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    interval="preserveStartEnd"
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={formatCurrencyShort}
+                    width={48}
+                  />
                   <ChartTooltip
                     content={
                       <ChartTooltipContent
@@ -488,7 +729,7 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Daily bookings</CardTitle>
-            <CardDescription>Last 30 days — bar chart</CardDescription>
+            <CardDescription>{rangeLabel}</CardDescription>
           </CardHeader>
           <CardContent>
             {chartsLoading ? (
@@ -497,7 +738,13 @@ export default function DashboardPage() {
               <ChartContainer config={revenueChartConfig} className="h-[220px] w-full">
                 <BarChart data={trendData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
+                  <XAxis
+                    dataKey="date"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    interval="preserveStartEnd"
+                  />
                   <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={32} />
                   <ChartTooltip content={<ChartTooltipContent />} />
                   <Bar dataKey="bookings" fill="var(--color-bookings)" radius={[4, 4, 0, 0]} />
@@ -514,7 +761,7 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Shipment status</CardTitle>
-            <CardDescription>Current pipeline — donut chart</CardDescription>
+            <CardDescription>In {rangeLabel}</CardDescription>
           </CardHeader>
           <CardContent>
             {statsLoading ? (
@@ -540,7 +787,7 @@ export default function DashboardPage() {
               </ChartContainer>
             ) : (
               <div className="h-[220px] flex items-center justify-center text-sm text-muted-foreground">
-                No shipments yet
+                No shipments in this period
               </div>
             )}
           </CardContent>
@@ -549,18 +796,37 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Courier partners</CardTitle>
-            <CardDescription>Bookings by partner — horizontal bars</CardDescription>
+            <CardDescription>Bookings in {rangeLabel}</CardDescription>
           </CardHeader>
           <CardContent>
-            {chartsLoading ? (
+            {chartsLoading || statsLoading ? (
               <Skeleton className="h-[220px] w-full" />
             ) : partnerBarData.length > 0 ? (
               <ChartContainer config={partnerChartConfig} className="h-[220px] w-full">
-                <BarChart data={partnerBarData} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
+                <BarChart
+                  data={partnerBarData}
+                  layout="vertical"
+                  margin={{ top: 4, right: 16, left: 0, bottom: 4 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} />
                   <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} />
-                  <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={72} tick={{ fontSize: 11 }} />
-                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    tickLine={false}
+                    axisLine={false}
+                    width={72}
+                    tick={{ fontSize: 11 }}
+                  />
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value, name) =>
+                          name === "revenue" ? formatCurrency(Number(value)) : value
+                        }
+                      />
+                    }
+                  />
                   <Bar dataKey="bookings" fill="var(--color-bookings)" radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ChartContainer>
@@ -573,18 +839,68 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      {/* Combined bookings + revenue line */}
-      {trendData.length > 1 && (
+      {(hubStats?.byShipmentType.length || 0) > 0 || (hubStats?.byImportSource.length || 0) > 0 ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Domestic vs international</CardTitle>
+              <CardDescription>{rangeLabel}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {(hubStats?.byShipmentType || []).map((row) => (
+                <div key={row.key} className="flex items-center justify-between border-b last:border-0 py-2">
+                  <div>
+                    <p className="text-sm font-medium">{row.label}</p>
+                    <p className="text-xs text-muted-foreground">{row.bookings} bookings</p>
+                  </div>
+                  <p className="text-sm font-semibold">{formatCurrency(row.revenue)}</p>
+                </div>
+              ))}
+              {!hubStats?.byShipmentType.length ? (
+                <p className="text-sm text-muted-foreground py-6 text-center">No type split yet</p>
+              ) : null}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Booking source</CardTitle>
+              <CardDescription>Hub vs partner imports · {rangeLabel}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {(hubStats?.byImportSource || []).map((row) => (
+                <div key={row.key} className="flex items-center justify-between border-b last:border-0 py-2">
+                  <div>
+                    <p className="text-sm font-medium">{row.label}</p>
+                    <p className="text-xs text-muted-foreground">{row.bookings} bookings</p>
+                  </div>
+                  <p className="text-sm font-semibold">{formatCurrency(row.revenue)}</p>
+                </div>
+              ))}
+              {!hubStats?.byImportSource.length ? (
+                <p className="text-sm text-muted-foreground py-6 text-center">No source split yet</p>
+              ) : null}
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      {trendData.length > 1 ? (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Bookings vs revenue</CardTitle>
-            <CardDescription>Dual-axis line chart — last 30 days</CardDescription>
+            <CardDescription>{rangeLabel}</CardDescription>
           </CardHeader>
           <CardContent>
             <ChartContainer config={revenueChartConfig} className="h-[240px] w-full">
               <LineChart data={trendData} margin={{ top: 8, right: 48, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
+                <XAxis
+                  dataKey="date"
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={8}
+                  interval="preserveStartEnd"
+                />
                 <YAxis yAxisId="left" tickLine={false} axisLine={false} allowDecimals={false} width={32} />
                 <YAxis
                   yAxisId="right"
@@ -623,28 +939,6 @@ export default function DashboardPage() {
             </ChartContainer>
           </CardContent>
         </Card>
-      )}
-
-      {(hubStats?.pendingBookingRequests ?? 0) > 0 || (hubStats?.todayBookingRequests ?? 0) > 0 ? (
-        <Card className="border-amber-200 bg-amber-50/50 dark:bg-zinc-900 dark:border-zinc-700">
-          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-zinc-800">
-                <Inbox className="h-5 w-5 text-amber-700 dark:text-amber-400" />
-              </div>
-              <div>
-                <p className="font-semibold">New bookings</p>
-                <p className="text-sm text-muted-foreground">
-                  {hubStats?.pendingBookingRequests || 0} pending
-                  {(hubStats?.todayBookingRequests ?? 0) > 0 && ` · ${hubStats?.todayBookingRequests} today`}
-                </p>
-              </div>
-            </div>
-            <Button asChild>
-              <Link href="/bookings">Open bookings</Link>
-            </Button>
-          </CardContent>
-        </Card>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -667,7 +961,10 @@ export default function DashboardPage() {
             ) : recentBookings.length > 0 ? (
               <div className="space-y-3">
                 {recentBookings.slice(0, 5).map((req) => (
-                  <div key={req.id} className="flex items-center justify-between py-2 border-b last:border-0">
+                  <div
+                    key={req.id}
+                    className="flex items-center justify-between py-2 border-b last:border-0"
+                  >
                     <div>
                       <p className="text-sm font-medium">{req.requestNumber}</p>
                       <p className="text-xs text-muted-foreground">
@@ -684,7 +981,10 @@ export default function DashboardPage() {
                           : ""}
                       </p>
                     </div>
-                    <Badge variant={req.status === "pending" ? "secondary" : "outline"} className="capitalize">
+                    <Badge
+                      variant={req.status === "pending" ? "secondary" : "outline"}
+                      className="capitalize"
+                    >
                       {req.status}
                     </Badge>
                   </div>

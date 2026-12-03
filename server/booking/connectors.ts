@@ -1,4 +1,9 @@
-import { isDelhiveryPartner } from "@shared/delhivery";
+import {
+  delhiveryAccountLabel,
+  isDelhiveryB2bShipment,
+  isDelhiveryPartner,
+  parseDelhiveryAccountMode,
+} from "@shared/delhivery";
 import { partnerPortalMismatch } from "@shared/partner-portal";
 import { resolvePartnerPortalUrl } from "@shared/partner-sync";
 import type { CourierPartner } from "@shared/schema";
@@ -10,6 +15,11 @@ import {
   pingDelhiveryApi,
   requestDelhiveryPickup,
 } from "../integrations/delhivery";
+import {
+  createDelhiveryB2bShipment,
+  fetchDelhiveryB2bLabelUrl,
+  getDelhiveryB2bConfigFromEnv,
+} from "../integrations/delhivery-b2b";
 import type { ConnectorContext, ConnectorResult, CourierConnector } from "./connector";
 
 export const delhiveryApiConnector: CourierConnector = {
@@ -37,13 +47,70 @@ export const delhiveryApiConnector: CourierConnector = {
       return { ok: true, status: "booked", awb: existingAwb, bookingReference: existingAwb };
     }
 
+    const accountMode = parseDelhiveryAccountMode(ctx.shipment.partnerProduct);
+    const accountLabel = delhiveryAccountLabel(accountMode);
+    const pickupFallback = getDelhiveryConfigFromEnv()?.pickupLocation || "";
+    const pickupName = (ctx.shipment.pickupLocationName || pickupFallback).trim();
+    if (!pickupName) {
+      return {
+        ok: false,
+        status: "booking_failed",
+        error: "Select a Delhivery pickup location before booking.",
+      };
+    }
+
+    if (isDelhiveryB2bShipment(ctx.shipment)) {
+      const b2b = getDelhiveryB2bConfigFromEnv();
+      if (!b2b) {
+        return {
+          ok: false,
+          status: "booking_failed",
+          error:
+            "B2B Surface is not configured. Add DELHIVERY_B2B_API_TOKEN from Delhivery One → Developer Portal → B2B API, then restart the server.",
+        };
+      }
+      if (!(ctx.shipment.invoiceNumber || "").trim()) {
+        return {
+          ok: false,
+          status: "booking_failed",
+          error: "B2B Surface bookings require an invoice number.",
+        };
+      }
+      await ctx.log("connecting", `Creating Delhivery ${accountLabel} LR at ${pickupName}`);
+      const result = await createDelhiveryB2bShipment(b2b, {
+        shipment: ctx.shipment,
+        pickupLocation: pickupName,
+      });
+      await ctx.log("booked", `Delhivery B2B assigned LRN ${result.lrn}`);
+
+      let labelUrl: string | undefined;
+      try {
+        const slip = await fetchDelhiveryB2bLabelUrl(b2b, result.lrn);
+        if (slip) {
+          labelUrl = slip;
+          await ctx.log("label", "Delhivery B2B shipping label is ready");
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "B2B label unavailable";
+        await ctx.log("label", message, "warn");
+      }
+
+      return {
+        ok: true,
+        status: "booked",
+        awb: result.lrn,
+        bookingReference: result.lrn,
+        labelUrl,
+      };
+    }
+
     const config = getDelhiveryConfigFromEnv();
     if (!config) {
       return {
         ok: false,
         status: "booking_failed",
         error:
-          "Delhivery API is not configured. Add DELHIVERY_API_TOKEN and DELHIVERY_PICKUP_LOCATION, then restart the server.",
+          "Delhivery C2C API is not configured. Add DELHIVERY_API_TOKEN and DELHIVERY_PICKUP_LOCATION, then restart the server.",
       };
     }
 
@@ -55,16 +122,8 @@ export const delhiveryApiConnector: CourierConnector = {
       return { ok: false, status: "booking_failed", error: pinCheck.message };
     }
 
-    const pickupName = (ctx.shipment.pickupLocationName || config.pickupLocation).trim();
-    if (!pickupName) {
-      return {
-        ok: false,
-        status: "booking_failed",
-        error: "Select a Delhivery pickup location before booking.",
-      };
-    }
     const bookingConfig = { ...config, pickupLocation: pickupName };
-    await ctx.log("connecting", `Creating Delhivery order at ${pickupName}`);
+    await ctx.log("connecting", `Creating Delhivery ${accountLabel} order at ${pickupName}`);
     const result = await createDelhiveryShipment(bookingConfig, {
       shipment: ctx.shipment,
       pickupLocation: pickupName,

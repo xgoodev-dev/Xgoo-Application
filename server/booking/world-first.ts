@@ -119,8 +119,20 @@ export const worldFirstApiConnector: CourierConnector = {
     await ctx.log("connecting", `Creating World First AWB at ${config.baseUrl}`);
     const result = await createWorldFirstShipment(config, ctx.shipment);
     await ctx.log("booked", `World First assigned AWB ${result.awb}`);
-    if (result.labelUrl) {
-      await ctx.log("label", "World First AWB label is ready to print");
+    const vendor = (ctx.shipment.partnerVendor || "").toUpperCase();
+    if (result.forwardingNo && result.forwardingNo !== result.awb) {
+      await ctx.log("label", `Vendor AWB ${result.forwardingNo} is ready to print`);
+    } else if (/UPS/i.test(vendor)) {
+      await ctx.log(
+        "label",
+        `World First AWB ${result.awb} is booked, but UPS did not return a Vendor AWB (ForwardingNo). On Xpresion this only appears after UPSAUTH runs during portal AWB Entry save — the REST create API is not issuing it for this account yet.`,
+        "warn",
+      );
+    } else if (result.labelUrl) {
+      await ctx.log(
+        "label",
+        "World First AWB label is ready. Vendor AWB appears after the vendor issues the forwarding label.",
+      );
     }
     return {
       ok: true,

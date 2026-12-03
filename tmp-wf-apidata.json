@@ -1,0 +1,505 @@
+{
+  "CreateshipmentURL": "https://demo.busisoft.in//api/v1/Awbentry/Awbentry",
+  "CreateshipmentRequest": {
+    "UserID": "Xyz",
+    "Password": "Xyz@123",
+    "CustomerCode": "xyz123",
+    "CustomerRefNo": "3288898",
+    "OriginName": "AMD",
+    "DestinationName": "US",
+    "ShipperName": "JENI POLYCHEM INDUSTRIES",
+    "ShipperContact": "RACHIT SHAH",
+    "ShipperAdd1": "OFFICE NO. 7, AVON APARTMENT",
+    "ShipperAdd2": "SHIVAJI ROAD,",
+    "ShipperCity": "MUMBAI",
+    "ShipperState": "MAHARASHTRA",
+    "ShipperPin": "400067",
+    "ShipperTelno": "9818771229",
+    "ShipperMobile": "9818771229",
+    "ShipperEmail": "jitesh_s@xpresion.in",
+    "DocumentType": "Aadhaar Number",
+    "DocumentNumber": "123456789012",
+    "ConsigneeName": "VIKAS SHETH",
+    "ConsigneeContact": "VIKAS SHETH",
+    "ConsigneeAdd1": "39 WEST 39 WEST 39 WEST 39 WES",
+    "ConsigneeAdd2": "39 STREET",
+    "ConsigneeCity": "NEW YORK",
+    "ConsigneeState": "NY",
+    "ConsigneePin": "10018",
+    "ConsigneeTelno": "1646627652",
+    "ConsigneeMobile": "1646627652",
+    "ConsigneeEmail": "test@test.com",
+    "ConsigneeDocumentType": "Pan Number",
+    "ConsigneeDocumentNumber": "1234567890",
+    "Instruction": "Testing",
+    "VendorName": "BS",
+    "ServiceName": "SELF",
+    "ProductCode": "SPX",
+    "Dox_Spx": "SPX",
+    "Pieces": "1",
+    "Weight": "1.000",
+    "Content": "HONDA SCOTTY 125 CC,",
+    "Currency": "INR",
+    "ShipmentValue": "533",
+    "CODAmount": "0.00",
+    "CSBType": "COMMERCIAL",
+    "TermofInvoice": "CIF",
+    "InvoiceNo": "test1903",
+    "InvoiceDate": "01/02/2026",
+    "CompanyCode": "BS",
+    "IsCommercial": 0,
+    "IsMedical": 0,
+    "OTP": "123456",
+    "LSPType": "I",
+    "RequiredPerforma": "y",
+    "RequiredLable": "y",
+    "KYCDocumentType": "Aadhaar Number",
+    "KYCImage": "",
+    "ImageType": "PDF",
+    "ExportReason": "FREE SAMPLE OF NO COMMERICAL VALUE",
+    "KYCImage1": "",
+    "ImageType1": "PDF",
+    "EAWBNO": "testeawb123",
+    "EAWBDate": "02/01/2026",
+    "EAWBExpDate": "12/01/2026",
+    "Dimensions": [
+      {
+        "ActualWeight": "1.000",
+        "Vol_WeightL": "10.000",
+        "Vol_WeightW": "10.000",
+        "Vol_WeightH": "10.000"
+      }
+    ],
+    "Performa": [
+      {
+        "BoxNo": "Box-1",
+        "Description": "HONDA SCOTTY 125 CC",
+        "HSNCode": "123456",
+        "Quantity": "1",
+        "Unit": "PCS",
+        "Rate": "1.00",
+        "Amount": "1.00",
+        "Weight": "1.000",
+        "PerformaIGST": "0",
+        "PerformaIGSTAmount": "0"
+      }
+    ],
+    "additionalInfo": {
+      "discount": "10.00",
+      "Freight_Charges": "200.00",
+      "Insurance": "100.00",
+      "Other_charges": "230.00",
+      "SpecifyCharges": "210"
+    },
+    "Buyerdetails": {
+      "DestinationCode": "GB",
+      "Name": "Anurag",
+      "Person": "Business",
+      "Address1": "339 west",
+      "Address2": "38 street",
+      "PinCode": "11001",
+      "City": "NY",
+      "State": "NY",
+      "Telephone": "9820192052",
+      "Mobile": "9820192052",
+      "Email": "",
+      "countryCode": "US",
+      "IECNo": ""
+    },
+    "ManifestGstDetails": {
+      "GST_Invoice": "0",
+      "LUTIGST": "N",
+      "TotalIGST": "0.00",
+      "BankADCode": "5410122",
+      "BankAccount": "5410Bank",
+      "BankIFSC": "5410IFSC",
+      "LUTNumber": "54104325LUT",
+      "ExchangeRate": "0.00",
+      "Firm": "NG",
+      "NFEI": "1",
+      "PayofIGST": "100",
+      "ECommerce": "0",
+      "MEISScheme": "0",
+      "Format": "C2C",
+      "IECNo": "5410123451",
+      "LUTIssueDate": "",
+      "LUTTillDate": ""
+    },
+    "fedexSpecial": {
+      "chkDangerousgd": "",
+      "Dangergd": "",
+      "chkDryIce": "",
+      "Totalwt": "",
+      "chkSatdelv": "0",
+      "satddil": "",
+      "chkAlcohol": "0",
+      "AlcoholPck": "",
+      "AlcoholCnt": "",
+      "FdxBillShipmentTo": "",
+      "ShipmentChargesAccountNo": "",
+      "fdxPaidBy": "",
+      "DutiesPaymentAccountNo": "",
+      "bsobroker": {
+        "chkBSOBroker": "0",
+        "bsobrokername": "",
+        "bsocontactname": "",
+        "country_code": "",
+        "bso_address1": "",
+        "bso_statecode": "",
+        "bso_city": "",
+        "bso_postalcode": "",
+        "bso_phoneno": ""
+      }
+    },
+    "upsSpecial": {
+      "chkInsuCvrg": "",
+      "Insurance_value": "",
+      "UPSBillShipmentTo": "",
+      "UPSShipmentChargesAccountNo": "",
+      "UPSPostalCode": "",
+      "UPSCountryCode": ""
+    }
+  },
+  "CreateshipmentResponse": {
+    "ResponseCode": "RT01",
+    "Status": "Success",
+    "ErrorCode": "0",
+    "APIStatus": "",
+    "APIError": "",
+    "AWBNo": "300002298",
+    "RefNo": "3288898",
+    "ForwardingNo": "",
+    "ForwardingNo1": "",
+    "Pdfdownload": "base64 data",
+    "BoxLabel": "",
+    "Label": "",
+    "Performa": "base64 data",
+    "AuxLbl": "",
+    "LabelFileType": "",
+    "boxlbl": "true"
+  },
+  "TrackingURL": "https://demo.busisoft.in//api/v1/Tracking/Tracking",
+  "TrackingRequest": {
+    "UserID": "Xyz",
+    "Password": "Xyz@123",
+    "AWBNo": "300002297",
+    "Type": "A"
+  },
+  "TrackingResponse": {
+    "ResponseCode": "RT01",
+    "ErrorCode": "0",
+    "ErrorDisc": "Success",
+    "Tracking": [
+      {
+        "AWBNo": "300002297",
+        "BookingDate": "30/08/2023",
+        "BookingDate1": "30th August 2023",
+        "Origin": "AHMEDABAD",
+        "Destination": "U.S.A.",
+        "Consignee": "VIKAS SHETH",
+        "VendorName": "FEDEX",
+        "VendorName2": "FEDEX",
+        "VendorAWBNo1": "",
+        "VendorAWBNo2": "",
+        "ServiceName": "INTERNATIONAL PRIORITY",
+        "Status": "",
+        "DeliveryDate": "",
+        "DeliveryTime": "",
+        "DeliveryDate1": "",
+        "DeliveryTime1": "",
+        "ReceiverName": "",
+        "Receivertelephone": "",
+        "PODImage": "No",
+        "signatureexist": "No",
+        "photoexist": "No",
+        "ExpectedDeliveryDate": "",
+        "Shipper_Name": "JENI POLYCHEM INDUSTRIES",
+        "Remark": "",
+        "Origin_Country": "INDIA",
+        "Destination_Country": "U.S.A.",
+        "Weight": "1.000",
+        "RefNo": "3288898",
+        "Vendor_Code": "FDX",
+        "Vendor_Code1": "FDX",
+        "IsAddedToWatchList": "false",
+        "VendorLinkURL": null,
+        "VendorLinkURL1": null
+      }
+    ],
+    "Events": [
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "1250",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "12:50 PM",
+        "Location": "CHICAGO",
+        "Status": "Delivered"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0913",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "9:13 AM",
+        "Location": "Franklin Park",
+        "Status": "Out For Delivery Today"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0642",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "6:42 AM",
+        "Location": "Franklin Park",
+        "Status": "Processing at UPS Facility"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0451",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "4:51 AM",
+        "Location": "Franklin Park",
+        "Status": "Arrived at Facility"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0426",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "4:26 AM",
+        "Location": "Chicago",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0337",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "3:37 AM",
+        "Location": "Chicago",
+        "Status": "Arrived at Facility"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0335",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "3:35 AM",
+        "Location": "Louisville",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0153",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "1:53 AM",
+        "Location": "Louisville",
+        "Status": "Import Scan"
+      },
+      {
+        "EventDate": "08/03/2023",
+        "EventTime": "0047",
+        "EventDate1": "8th March 2023",
+        "EventTime1": "12:47 AM",
+        "Location": "Louisville",
+        "Status": "Arrived at Facility"
+      },
+      {
+        "EventDate": "07/03/2023",
+        "EventTime": "2242",
+        "EventDate1": "7th March 2023",
+        "EventTime1": "10:42 PM",
+        "Location": "Peoria",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "07/03/2023",
+        "EventTime": "2202",
+        "EventDate1": "7th March 2023",
+        "EventTime1": "10:02 PM",
+        "Location": "Peoria",
+        "Status": "Arrived at Facility"
+      },
+      {
+        "EventDate": "07/03/2023",
+        "EventTime": "2050",
+        "EventDate1": "7th March 2023",
+        "EventTime1": "8:50 PM",
+        "Location": "Springfield",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "07/03/2023",
+        "EventTime": "1054",
+        "EventDate1": "7th March 2023",
+        "EventTime1": "10:54 AM",
+        "Location": "Jacksonville",
+        "Status": "We’re sorry this package has experienced a sortation delay. The package has been rerouted to the cor"
+      },
+      {
+        "EventDate": "07/03/2023",
+        "EventTime": "0843",
+        "EventDate1": "7th March 2023",
+        "EventTime1": "8:43 AM",
+        "Location": "CHESTERFIELD",
+        "Status": "Weve corrected the postal code, and the package is on its way to the updated address."
+      },
+      {
+        "EventDate": "07/03/2023",
+        "EventTime": "0303",
+        "EventDate1": "7th March 2023",
+        "EventTime1": "3:03 AM",
+        "Location": "Louisville",
+        "Status": "Import Scan"
+      },
+      {
+        "EventDate": "07/03/2023",
+        "EventTime": "0140",
+        "EventDate1": "7th March 2023",
+        "EventTime1": "1:40 AM",
+        "Location": "Louisville",
+        "Status": "Arrived at Facility"
+      },
+      {
+        "EventDate": "06/03/2023",
+        "EventTime": "2300",
+        "EventDate1": "6th March 2023",
+        "EventTime1": "11:00 PM",
+        "Location": "Koeln",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "06/03/2023",
+        "EventTime": "0230",
+        "EventDate1": "6th March 2023",
+        "EventTime1": "2:30 AM",
+        "Location": "Koeln",
+        "Status": "Arrived at Facility"
+      },
+      {
+        "EventDate": "05/03/2023",
+        "EventTime": "2210",
+        "EventDate1": "5th March 2023",
+        "EventTime1": "10:10 PM",
+        "Location": "Bengaluru",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "05/03/2023",
+        "EventTime": "2026",
+        "EventDate1": "5th March 2023",
+        "EventTime1": "8:26 PM",
+        "Location": "Bengaluru",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "04/03/2023",
+        "EventTime": "0330",
+        "EventDate1": "4th March 2023",
+        "EventTime1": "3:30 AM",
+        "Location": "Bengaluru",
+        "Status": "Arrived at Facility"
+      },
+      {
+        "EventDate": "04/03/2023",
+        "EventTime": "0030",
+        "EventDate1": "4th March 2023",
+        "EventTime1": "12:30 AM",
+        "Location": "MUMBAI",
+        "Status": "Departed from Facility"
+      },
+      {
+        "EventDate": "03/03/2023",
+        "EventTime": "2012",
+        "EventDate1": "3rd March 2023",
+        "EventTime1": "8:12 PM",
+        "Location": "MUMBAI",
+        "Status": "Origin Scan"
+      },
+      {
+        "EventDate": "03/03/2023",
+        "EventTime": "1931",
+        "EventDate1": "3rd March 2023",
+        "EventTime1": "7:31 PM",
+        "Location": "MUMBAI",
+        "Status": "SHIPMENT SENT TO DESTINATION"
+      },
+      {
+        "EventDate": "03/03/2023",
+        "EventTime": "1823",
+        "EventDate1": "3rd March 2023",
+        "EventTime1": "6:23 PM",
+        "Location": "",
+        "Status": "Shipper created a label, UPS has not received the package yet."
+      },
+      {
+        "EventDate": "03/03/2023",
+        "EventTime": "1719",
+        "EventDate1": "3rd March 2023",
+        "EventTime1": "5:19 PM",
+        "Location": "MUMBAI",
+        "Status": "SHIPMENT SENT TO DESTINATION"
+      },
+      {
+        "EventDate": "03/03/2023",
+        "EventTime": "1700",
+        "EventDate1": "3rd March 2023",
+        "EventTime1": "5:00 PM",
+        "Location": "MUMBAI",
+        "Status": "SHIPMENT RECEIVED"
+      }
+    ],
+    "AdditionalData": [],
+    "Dimensions": [],
+    "Performa": []
+  },
+  "CancelAPIURL": "https://cloud.iclinternational.in/api/v1/Awbentry/CancelAWB",
+  "CancelAPIRequest": {
+    "UserID": "100",
+    "Password": "100@829",
+    "AWBNo": "B4046721"
+  },
+  "CancelAPIResponse": {
+    "Response": {
+      "Message": "Success",
+      "StatusCode": "0"
+    }
+  },
+  "printawbAPIURL": "https://xpresion.skyexpress.ae/api/v1/Awbentry/printawb",
+  "printawbAPIRequest": {
+    "UserID": "test1",
+    "Password": "Test@123",
+    "CustomerCode": "5410",
+    "AWBNo": "300004783",
+    "RequiredPerforma": "Y"
+  },
+  "printawbAPIResponse": {
+    "ResponseCode": "RT01",
+    "Status": "Success",
+    "ErrorCode": "0",
+    "APIStatus": "",
+    "APIError": "",
+    "AWBNo": "300004783",
+    "RefNo": "3288898",
+    "ForwardingNo": "",
+    "ForwardingNo1": "",
+    "Pdfdownload": "base64 data",
+    "BoxLabel": "",
+    "Label": "",
+    "Performa": "base64 data",
+    "AuxLbl": "",
+    "LabelFileType": "",
+    "boxlbl": "true"
+  },
+  "WebHookURL": "/WebhookAPITest/CreateData",
+  "WebHookRequest": {
+    "AWBNo": "300000033",
+    "ActionDate": "04/08/2021",
+    "ActionTime": "0900",
+    "Location": "LONDON",
+    "Comment": "delivered",
+    "ReciverName": "test",
+    "StatusCode": "OK"
+  },
+  "WebHookResponse": {
+    "Response": {
+      "Status": "0",
+      "Message": "Success"
+    }
+  }
+}

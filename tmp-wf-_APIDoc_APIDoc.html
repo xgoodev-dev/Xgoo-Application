@@ -1,0 +1,3857 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="description" content="Xpresion-The 'One Time' Management Software For Express Industry">
+    <meta name="keywords" content="app, responsive, bootstrap, dashboard, admin">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="HandheldFriendly" content="true" />
+    <meta name="apple-touch-fullscreen" content="yes" />
+    <meta name="theme-color" content="#a6b2f0" />
+    <title>APIDoc</title>
+    <link rel="icon" href="/Content/content/img/favi1.ico" type="image/x-icon" />
+    <link href="/Content/Style/bower_components/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="/Content/content/fontAwesomePro/css/all.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/animate.css/animate.min.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/perfect-scrollbar/css/perfect-scrollbar.min.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/switchery/dist/switchery.min.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/seiyria-bootstrap-slider/dist/css/bootstrap-slider.min.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/ladda/dist/ladda-themeless.min.css" rel="stylesheet" />
+    <link href="/assets/css/themes/lyt1-theme-1.css" rel="stylesheet" id="skin_color" />
+    
+    <meta name="theme-color" content="#2196f1" />
+    <link rel="manifest" href="/manifest.json">
+    <link href="/Content/Assets/css/formstyle.css?v=1.1" rel="stylesheet" /> 
+    <link href="/Content/Assets/css/styles.css?v=1.9" rel="stylesheet" /> 
+    <link href="/Content/Assets/css/bootstrap_latest.css" rel="stylesheet" />
+    <link href="/Content/Assets/css/bootstrap-datetimepicker.min.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/sweetalert/dist/sweetalert.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/themify-icons/themify-icons.css" rel="stylesheet" />
+    <link href="/assets/css/plugins.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/DataTables/media/css/dataTables.bootstrap.min.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/jquery-ui/themes/base/autocomplete.css" rel="stylesheet" />
+    <link href="/Content/Style/bower_components/jquery-ui/themes/base/accordion.css" rel="stylesheet" />
+    <link href="/Scripts/toastr.min.css" rel="stylesheet" />
+    <link href="https://cdn.datatables.net/select/1.3.1/css/select.dataTables.min.css" rel="stylesheet" />
+    <link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.5.1/animate.min.css'>
+
+    <script src="/Content/Style/bower_components/jquery/dist/jquery.min.js"></script>
+    <script src="/Content/Assets/js/jquery-2.1.1.min.js"></script>
+    <script src="/Scripts/jquery-ui-1.8.24.min.js"></script>
+    <script src="/Content/Style/bower_components/DataTables/media/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery-mousewheel/3.1.13/jquery.mousewheel.min.js"></script>
+    <script src="/content/content/js/date.js"></script>
+
+</head>
+<body>
+    <style>
+        #myprogress {
+            width: 100%;
+            background-color: #ddd;
+            position: fixed;
+        }
+
+        #mybar {
+            height: 5px;
+            background-color: #C82E29;
+        }
+
+        .background {
+            background-color: white;
+        }
+
+        .date_icon {
+            font-size: 20px;
+            color: #58748B;
+        }
+        /*.tgl-btn {
+            font-size: 15px;
+            color: #125775;
+            font-weight: bold;
+        }
+        .star {
+            visibility: hidden;
+            font-size: 25px;
+            cursor: pointer;
+        }
+
+            .star:before {
+                content: "\2606";
+                position: absolute;
+                visibility: visible;
+                top: 35px;
+                right: 9.1rem;
+                color: #1c2a48;
+            }
+
+            .star:checked:before {
+                content: "\2605";
+                position: absolute;
+
+                right: 11.9rem;
+            }
+
+
+        .star3:checked:before {
+            right: 12.4rem;
+
+        }*/
+        .bg1 {
+            background-image: url('../../Content/Assets/images/mr.x.png');
+            background-size: cover;
+        }
+
+        .bg2 {
+            background-image: url(https://iconsplace.com/wp-content/uploads/_icons/ffffff/256/png/close-window-icon-18-256.png);
+            background-size: cover;
+            background-color: #1c2a48;
+        }
+
+        .floating-btn {
+            width: 60px;
+            height: 60px;
+            /*background-image: url('../../Content/Assets/images/mr.x.png');*/
+            text-decoration: none;
+            border-radius: 50%;
+            color: #ffffff;
+            font-size: 40px;
+            box-shadow: 0 1px 3px 0 rgba(0,0,0,.2), 0 1px 1px 0 rgba(0,0,0,.14), 0 2px 1px -1px rgba(0,0,0,.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: fixed;
+            right: 5%;
+            bottom: 20px;
+            z-index: 1000;
+            transition: background-color 0.25s ease-out, box-shadow 0.25s ease-out;
+            border: none;
+            cursor: pointer;
+            outline: none;
+        }
+
+            .floating-btn:hover {
+                box-shadow: 0px 0px 6px 2px rgb(38 38 38 / 10%);
+            }
+
+        .flip:hover {
+            box-shadow: 0px 0px 6px 2px #26262675;
+            cursor: pointer;
+        }
+
+        .li-active {
+            box-shadow: 0px 0px 6px 2px #26262675;
+            border-radius: 0.25rem;
+            position: relative;
+            transition: all .25s ease;
+            border-left: 5px solid #1c2a48;
+            margin: 7px 10px;
+        }
+
+        .faq-active {
+            box-shadow: 0px 0px 6px 2px #26262675;
+            border-radius: 0.25rem;
+            position: relative;
+            transition: all .25s ease;
+            border-left: 5px solid #1c2a48;
+            margin: 7px 10px;
+        }
+
+        .floating-btn.clicked {
+            /*background-image: url('../../Content/Assets/images/mr.x.png');*/
+        }
+
+        .floating-btn i {
+            transition: transform 0.25s cubic-bezier(.4, 0, .2, 1);
+        }
+
+        .floating-btn.clicked i {
+            transform: rotate(315deg);
+        }
+
+
+        .form-box {
+            margin: 16px auto;
+            font-size: 16px;
+            border-radius: 9px;
+            position: fixed;
+            opacity: 0;
+            overflow: hidden;
+            bottom: 2%;
+            right: 8%;
+            transform: translate(-50%,-50%);
+            width: 30px;
+            height: 30px;
+            background: #fff;
+            border: 1px solid rgba(0,0,0,0.1);
+            box-shadow: 0 5px 10px rgba(0,0,0,0.2);
+            box-sizing: border-box;
+            background-color: #f5f5f7;
+            transition: all .25s ease-in-out;
+            z-index: 100;
+        }
+
+            .form-box.open {
+                transform: translate(10px, -70px);
+                height: 50%;
+                width: 60%;
+                opacity: 1;
+                z-index: 1000;
+            }
+
+        ::-webkit-scrollbar {
+            width: 2px;
+        }
+
+
+        ::-webkit-scrollbar-thumb {
+            background: #000;
+            border-radius: 5px;
+        }
+
+        .chat-list-box {
+            display: inline-block;
+            width: 100%;
+            background: #fff;
+            box-shadow: 0px 10px 30px 0px rgba(50, 50, 50, 0.16);
+        }
+
+        .flat-icon li {
+            display: inline-block;
+            padding: 0px 8px;
+            vertical-align: middle;
+            position: relative;
+            top: 7px;
+        }
+
+        .flat-icon a img {
+            width: 22px;
+            border-radius: unset !important;
+        }
+
+        .list-inline {
+            margin-bottom: 0 !important;
+            margin: 0;
+        }
+
+        .chat-list-box ul li img {
+            border-radius: 50px;
+        }
+
+        .message-box {
+            display: inline-block;
+            width: 100%;
+            background: #fff;
+            box-shadow: inset 0px 10px 30px 0px rgba(50, 50, 50, 0.16);
+        }
+
+        .msg-box li {
+            display: inline-block;
+            padding-left: 10px;
+        }
+
+        .list-inline li {
+            display: flex !important;
+            align-items: center;
+            padding: 0px 15px;
+        }
+
+        .msg-box img {
+            border-radius: 50px;
+        }
+
+        .faq-head {
+            padding-left: 10px;
+            font-size: 19px;
+            color: white;
+        }
+
+        .msg-box li span {
+            padding-left: 8px;
+            color: #545454;
+            font-weight: 550;
+        }
+
+        .head-box {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 3%;
+            background: #1c2a48;
+        }
+
+            .head-box ul li a {
+                color: #fff;
+            }
+
+        .chat-person-list {
+            overflow: overlay;
+            height: 350px;
+        }
+
+            .chat-person-list ul li img {
+                width: 30px;
+                border-radius: 50px;
+            }
+
+            .chat-person-list ul li span {
+                padding-left: 7px;
+            }
+
+            .chat-person-list ul li {
+                font-size: 16px;
+                padding: 11px;
+            }
+
+
+        .head-box-1 {
+            display: flex;
+            padding: 17px 0px;
+            background: #1c2a48;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+            .head-box-1 ul li i {
+                color: #fff;
+                cursor: pointer;
+            }
+
+            .head-box-1 ul li span {
+                color: #fff;
+                top: -10px;
+            }
+
+        .msg_history {
+            padding: 10px;
+            height: 350px;
+            overflow: overlay;
+        }
+
+
+        /*=============== MEDIA QUERIES ===============*/
+        /* For medium devices */
+        /* For large devices */
+
+        @media only screen and (max-width: 1440px) {
+            .floating-btn {
+                right: 6%;
+                bottom: 20px;
+            }
+        }
+
+        @media only screen and (max-width: 1024px) {
+            .floating-btn {
+                right: 9%;
+                bottom: 2%;
+            }
+        }
+
+        @media screen and (max-width: 992px) {
+
+            .floating-btn {
+                right: 19px;
+                bottom: 12%;
+            }
+
+            .chat-person-list {
+                overflow: overlay;
+                height: 200px;
+            }
+
+            .msg_history {
+                padding: 10px;
+                height: 200px;
+                overflow: overlay;
+            }
+
+            .form-box.open {
+                transform: translate(10px, -70px);
+                height: 71%;
+                width: 90%;
+                opacity: 1;
+            }
+
+            .form-box {
+                bottom: 10%;
+                right: 8%;
+            }
+        }
+
+        @media screen and (max-width: 768px) {
+            .container {
+                margin-left: auto;
+                margin-right: auto;
+            }
+
+            .floating-btn {
+                right: 26px;
+                bottom: 12%;
+            }
+
+            .chat-person-list {
+                overflow: overlay;
+                height: 200px;
+            }
+
+            .msg_history {
+                padding: 10px;
+                height: 315px;
+                overflow: overlay;
+            }
+
+            .form-box.open {
+                transform: translate(10px, -70px);
+                height: 71%;
+                width: 90%;
+                opacity: 1;
+            }
+
+            .form-box {
+                bottom: 10%;
+                right: 8%;
+            }
+
+            .modal-help {
+                width: 65% !important;
+                height: 10%;
+                left: 17%;
+            }
+
+            .faq-help {
+                width: 65% !important;
+                height: 10%;
+                left: 17%;
+            }
+        }
+
+        @media only screen and (max-width: 600px) {
+            .accordion__container {
+                /*width: 550px;*/
+                margin: .5rem;
+                justify-self: center;
+                border-radius: .75rem;
+            }
+
+            .chat-person-list {
+                overflow: overlay;
+                height: 200px;
+            }
+
+            .msg_history {
+                padding: 10px;
+                height: 315px;
+                overflow: overlay;
+            }
+
+            .accordion__header {
+                padding: 0.75rem;
+            }
+
+            .accordion__title {
+                padding-right: 3.5rem;
+            }
+
+            .accordion__description {
+                padding: 0 1rem 1rem 1rem;
+            }
+
+            .accordion_id {
+                padding: 0px 2px;
+            }
+
+            .submenu {
+                padding-left: 11px
+            }
+
+            .form-box.open {
+                transform: translate(10px, -70px);
+                height: 71%;
+                width: 90%;
+                opacity: 1;
+            }
+
+            .floating-btn {
+                right: 27px;
+                bottom: 11%;
+            }
+
+            .form-box {
+                bottom: 10%;
+                right: 8%;
+            }
+
+            .faq-help {
+                width: 100% !important;
+                height: 10%;
+                left: 0%;
+            }
+
+            .modal-help {
+                width: 100% !important;
+                height: 10%;
+                left: 0%;
+            }
+        }
+
+
+        .comment-icon {
+            font-size: 28px;
+            color: white;
+            height: 41px;
+            display: flex;
+            /* justify-content: center; */
+            align-items: center;
+        }
+
+        .accordion_id {
+            width: 100%;
+            padding: 0px 20px;
+            background: #FFF;
+            -webkit-border-radius: 4px;
+            -moz-border-radius: 4px;
+            border-radius: 4px;
+        }
+
+            .accordion_id .link {
+                cursor: pointer;
+                display: block;
+                padding: 15px 15px 15px 42px;
+                color: #4D4D4D;
+                font-size: 14px;
+                font-weight: 700;
+                position: relative;
+                -webkit-transition: all 0.4s ease;
+                -o-transition: all 0.4s ease;
+                transition: all 0.4s ease;
+            }
+
+            .accordion_id li:last-child .link {
+                border-bottom: 0;
+            }
+
+            .accordion_id li i {
+                position: absolute;
+                top: 16px;
+                left: 12px;
+                font-size: 18px;
+                color: #595959;
+                -webkit-transition: all 0.4s ease;
+                -o-transition: all 0.4s ease;
+                transition: all 0.4s ease;
+            }
+
+                .accordion_id li i.fa-chevron-down {
+                    right: 12px;
+                    left: auto;
+                    font-size: 16px;
+                }
+
+            .accordion_id li.open .link {
+                color: #b63b4d;
+            }
+
+            .accordion_id li.open i {
+                color: #b63b4d;
+            }
+
+        .accordion li.open i.fa-chevron-down {
+            -webkit-transform: rotate(180deg);
+            -ms-transform: rotate(180deg);
+            -o-transform: rotate(180deg);
+            transform: rotate(180deg);
+        }
+
+        .accordion_id .accordion-head {
+            box-shadow: 0px 0px 6px 2px rgb(38 38 38 / 10%);
+            border-radius: 0.25rem;
+            position: relative;
+            transition: all .25s ease;
+            border-left: 5px solid #1c2a48;
+            margin: 15px 0px;
+        }
+
+            .accordion_id .accordion-head::after {
+                content: '';
+                width: 5px;
+                height: 100%;
+                position: absolute;
+                top: 0;
+                left: 0;
+                border-radius: 0.25rem 0 0 0.25rem;
+            }
+
+        .accordion_id .accordion__header {
+            display: flex;
+            column-gap: 0.5rem;
+            padding: 0.9rem;
+            cursor: pointer;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .accordion__description {
+            padding-bottom: 20px;
+            color: #000000;
+            font-size: 15px;
+        }
+
+        .help-view {
+            display: flex;
+            justify-content: end;
+            align-items: center;
+            font-size: 20px;
+        }
+
+        .help-list-display {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 16px;
+            cursor: pointer;
+            margin-left: 10px;
+        }
+
+        .help-class:hover {
+            box-shadow: 0px 1px 7px 1px #cabfbfbf;
+            margin-right: 10px;
+            border-radius: 20px;
+        }
+
+        .modal-help {
+            width: 40%;
+        }
+
+        .faq-help {
+            width: 60%;
+        }
+
+        .fixTableHeadWhatsNew {
+            overflow-y: auto;
+            height: 400px;
+        }
+
+            .fixTableHeadWhatsNew thead th {
+                position: sticky !important;
+                top: 0;
+            }
+
+        #whatsnewftDet thead tr td {
+            color: #000;
+            font-weight: 400;
+            font-size: 16px;
+        }
+
+        #whatsnewftDet thead tr th {
+            color: #000;
+            font-weight: 400;
+            font-size: 16px;
+        }
+
+        .whatsnew-Img {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+    </style>
+
+    <div id="app" class="app-navbar-fixed app-sidebar-fixed app-sidebar-closed">
+        <!-- sidebar -->
+        <!-- sidebar -->
+<div class="sidebar app-aside" id="sidebar">
+    <div class="sidebar-container perfect-scrollbar">
+        <div>
+            <!-- start: SEARCH FORM -->
+            <div class="search-form hidden-md hidden-lg hidden-sm">
+                
+                <div class="navbar-form" role="search">
+                    
+                    <div class="form-group">
+                        <input type="text" id="mobileAwbTracking" class="form-control" placeholder="Tracking">
+                        <button onclick="MobileSearchAWB(13,`Customer`)" class="btn search-button" type="submit">
+                            <i class="ti-search"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <!-- end: SEARCH FORM -->
+            <nav>
+                
+                <ul class="main-navigation-menu" id="menulist">
+                    
+					<li class="menu_odd" id="dash">      
+						<a href="/Dashboard/Dashboard">      
+						<div class="item-content">      
+						<div class="item-media">      
+							<span class="font-size-20"><i class="fad fa-home"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Dashboard </span>      
+						</div>      
+						</div> </a>      
+					</li> 
+					<li class="menu_odd" id="awbentry">      
+						<a href="/ShipEntry/CustomerShipEntry">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-book"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Booking </span>      
+						</div>      
+						</div> </a>      
+					</li>      
+					<li class="menu_even" id="awbmerg">      
+						<a href="/AWBMerging/AWBMerging">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-file-excel"></i></span>      
+						</div>   
+						<div class="item-inner">      
+						<span class="title"> Excel Import </span>      
+						</div>    
+						</div> </a>      
+					</li> <li class="menu_odd" id="custratecompare">      
+						<a href="/CustomerRateCompare/CustomerRateCompare">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-balance-scale"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Rate Compare</span>      
+					</div>      
+						</div> </a>   
+					</li> <li class="menu_even" id="dayend">      
+						<a href="/DayEnd/DayEnd">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-calendar-day"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Day End </span>      
+						</div>      
+						</div> </a>    
+					</li>      
+					<li class="menu_odd" id="track">      
+						<a href="/Track/Track">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-map-marked-alt"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Tracking </span>      
+						</div>      
+						</div> </a>      
+					</li> 
+					<li class="menu_even" id="report">      
+						<a href="/Report/Report">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-file-chart-line"></i></span>  
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Report </span>      
+						</div>      
+						</div> </a>      
+					</li> <li class="menu_odd" id="invprint">      
+						<a href="/InvoicePrint/InvoicePrint">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-print"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Invoice Printing </span>  
+						</div>      
+						</div> </a>  
+					</li> <li class="menu_even" id="shipper">      
+						<a href="/ShipperMast/ShipperMast">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-user"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Sender </span>      
+						</div>      
+						</div> </a>      
+					</li>         
+					<li class="menu_odd" id="consignee">      
+						<a href="/ConsigneeMast/ConsigneeMast">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-user-check"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Receiver </span>      
+						</div>      
+						</div> </a>      
+					</li><li class="menu_even" id="user">      
+						<a href="/UserMaster/UserMaster">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-users"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> User </span>      
+						</div>      
+						</div> </a>      
+					</li><li class="menu_odd" id="fuelsurchrg">      
+						<a href="/XP_FuelSetUp/FuelSurchargeView">      
+						<div class="item-content">      
+						<div class="item-media">      
+						<span class="font-size-20"><i class="fad fa-money-bill-alt"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> Fuel Surcharge </span>      
+						</div>      
+						</div> </a>      
+					</li><li class="menu_even" id="CustomerPay">      
+					<a href="/CustomerLogin/CustomerLogin">      
+					<div class="item-content">      
+					<div class="item-media">      
+					<span class="font-size-20"><i class="fad fa-user-tie"></i></span>      
+					</div>      
+					<div class="item-inner">      
+					<span class="title">Customer Payment</span>      
+					</div>      
+					</div> </a>      
+					</li><li class="menu_even" id="APIDoc">      
+						<a href="/APIDoc/APIDoc">      
+						<div class="item-content">      
+						<div class="item-media">      
+							<span class="font-size-20"><i class="fad fa-database"></i></span>      
+						</div>      
+						<div class="item-inner">      
+						<span class="title"> API Document </span>      
+						</div>      
+						</div> </a>      
+						</li><li class="menu_even" id="onlinepayment">      
+						<a href="/onlinepayment/onlinepayment">      
+						<div class="item-content">      
+						<div class="item-media">      
+							<span class="font-size-20"><i class="fad fa-credit-card"></i></span>      
+						</div> 
+						<div class="item-inner">      
+						<span class="title"> Online Payment </span>      
+						</div>      
+						</div> </a>      
+						</li>
+                    
+                </ul>
+                <!-- end: CORE FEATURES -->
+            </nav>
+        </div>
+    </div>
+</div>
+<!-- / sidebar -->
+
+<script type="text/javascript">
+
+    function MobileSearchAWB(e, type) {
+        debugger;
+        if (e == 13) {
+            var awbno = $("#mobileAwbTracking").val().trim();
+            if (awbno == "") {
+                toastr.error("Please enter AWB No. for search");
+                return false;
+            } else {
+                $.ajax({
+                    type: "GET",
+                    url: "/ShipEntry/CheckAwbExistance",
+                    contentType: "application/json; charset=utf-8",
+                    dataType: "Json",
+                    data: { AWBNO: awbno, type: "A" },
+                    success: function (data) {
+                        if (data != "") {
+                            toastr.error(data);
+                            //window.location.href = "/ShipEntry/ShipEntry";
+                            return false;
+                        }
+                        else {
+                            if (type == "Admin") window.location.href = `/AwbQuery/AwbQuery?AWBNo=${awbno}`;
+                            else window.location.href = `/Track/Track?AWBNo=${awbno}`;
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    $(document).ready(function () {
+        GetInscanStringValues('chkChecked');
+        AddCLass();
+    });
+    var MenuSelectName = '';
+    function GetInscanStringValues(param) {
+        var url = window.location.href.slice(window.location.href.indexOf('?') + 1).split('&');
+        for (var i = 0; i < url.length; i++) {
+            var val = url[i].split('=');
+            if (val[0] == param) {
+                if (val[1].toString().trim() == 'UnDInsc') {
+                    MenuSelectName = "mnuUnDInsc";
+                }
+                else if (val[1].toString().trim() == 'MisInsc'){
+                    MenuSelectName = "mnuMisInsc";
+                }
+                else if (val[1].toString().trim() == 'RefScan') {
+                    MenuSelectName = "mnuRefInsc";
+                }
+            }
+        }
+    }
+
+    function AddCLass() {
+        var ID = 'APIDoc';
+        var submenu = 'APIDoc';
+        switch (ID) {
+            case "Dashboard":
+                $("#dash").addClass("active");
+                break;
+                //Master-- Sales
+            case "ProductMaster":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuproduct").addClass("active");
+                break;
+            case "ZoneMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuzone").addClass("active");
+                break;
+            case "BankMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnubankmast").addClass("active");
+                break;
+            case "CountryMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnucountry").addClass("active");
+                break;
+            case "DestinationMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnubranch").addClass("active");
+                break;
+            case "LocationMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuservicecenter").addClass("active");
+                break;
+            case "CompanyMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnucompany").addClass("active");
+                break;
+            case "StateMasters":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnustate").addClass("active");
+                break;
+
+            case "SalesExMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnusalesexecutive").addClass("active");
+                break;
+            case "IndustryMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuindustry").addClass("active");
+                break;
+            case "FlightMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuflight").addClass("active");
+                break;
+            case "CurrencyMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnucurrency").addClass("active");
+                break;
+            case "CurrencyRate":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnucurrencyrate").addClass("active");
+                break;
+            case "ContentMaster":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnucontent").addClass("active");
+                break;
+            case "Instruction":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuinstruction").addClass("active");
+                break;
+            case "LocalBranch":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnulocalbranch").addClass("active");
+                break;
+            case "ItemMast":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuitem").addClass("active");
+                break;
+            case "FreeFormDescription":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnufreeformdesc").addClass("active");
+                break;
+            case "ChargeMaster":
+                $("#mast").addClass("active");
+                $("#sales").addClass("active");
+                $("#mnuchargemaster").addClass("active");
+                break;
+            //Customer -- MAster
+            case "MstCutomer":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#mnucustomer").addClass("active");
+                break;
+            case "ClientRate":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#mnucustrate").addClass("active");
+                break;
+            case "ConsigneeMast":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#mnuconsignee").addClass("active");
+                break;
+            case "ShipperMast":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#mnushipper").addClass("active");
+                break;
+            case "ExpenseMast":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#mnuexpense").addClass("active");
+                break;
+            case "GroupMast":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#mnugroup").addClass("active");
+                break;
+            case "PurchaseOrders":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#mnupurchase").addClass("active");
+                break;
+            //Vendor-Master
+            case "":
+                $("#mast").addClass("active");
+                $("#mnucust").addClass("active");
+                $("#").addClass("active");
+                break;
+            case "VendorMaster":
+                $("#mast").addClass("active");
+                $("#mnuvend").addClass("active");
+                $("#mnuvendor").addClass("active");
+                break;
+            case "VendorRate":
+                $("#mast").addClass("active");
+                $("#mnuvend").addClass("active");
+                $("#mnuvendcont").addClass("active");
+                break;
+            case "OBCCharges":
+                $("#mast").addClass("active");
+                $("#mnuvend").addClass("active");
+                $("#mnuoc").addClass("active");
+                break;
+            case "OBCDescriptionMast":
+                $("#mast").addClass("active");
+                $("#mnuvend").addClass("active");
+                $("#mnuobcbagdesc").addClass("active");
+                break;
+            //Operation--Master
+            case "Courier":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnufieldexec").addClass("active");
+                break;
+            case "RouteMast":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#").addClass("active");
+                break;
+            case "AreaMaster":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuarea").addClass("active");
+                break;
+            case "ExcpMast":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuexception").addClass("active");
+                break;
+            case "Airline":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuairline").addClass("active");
+                break;
+            case "ServiceMapping":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuservicemap").addClass("active");
+                break;
+            case "ServiceMap":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuservicemap").addClass("active");
+                break;
+            case "PinCodeMergingCOD":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnucodpincodmap").addClass("active");
+                break;
+            case "PincodeMapping":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnupincodmap").addClass("active");
+                break;
+            case "ZipZoneMerging":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuzipzone").addClass("active");
+                break;
+            case "VehicleMast":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuvehicle").addClass("active");
+                break;
+            case "DriverMast":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnudrivers").addClass("active");
+                break;
+            case "VehicleOwnerMast":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuvehicleowners").addClass("active");
+                break;
+            case "HolidayMaster":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuholidays").addClass("active");
+                break;
+            case "PinCodeMergingODA":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnuodapincodeimp").addClass("active");
+                break;
+            case "MstAutoJobAllocate":
+                $("#mast").addClass("active");
+                $("#mnuoperation").addClass("active");
+                $("#mnujobassign").addClass("active");
+                break;
+            //Transaction
+            case "PickUpRun":
+                $("#tran").addClass("active");
+                $("#mnuPickUpRun").addClass("active");
+                break;
+            case "PickUp":
+                $("#tran").addClass("active");
+                $("#mnuPickUp").addClass("active");
+                break;
+            case "Inscan":
+                switch (MenuSelectName) {
+                    case "":
+                        $("#tran").addClass("active");
+                        $("#mnuInscan").addClass("active");
+                        break;
+                    case "mnuUnDInsc":
+                        $("#tran").addClass("active");
+                        $("#mnuUnDInsc").addClass("active");
+                        break;
+                    case "mnuMisInsc":
+                        $("#tran").addClass("active");
+                        $("#mnuMisInsc").addClass("active");
+                        break;
+                    case "mnuRefInsc":
+                        $("#tran").addClass("active");
+                        $("#mnuRefInsc").addClass("active");
+                        break;
+                }
+                break;
+            case "OBCInScan":
+                $("#tran").addClass("active");
+                $("#mnuObcInscan").addClass("active");
+                break;
+            case "BagScan":
+                $("#tran").addClass("active");
+                $("#mnuBagScan").addClass("active");
+                break;
+            case "ShipEntry":
+                switch (submenu) {
+                    case "ShipEntryList":
+                        $("#tran").addClass("active");
+                        $("#mnuShipEntry").addClass("active");
+                        break;
+                    case "BookEntryList":
+                        $("#tran").addClass("active");
+                        $("#mnuEntryAWBEntryops").addClass("active");
+                        break;
+                }
+            case "AWBClubbing":
+                $("#tran").addClass("active");
+                $("#mnuAWBClubbing").addClass("active");
+                break;
+            case "ManifestScan":
+                $("#tran").addClass("active");
+                $("#mnuManifestScan").addClass("active");
+                break;
+            case "BagReceivedTrans":
+                $("#tran").addClass("active");
+                $("#mnuBagReceivedTrans").addClass("active");
+                break;
+            case "RunNo_Entry":
+                $("#tran").addClass("active");
+                $("#mnuRunNo_Entry").addClass("active");
+                break;
+            case "PickUpCourier":
+                $("#tran").addClass("active");
+                $("#mnuPickUpCourier").addClass("active");
+                break;
+            case "CostEntry":
+                $("#tran").addClass("active");
+                $("#mnuCostEntry").addClass("active");
+                break;
+            case "Transfer_RunNo":
+                $("#tran").addClass("active");
+                $("#mnuTransfer_RunNo").addClass("active");
+                break;
+            case "OrderEntry":
+                $("#tran").addClass("active");
+                $("#mnuOrderEntry").addClass("active");
+                break;
+            case "CustomEntry":
+                $("#tran").addClass("active");
+                $("#mnuCustomEntry").addClass("active");
+                break;
+            case "ManifestView":
+                $("#tran").addClass("active");
+                $("#mnuManifestView").addClass("active");
+                break;
+            case "DrsScan":
+                $("#tran").addClass("active");
+                $("#mnuDrsScan").addClass("active");
+                break;
+            //OutScan
+            case "SplitAWB":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuSplitAWB").addClass("active");
+                break;
+            case "IndentEntry":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuIndentEntry").addClass("active");
+                break;
+            case "Xp_OBCAwbEntry":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuXp_OBCAwbEntry").addClass("active");
+                break;
+            case "OBCBillEntry":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuOBCBill").addClass("active");
+                break;
+            case "ConnectionMani":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuConnMani").addClass("active");
+                break;
+            case "EWayTransit":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuEwayTransit").addClass("active");
+                break;
+            case "RTOEntry":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuRTOEntry").addClass("active");
+                break;
+            case "VendorReco":
+                $("#tran").addClass("active");
+                $("#mnuoutscan").addClass("active");
+                $("#mnuVendorReco").addClass("active");
+                break;
+
+                ///Tracking/Delivery
+            case "AwbQuery":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuAwbQuery").addClass("active");
+                break;
+            case "Xp_EntryForwarding":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuEntryForwarding").addClass("active");
+                break;
+            case "Xp_ShipmentProgress":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuShipmentProgress").addClass("active");
+                break;
+            case "KycTracking":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuKycTracking").addClass("active");
+                break;
+            case "ComplaintReg":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuComplainreg").addClass("active");
+                break;
+            case "UpdateRecord":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuUpdateRec").addClass("active");
+                break;
+            case "JobAllocation":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuJobAllocation").addClass("active");
+                break;
+            case "RTOItem":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuRTOItem").addClass("active");
+                break;
+            case "PodDispatch":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnuPodDispatch").addClass("active");
+                break;
+            case "Xp_POD_Drs":
+                $("#tran").addClass("active");
+                $("#mnuTrackDeliv").addClass("active");
+                $("#mnupoddrds").addClass("active");
+                break;
+            case "RefAwbEntry":
+                $("#tran").addClass("active");
+                $("#mnuRefAWBEntry").addClass("active");
+                break;
+            case "ShipEntryScan":
+                $("#tran").addClass("active");
+                $("#mnuRefScanEntry").addClass("active");
+                break;
+                //Stock
+            case "ItemStockInwardMaster":
+                $("#tran").addClass("active");
+                $("#mnustock").addClass("active");
+                $("#mnuItemStockInward").addClass("active");
+                break;
+            case "ItemStockOutwardMaster":
+                $("#tran").addClass("active");
+                $("#mnustock").addClass("active");
+                $("#mnuItemStockOutward").addClass("active");
+                break;
+            case "StockInward":
+                $("#tran").addClass("active");
+                $("#mnustock").addClass("active");
+                $("#mnuStockInward").addClass("active");
+                break;
+            case "StockOutward":
+                $("#tran").addClass("active");
+                $("#mnustock").addClass("active");
+                $("#mnuStockOutward").addClass("active");
+                break;
+                ///Receipt / Expense
+            case "Xp_Expense_Authorize":
+                $("#tran").addClass("active");
+                $("#mnurecpexpense").addClass("active");
+                $("#mnuExpAuthorize").addClass("active");
+                break;
+            case "ReceiptEntry":
+                $("#tran").addClass("active");
+                $("#mnurecpexpense").addClass("active");
+                $("#mnuRcpEntry").addClass("active");
+                break;
+            case "PaymentEntry":
+                $("#tran").addClass("active");
+                $("#mnurecpexpense").addClass("active");
+                $("#mnuPayEntry").addClass("active");
+                break;
+            case "ExpanseEntry":
+                $("#tran").addClass("active");
+                $("#mnurecpexpense").addClass("active");
+                $("#mnuExpanseEntry").addClass("active");
+                break;
+            case "Debit":
+                $("#tran").addClass("active");
+                $("#mnurecpexpense").addClass("active");
+                $("#mnuDebitEntry").addClass("active");
+                break;
+            case "CreditNote":
+                $("#tran").addClass("active");
+                $("#mnurecpexpense").addClass("active");
+                $("#mnuCreditNote").addClass("active");
+                break;
+            //BulkImport
+            case "PODExcelView":
+                $("#tran").addClass("active");
+                $("#mnuBulkImport").addClass("active");
+                $("#mnuPODExcelView").addClass("active");
+                break;
+            case "MISView":
+                $("#tran").addClass("active");
+                $("#mnuBulkImport").addClass("active");
+                $("#mnuMISView").addClass("active");
+                break;
+                ///Octroi
+            case "FreeFormInvoice":
+                $("#tran").addClass("active");
+                $("#mnuOctroiFreeForm").addClass("active");
+                $("#mnuFreeFormInv").addClass("active");
+                break;
+            case "PerformaInvoice":
+                $("#tran").addClass("active");
+                $("#mnuOctroiFreeForm").addClass("active");
+                $("#mnuPerformaInv").addClass("active");
+                break;
+                //COD
+            case "CodSetup":
+                $("#tran").addClass("active");
+                $("#mnuCODReceipt").addClass("active");
+                $("#mnuCodSetup").addClass("active");
+                break;
+            case "CodCollectionEntry":
+                $("#tran").addClass("active");
+                $("#mnuCODReceipt").addClass("active");
+                $("#mnuCodCollection").addClass("active");
+                break;
+            case "CodDeposit":
+                $("#tran").addClass("active");
+                $("#mnuCODReceipt").addClass("active");
+                $("#mnuCodDeposit").addClass("active");
+                break;
+            case "CODConfirmations":
+                $("#tran").addClass("active");
+                $("#mnuCODReceipt").addClass("active");
+                $("#mnuCODConfirmations").addClass("active");
+                break;
+            case "Xp_CODPayment":
+                $("#tran").addClass("active");
+                $("#mnuCODReceipt").addClass("active");
+                $("#mnuXp_CODPayment").addClass("active");
+                break;
+                //RateCompare
+            case "VendorRateCompare":
+                $("#tran").addClass("active");
+                $("#mnuRateCompare").addClass("active");
+                $("#mnuVendorRateCompare").addClass("active");
+                break;
+            //Document
+            case "InvoiceGen":
+                $("#mnuDocument").addClass("active");
+                $("#mnuInvoiceGen").addClass("active");
+                break;
+            case "InvoicePrint":
+                $("#mnuDocument").addClass("active");
+                $("#mnuInvoicePrint").addClass("active");
+                break;
+            case "WhInvoice":
+                $("#mnuDocument").addClass("active");
+                $("#mnuWhInvoice").addClass("active");
+                break;
+            case "InvoiceSummary":
+                $("#mnuDocument").addClass("active");
+                $("#mnuInvoiceSummary").addClass("active");
+                break;
+            case "InvoiceLock":
+                $("#mnuDocument").addClass("active");
+                $("#mnuInvoiceLock").addClass("active");
+                break;
+            ///Reports
+            case "StatReport":
+                switch (submenu) {
+                    case "OperationReport":
+                        $("#report").addClass("active");
+                        $("#mnuoperreport").addClass("active");
+                        break;
+                    case "StatementReport":
+                        $("#report").addClass("active");
+                        $("#mnustatreport").addClass("active");
+                        break;
+                    case "StatReport":
+                        $("#report").addClass("active");
+                        $("#mnuAWBrepo").addClass("active");
+                        break;
+                }
+                break;
+            case "ScanReport":
+                $("#report").addClass("active");
+                $("#mnuScanRepo").addClass("active");
+                break;
+            case "ARReport":
+                $("#report").addClass("active");
+                $("#mnuARRepo").addClass("active");
+                break;
+                //Utility
+            case "ManifestAPI":
+                $("#utility").addClass("active");
+                $("#mnuManiAPI").addClass("active");
+                break;
+            case "DeliveryAPI":
+                $("#utility").addClass("active");
+                $("#mnuDeliveryAPI").addClass("active");
+                break;
+            case "RAteODAAPI":
+                $("#utility").addClass("active");
+                $("#mnuRAteODAAPI").addClass("active");
+                break;
+            case "CustLabel":
+                $("#utility").addClass("active");
+                $("#mnuCustLabel").addClass("active");
+                break;
+            case "ServiceablePincode":
+                $("#utility").addClass("active");
+                $("#mnuServicebalePincode").addClass("active");
+                break;
+            case "Shipment_Log":
+                $("#utility").addClass("active");
+                $("#mnuShipmentlog").addClass("active");
+                break;
+            case "NewsMast":
+                $("#utility").addClass("active");
+                $("#mnuNewsMaster").addClass("active");
+                break;
+            case "MACMaster":
+                $("#utility").addClass("active");
+                $("#mnuMacMaster").addClass("active");
+                break;
+                //User
+            case "UserSetup":
+                $("#utility").addClass("active");
+                $("#mnuUsers").addClass("active");
+                $("#mnuUserSetup").addClass("active");
+                break;
+            case "AccessRights":
+                $("#utility").addClass("active");
+                $("#mnuUsers").addClass("active");
+                $("#mnuAccessRights").addClass("active");
+                break;
+            //Excel
+            case "AWBMerging":
+                $("#utility").addClass("active");
+                $("#mnuExcelImport").addClass("active");
+                $("#mnuAWBMerging").addClass("active");
+                break;
+            case "VendorAWBImport":
+                $("#utility").addClass("active");
+                $("#mnuExcelImport").addClass("active");
+                $("#mnuVendorAWBImport").addClass("active");
+                break;
+            case "PODMerging":
+                $("#utility").addClass("active");
+                $("#mnuExcelImport").addClass("active");
+                $("#mnuPODMerge").addClass("active");
+                break;
+            case "EntryUpdate":
+                $("#utility").addClass("active");
+                $("#mnuExcelImport").addClass("active");
+                $("#mnudataupdation").addClass("active");
+                break;
+            case "ForwardMerging":
+                $("#utility").addClass("active");
+                $("#mnuExcelImport").addClass("active");
+                $("#mnuForwardMerging").addClass("active");
+                break;
+            case "Merging":
+                $("#utility").addClass("active");
+                $("#mnuExcelImport").addClass("active");
+                $("#mnuMerging").addClass("active");
+                break;
+                //Tax/Charge set up
+            case "TaxSetup":
+                $("#utility").addClass("active");
+                $("#mnuTaxChargeSetup").addClass("active");
+                $("#mnuTaxSetup").addClass("active");
+                break;
+            case "Setup":
+                $("#utility").addClass("active");
+                $("#mnuTaxChargeSetup").addClass("active");
+                $("#mnuSetup").addClass("active");
+                break;
+                //Rate/Zone Update
+            case "RateUpdate":
+                $("#utility").addClass("active");
+                $("#mnuRateZoneUpdate").addClass("active");
+                $("#mnuRateUpdate").addClass("active");
+                break;
+            case "ZoneUpdate":
+                $("#utility").addClass("active");
+                $("#mnuRateZoneUpdate").addClass("active");
+                $("#mnuZoneUpdate").addClass("active");
+                break;
+            case "UpdateTat":
+                $("#utility").addClass("active");
+                $("#mnuRateZoneUpdate").addClass("active");
+                $("#mnuUpdateTat").addClass("active");
+                break
+
+            case "RateImport":
+                $("#utility").addClass("active");
+                $("#mnuRateZoneUpdate").addClass("active");
+                $("#mnuRateImport").addClass("active");
+                break;
+            case "WebReset":
+                $("#utility").addClass("active");
+                $("#mnuRateZoneUpdate").addClass("active");
+                $("#mnuWebReset").addClass("active");
+                break;
+            case "WebAPICall":
+                $("#utility").addClass("active");
+                $("#mnuRateZoneUpdate").addClass("active");
+                $("#mnuAWBAPI").addClass("active");
+                break;
+            case "bookby":
+                $("#bookby").addClass("active");
+            case "shipper":
+                $("#shipper").addClass("active");
+            case "consignee":
+                $("#consignee").addClass("active");
+            case "custratecompare":
+                $("#custratecompare").addClass("active");
+            case "awbentry":
+                $("#awbentry").addClass("active");
+            case "awbmerg":
+                $("#awbmerg").addClass("active");
+            case "dayend":
+                $("#dayend").addClass("active");
+            case "track":
+                $("#track").addClass("active");
+            case "invprint":
+                $("#invprint").addClass("active");
+        }
+    }
+</script>
+        <!-- sidebar -->
+        <div class="app-content">
+            <!-- start: TOP NAVBAR -->
+            
+
+<style>
+    .navbar .navbar-header .sidebar-mobile-toggler,
+    .navbar .navbar-header .sidebar-mobile-toggler:hover,
+    .navbar .navbar-header .sidebar-mobile-toggler:active,
+    .navbar .navbar-header .sidebar-mobile-toggler:focus, .navbar .navbar-header .sidebar-mobile-toggler:active, .navbar .navbar-header .sidebar-mobile-toggler.active, .navbar .navbar-header .sidebar-mobile-toggler.active:focus, .navbar .navbar-header .sidebar-mobile-toggler:active:focus, .navbar .navbar-header .sidebar-mobile-toggler:active:hover, .navbar .navbar-header .sidebar-mobile-toggler.dropdown-toggle:active:hover {
+        background-color: #1c2a48 !important;
+        border-color: #1c2a48 !important;
+        color: #ffffff !important;
+    }
+
+    .w_custbtn {
+        width: 50% !important;
+    }
+
+    .bookmark-dropbtn {
+        color: #1c2a48 !important;
+        padding: 11px;
+        font-size: 16px;
+        border: none;
+        padding-left: 0px;
+        padding-top: 13px;
+    }
+
+    .ql {
+        color: #ffffff !important;
+        font-weight: bold !important;
+    }
+
+    .custom-quick-links {
+        position: relative !important;
+        display: inline-block !important;
+        right: 0;
+    }
+
+    .bookmark-dropdown-content {
+        display: none;
+        position: absolute;
+        background-color: #f1f1f1;
+        box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+        z-index: 1;
+        background-color: #fff;
+        width: 200px;
+        overflow: auto;
+        max-height: 350px
+    }
+
+        .bookmark-dropdown-content li:hover {
+            background-color: #ddd;
+        }
+
+    .custom-quick-links:hover .bookmark-dropdown-content {
+        display: block;
+    }
+
+    .custom-quick-links ul li {
+        list-style: none;
+        /* margin-left: 10px; */
+        font-weight: bold;
+        /* border: 1px solid #1c2a48; */
+        padding: 8px;
+        border-radius: 0px;
+        color: #1c2a48;
+        cursor: pointer;
+        display: flex;
+        justify-content: flex-start;
+        align-items: center;
+        margin-left: 0px !important;
+        border-bottom: 1px solid #c0c0c085;
+    }
+
+    /*.custom-quick-links:hover .bookmark-dropbtn {
+        background-color: #3e8e41;
+    }*/
+    .custom-quick-links ul {
+        display: block;
+    }
+
+    .bookmark-dropdown-content a {
+        color: black;
+        padding: 0px 0px 0px 5px;
+        text-decoration: none;
+        display: block;
+        font-size: 14px;
+        font-weight: 400;
+        padding-left: 10px;
+    }
+
+    .tgl-btn {
+        font-size: 15px;
+        color: #125775;
+        font-weight: bold;
+    }
+
+    .star {
+        visibility: hidden;
+        font-size: 25px;
+        cursor: pointer;
+        font-size: 30px;
+    }
+
+        .star:before {
+            content: "\2606";
+            position: absolute;
+            visibility: visible;
+            bottom: 16px;
+            right: 1rem;
+            color: #1c2a48;
+        }
+
+        .star:checked:before {
+            content: "\2605";
+            position: absolute;
+            /*top: 21px;*/
+            right: 1rem;
+        }
+
+
+    .star3:checked:before {
+        right: 1rem;
+        /*top: 3px;*/
+    }
+
+
+    .mobQuk {
+        left: auto !important;
+        right: -6rem !important;
+        width: 238px;
+    }
+
+    .ssoui:hover {
+        border-radius: 15px;
+        box-shadow: 0px 0px 5px 2px #00000054;
+        background: #4285f426;
+        color: #000000;
+    }
+
+    .fix-custom-quick-links-3 {
+        justify-content: flex-start;
+        align-items: center;
+        height: 25px;
+        position: absolute;
+        right: 18%;
+        font-size: 7px !important;
+        display: block;
+        top: 20%;
+    }
+
+        .fix-custom-quick-links-3 a {
+            line-height: 12px !important;
+            height: fit-content !important;
+            width: 55px;
+            font-size: 8px;
+            padding: 0 !important;
+            text-wrap: balance;
+        }
+</style>
+<input type="hidden" id="hdnpropertydata" value="False" />
+<input type="hidden" id="HDNAdditionalCustFlag" value="False" /> 
+<input type="text" id="Text1" value="WF696" style="display: none" />
+<header class="navbar navbar-default navbar-static-top">
+    <!-- start: NAVBAR HEADER -->
+    <div class="navbar-header">
+        <a class="pull-left no-radius hidden-md hidden-lg padding-0 btn-navbar sidebar-toggle">
+            <i class="fa fa-bars sidebar-mobile-toggler" data-toggle-class="app-slide-off" data-toggle-target="#app" data-toggle-click-outside="#sidebar"></i>
+        </a>
+        <a class="navbar-brand navbar-logo-li" href="/Dashboard/Dashboard">
+                <img src="/Content/Assets/img/logo1.png" alt="Xpresion" class="img-responsive desktop-logo" style="border-radius: 5px;" />
+                <img src="/Content/Assets/images/favi.png" alt="Xpresion" class="mobile-logo" style="border-radius: 5px;" />
+
+        </a>
+
+        <a class="navbar-brand navbar-brand-collapsed" href="index.html">
+            <img src="/Content/Assets/images/favi.png" alt="Xpresion" class="img-responsive" />
+        </a>
+
+        <div class="btn-group pull-right custom-bell-dropdown">
+            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <i class="fad fa-user"></i>
+            </button>
+            <ul class="dropdown-menu custom-user-menu profile-menu">
+                <li><a disabled>Welcome WF696</a></li>
+                <li><a href="/ChangePass/ChangePass"><i class="fad fa-key margin-right-10"></i>Change Password</a></li>
+                <li style="display:"><a href="/JobQueue/JobQueue" target="_blank"><i class="fad fa-users margin-right-10"></i>Job Queue</a></li>
+                <li><a href="/UserNotification/ViewNotification" style="display:"><i class="fad fa-bell-on margin-right-10"></i>View Notification </a></li>
+                <li style="display:none" ;><a href="/raiseTicket/raiseTicket"><i class="fad fa-ticket margin-right-10"></i>Ticket</a></li>
+                <li><a href="javascript:void(0)" onclick="emptyCacheAndHardReload()"><i class="fad fa-sign-out margin-right-10"></i>Clear Cache</a></li>
+                <li data-toggle="modal" data-target="#healthreport" style="display:none" ;>
+                    <a href="#"><i class="fad fa-medkit margin-right-10"></i>System Health Report </a>
+                </li>
+                <li>
+                    <a href="/CustomerProfile/CustomerProfile"><i class="fad fa-user margin-right-10"></i>View Profile</a>
+                </li>
+                <li role="separator" class="divider"></li>
+                <li><a href="/Login/Logout"><i class="fad fa-sign-out margin-right-10"></i>Logout</a></li>
+            </ul>
+        </div>
+        <div class="btn-group  pull-right custom-bell-dropdown none" style="padding:0 1px; display:none;">
+            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <div class="bell-icon" tabindex="0">
+                    <svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="50px" height="30px" viewBox="0 0 50 30" enable-background="new 0 0 50 30" xml:space="preserve">
+                    <g class="bell-icon__group">
+                    <path class="bell-icon__ball" id="ball" fill-rule="evenodd" stroke-width="1.5" clip-rule="evenodd" fill="none" stroke="#currentColor" stroke-miterlimit="10" d="M28.7,25 c0,1.9-1.7,3.5-3.7,3.5s-3.7-1.6-3.7-3.5s1.7-3.5,3.7-3.5S28.7,23,28.7,25z" />
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                    <path class="bell-icon__shell" id="shell" fill-rule="evenodd" clip-rule="evenodd" fill="#FFFFFF" stroke="#currentColor" stroke-width="2" stroke-miterlimit="10" d="M35.9,21.8c-1.2-0.7-4.1-3-3.4-8.7c0.1-1,0.1-2.1,0-3.1h0c-0.3-4.1-3.9-7.2-8.1-6.9c-3.7,0.3-6.6,3.2-6.9,6.9h0 c-0.1,1-0.1,2.1,0,3.1c0.6,5.7-2.2,8-3.4,8.7c-0.4,0.2-0.6,0.6-0.6,1v1.8c0,0.2,0.2,0.4,0.4,0.4h22.2c0.2,0,0.4-0.2,0.4-0.4v-1.8 C36.5,22.4,36.3,22,35.9,21.8L35.9,21.8z" />
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                        </g>
+                    </svg>
+                    <div class="notification-amount">
+                        <span style="display:none">0</span>
+                    </div>
+                </div>
+            </button>
+            <ul class="dropdown-menu custom-user-menu">
+                <li><a><i class="fad fa-bell margin-right-5"></i>Notification</a></li>
+                <li><a onclick="ViewData('VendorApi')" style="display:none"></a></li>
+                <li><a onclick="ViewData('AutoTran')" style="display:none"></a></li>
+                <li><a onclick="ViewData('AutoEmail')" style="display:none"></a></li>
+            </ul>
+        </div>
+
+        
+        <div class="btn-group pull-right custom-bell-dropdown" style="display:none !important" ;>
+            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <i class="fad fa-link"></i>
+            </button>
+            <ul class="dropdown-menu custom-user-menu custom-mobile-quick-links">
+                <li id="ShipEntry"><a href="/ShipEntry/ShipEntry"><i class="fad fa-shipping-timed margin-right-5"></i>AWB Entry</a></li>
+                <li id="ManifestScan"><a href="/ManifestScan/ManifestScan"><i class="fad fa-sort-shapes-up-alt margin-right-5"></i>Manifest</a></li>
+                <li id="DrsScan"><a href="/DrsScan/DrsScan"><i class="fad fa-file-spreadsheet margin-right-5"></i>DRS Scan</a></li>
+                <li id="RateUpdate"><a href="/RateUpdate/RateUpdate"><i class="fad fa-money-check-edit-alt margin-right-5"></i>Rate Update</a></li>
+                <li id="RateImport"><a href="/RateImport/RateImport"><i class="fad fa-file-invoice-dollar margin-right-5"></i>Rate Import</a></li>
+                <li id="MstCutomer"><a href="/MstCutomer/MstCutomer"><i class="fad fa-user-crown margin-right-5"></i>Customer Master</a></li>
+            </ul>
+        </div>
+        <div class="btn-group pull-right custom-bell-dropdown" style="display:none !important" ;>
+            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <i class="fa fa-external-link" aria-hidden="true"></i>
+            </button>
+            <ul class="dropdown-menu custom-user-menu custom-mobile-quick-links bookmark-dropdown-content mobQuk" id="QuickLinkM"></ul>
+        </div>
+
+        
+        <div class="btn-group fix-custom-quick-links-3" style="display:flex">
+            <a class="btn btn-sm btn-success" id="btnLimit1" data-toggle="tooltip" data-html="true" data-original-title="" title="">
+                Limit: 0
+            </a>
+            <a class="btn btn-sm btn-warning " id="btnUsed1" data-toggle="tooltip" data-html="true" data-original-title="" title="">
+                Used: 0
+            </a>
+            <a class="btn btn-sm btn-danger" id="btnBalance1" data-toggle="tooltip" data-html="true" data-original-title="" title="">
+                Balance: 0
+            </a>
+        </div>
+        
+        <div class="btn-group pull-right custom-bell-dropdown">
+            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                <i class="fa fa-info-circle fa-lg"></i>
+            </button>
+            <ul class="dropdown-menu animated pull-down fadeInDown">
+                <li style="display:none">
+                    <a data-toggle="modal" data-target="#help-modal" onclick="getPDF()">
+                        <img style="width:21px; margin-right:10px;" src="https://cdn-icons-png.flaticon.com/512/3867/3867746.png" />
+                        <span>Help</span>
+                    </a>
+                </li>
+                <li style="display:none">
+                    <a data-toggle="modal" data-target="#faq-modal" onclick="getPDF()">
+                        <img style="width:22px; margin-right:10px;" src="/Content/Assets/images/faq-icon.png">
+                        <span>FAQ</span>
+                    </a>
+                </li>
+                <li style="display:none">
+                    <a data-toggle="modal" data-target="#whatsnew-modal" onclick="getWhatsnewFeatureData()">
+                        <img style="width:22px; margin-right:10px;" src="/Content/Assets/images/newFeature.png">
+                        <span>What's New?</span>
+                    </a>
+                </li>
+            </ul>
+        </div>
+
+    </div>
+
+    <!-- end: NAVBAR HEADER -->
+    <!-- start: NAVBAR COLLAPSE -->
+    <div class="navbar-collapse collapse">
+        <ul class="nav navbar-left hidden-sm hidden-xs">
+            <li class="sidebar-toggler-wrapper" style="background: #1c2a48;">
+                <div>
+                    <button href="javascript:void(0)" class="sidebar-toggler visible-md visible-lg">
+                        <i class="fa fa-bars custom-bar" style="font-size: 22px; color: #fff"></i>
+                    </button>
+                </div>
+            </li>
+            <li class="navbar-logo-li">
+                    <img src="/Content/Assets/img/logo1.png" alt="Xpresion" class="img-responsive img-responsive1 desktop-logo" style="border-radius: 5px;" />
+            </li>
+            <li>
+                <a class="toggle-fullscreen"><i class="fa fa-expand expand-off"></i><i class="fa fa-compress expand-on"></i></a>
+            </li>
+
+            <li class="custom-header">
+                Home
+            </li>
+            <li class="custom-header custom-header2" style="color: #0020d4;">
+                APIDoc
+            </li>
+            <li class="custom-header">
+                <input type="text" onkeydown="headerSearchAWB(event.keyCode,`Customer`)" class="form-control" id="awbTracking" placeholder="Tracking">
+                <a onclick="headerSearchAWB(13,`Customer`)" id="search" style="cursor: pointer; width: 1px" data-toggle="modal" data-placement="top" title="search"><i style="color:#fff !important" class="fa fa-search fa_help"></i></a>
+            </li>
+        </ul>
+
+        <ul class="nav navbar-right" style="height: auto; position: absolute; top: 0px; right: 0px;">
+            <li class="dropdown">
+                <div class="fix-custom-quick-links"
+                     style="display:none !important">
+
+                    
+                   
+                    
+                    
+                    
+                    <ul style="border: 2px solid #1c2a48;border-radius: 20px;">
+                        <li style="display:none !important"><a href="/ShipEntry/ShipEntry" data-toggle="tooltip" data-placement="bottom" data-original-title="AWB Entry"><i class="fad fa-shipping-timed margin-right-5"></i></a></li>
+                        <li style="display:none !important"><a href="/ManifestScan/ManifestScan" data-toggle="tooltip" data-placement="bottom" data-original-title="Manifest"><i class="fad fa-sort-shapes-up-alt margin-right-5"></i></a></li>
+                        <li style="display:none !important"><a href="/DrsScan/DrsScan" data-toggle="tooltip" data-placement="bottom" data-original-title="DRS Scan"><i class="fad fa-file-spreadsheet margin-right-5"></i></a></li>
+                        <li style="display:none !important"><a href="/RateUpdate/RateUpdate" data-toggle="tooltip" data-placement="bottom" data-original-title="Rate Update"><i class="fad fa-money-check-edit-alt margin-right-5"></i></a></li>
+                        <li style="display:none !important"><a href="/RateImport/RateImport" data-toggle="tooltip" data-placement="bottom" data-original-title="Rate Import"><i class="fad fa-file-invoice-dollar margin-right-5"></i></a></li>
+                        <li style="display:none !important"><a href="/MstCutomer/MstCutomer" data-toggle="tooltip" data-placement="bottom" data-original-title="Customer Master"><i class="fad fa-user-crown margin-right-5"></i></a></li>
+                        <li style="display:none !important"><a href="/BagReceivedTrans/BagReceivedTrans" data-toggle="tooltip" data-placement="bottom" data-original-title="Manifest In Scan"><i class="fad fa-exchange margin-right-5"></i></a></li>
+                    </ul>
+                </div>
+
+                <div class="custom-quick-links" style="display:none !important; padding-right: 22px;">
+                    <input type="checkbox" name="addremoveWL2" id="addremoveWL2" class="star star3" onclick="AddBookMark()" data-toggle="tooltip" data-placement="bottom" />
+                    
+                </div>
+                <div class="custom-quick-links" style="display:none !important">
+                    <i class="fa fa-link bookmark-dropbtn" aria-hidden="true"></i>
+                    
+                    <div class="bookmark-dropdown-content" id="QuickLinkD">
+                    </div>
+                </div>
+                <div class="btn-group pull-right fix-custom-quick-links" id="btnGroupBalance" style="display:flex">
+                    <a class="btn btn-sm btn-success w_custbtn" id="btnLimit" data-toggle="tooltip" data-html="true" data-original-title="" title="">
+                        Limit: 0
+                    </a>
+                    <a class="btn btn-sm btn-warning w_custbtn" id="btnUsed" data-toggle="tooltip" data-html="true" data-original-title="" title="">
+                        Used: 0
+                    </a>
+                    <a class="btn btn-sm btn-danger w_custbtn" id="btnBalance" data-toggle="tooltip" data-html="true" data-original-title="" title="">
+                        Balance: 0
+                    </a>
+                </div>
+
+            </li>
+            <li class="dropdown" style="padding:0 1px; display:none;">
+                <span class="badge bell_badge" style="display:none">0</span>
+                <a class="dropdown-toggle nav-wrapper" data-toggle="dropdown">
+                    <span class="fad fa-bell" style="font-size: 18px !important;"></span>
+                </a>
+                <ul class="dropdown-menu animated pull-right fadeInRight">
+
+                    <li><a onclick="ViewData('VendorApi')" style="display:none"></a></li>
+                    <li class="divider"></li>
+                    <li><a onclick="ViewData('AutoTran')" style="display:none"></a></li>
+                    <li class="divider"></li>
+                    <li><a onclick="ViewData('AutoEmail')" style="display:none"></a></li>
+                </ul>
+            </li>
+
+            
+
+            
+            <li class="dropdown" style="display:none">
+                <a class="dropdown-toggle " data-toggle="dropdown">
+                    <span class="fa fa-info-circle" style="font-size:20px; padding-top:12px;"></span>
+                    <span class="fa fa-caret-down"></span>
+                </a>
+                <ul class="dropdown-menu animated pull-down fadeInDown">
+                    <li style="display:none">
+                        <a data-toggle="modal" data-target="#help-modal" onclick="getPDF('HELP')">
+                            <img style="width:21px;" src="https://cdn-icons-png.flaticon.com/512/3867/3867746.png" />
+                            <span>Help</span>
+                        </a>
+                    </li>
+                    <li style="display:none">
+                        <a data-toggle="modal" data-target="#faq-modal" onclick="getPDF('FAQ')">
+                            <img style="width:22px;" src="/Content/Assets/images/faq-icon.png">
+                            <span>FAQ</span>
+                        </a>
+                    </li>
+                    <li style="display:none">
+                        <a data-toggle="modal" data-target="#whatsnew-modal" onclick="getWhatsnewFeatureData()">
+                            <img style="width:22px;" src="/Content/Assets/images/newFeature.png">
+                            <span>What's New?</span>
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
+            <li class="dropdown">
+                <a class="dropdown-toggle nav-user-wrapper" data-toggle="dropdown">
+                    <span class="fad fa-user custom-user"></span>
+                    &nbsp;<span class="media-heading">Welcome WF696</span>
+                    <span class="fa fa-caret-down"></span>
+                </a>
+
+                <ul class="dropdown-menu animated pull-right fadeInRight">
+                    
+                    <li>
+                        <a href="/ChangePass/ChangePass"><i class="fad fa-key margin-right-10"></i>Change Password </a>
+                    </li>
+                        <li>
+                            <a href="/UserNotification/ViewNotification"><i class="fad fa-bell-on margin-right-10"></i>View Notification </a>
+                        </li>
+
+                    <li style="display:none" ;>
+                        <a href="/raiseTicket/raiseTicket"><i class="fad fa-ticket margin-right-10"></i>Tickets</a>
+                    </li>
+                    <li style="display:">
+                        <a href="/JobQueue/JobQueue" target="_blank"><i class="fad fa-users margin-right-10"></i>Job Queue</a>
+                    </li>
+                    <li><a href="javascript:void(0)" onclick="emptyCacheAndHardReload()"><i class="fad fa-sync margin-right-10"></i>Clear Cache</a></li>
+
+                    <li data-toggle="modal" data-target="#healthreport" style="display:none" ;>
+                        <a href="#"><i class="fad fa-medkit margin-right-10"></i>System Health Report </a>
+                    </li>
+                    <li style="display:">
+                        <a href="/CustomerProfile/CustomerProfile"><i class="fad fa-user margin-right-10"></i>View Profile</a>
+                    </li>
+                    <li class="divider"></li>
+                    <li>
+                        <a href="/Login/Logout"><i class="fad fa-sign-out margin-right-10"></i>Log Out </a>
+                    </li>
+                </ul>
+            </li>
+            <li class="dropdown" style="display:none">
+                <a class="dropdown-toggle nav-user-wrapper" data-toggle="dropdown" onclick="FillSSODropdown()">
+                    <img src="/Content/Assets/images/AppsIcons.png" />
+                </a>
+                <ul class="dropdown-menu animated pull-right bounceIn" style="width: 260px;    border-radius: 10px;">
+                    <div style="display: inline-block;" class="ssoUlLi">
+                    </div>
+                </ul>
+            </li>
+        </ul>
+
+        <div class="close-handle visible-xs-block menu-toggler" data-toggle="collapse" href=".navbar-collapse">
+            <div class="arrow-left"></div>
+            <div class="arrow-right"></div>
+        </div>
+    </div>
+</header>
+
+<script type="text/javascript">
+
+    $(document).ready(function () {
+
+        if ('c' == "c") {
+            GetCreditResponseMaster();
+        }
+    });
+
+    $(".sidebar-toggler").click();
+
+    function ViewData(obj) {
+        if (obj == "VendorApi") {
+            //var type = VendorApiData
+            window.location.href = "/Notification/Notification?VendorApiData";
+        }
+        if (obj == "AutoTran") {
+            window.location.href = "/Notification/Notification?AutoTranData";
+        }
+        if (obj == "AutoEmail") {
+            window.location.href = "/Notification/Notification?AutoEmailData ";
+        }
+    }
+
+    function GetCreditResponseMaster() {
+        //url: "/ShipEntry/GetCreditControlData",
+        $.ajax({
+            type: "Post",
+            url: "/Dashboard/GetCreditControlData",
+            contentType: "application/json; charset=utf-8",
+            dataType: "Json",
+            success: function (data) {
+                if (data != null) {
+                    $("#btnBalance").text("Balance: " + data.closBal);
+                    $("#btnLimit").text("Limit: " + data.creditpct);
+                    $("#btnUsed").text("Used: " + data.contAmt);
+                    $("#btnBalance1").text("Balance: " + data.closBal);
+                    $("#btnLimit1").text("Limit: " + data.creditpct);
+                    $("#btnUsed1").text("Used: " + data.contAmt);
+                }
+            }
+        });
+    }
+
+    function headerSearchAWB(e, type,Wtype="") {
+        if (e == 13) {
+            var awbno = $("#awbTracking").val().trim();
+            if (awbno == "") {
+                toastr.error("Please enter AWB No. for search");
+                return false;
+            } else {
+                if (type == "Admin") {
+                    $("#awbTracking").val("")
+                    if ($("#hdnpropertydata").val().toLowerCase() == "true") {
+                        if ($("#HDNAdditionalCustFlag").val().toLowerCase() == "true" || Wtype=="New") {
+                            window.open(`/AwbQuery1/AwbQuery1?AWBNo=${awbno}`, '_blank');
+                        }
+                        else {
+                            window.open(`/AwbQuery1/AwbQuery1?AWBNo=${awbno}`, '_self');
+                        }
+                    }
+                    else {
+                        if ($("#HDNAdditionalCustFlag").val().toLowerCase() == "true" || Wtype == "New") {
+                            window.open(`/AwbQuery/AwbQuery?AWBNo=${awbno}`, '_blank');
+                        }
+                        else {
+                            window.open(`/AwbQuery/AwbQuery?AWBNo=${awbno}`, '_self');
+                        }
+                    }
+                }
+                else {
+                    $("#awbTracking").val("")
+                    window.open(`/Track/Track?AWBNo=${awbno}`, '_blank');
+                }
+
+
+                //$.ajax({
+                //    type: "GET",
+                //    url: "/ShipEntry/CheckAwbExistance",
+                //    contentType: "application/json; charset=utf-8",
+                //    dataType: "Json",
+                //    data: { AWBNO: awbno, type: "A" },
+                //    success: function (data) {
+                //        if (data != "") {
+                //            toastr.error(data);
+                //            //window.location.href = "/ShipEntry/ShipEntry";
+                //            return false;
+                //        }
+                //        else {
+                //            if (type == "Admin") window.location.href = `/AwbQuery/AwbQuery?AWBNo=${awbno}`;
+                //            else window.location.href = `/Track/Track?AWBNo=${awbno}`;
+                //        }
+                //    }
+                //});
+            }
+        }
+    }
+
+    function emptyCacheAndHardReload() {
+        caches.delete("v1.0::CacheFirstSafe");
+        location.reload(true);
+    }
+
+    var ssoarray = [];
+    function FillSSODropdown()
+    {
+        $.ajax({
+            type: "Post",
+            url: "/Login/populatessoList",
+            contentType: "application/json; charset=utf-8",
+            dataType: "Json",
+            success: function (data) {
+                if (data != null) {
+                    if (data.length > 0)
+                    {
+                        ssoarray = data;
+                        var menulist = "";
+                        var listmenus = "";
+                        for (var t = 0; t < data.length; t++){
+                            if (data[t].APPLICATION != "XPRESION") {
+                                listmenus += "<li style='padding: 10px 20px;display: inline-block;float: left;'> " +
+                                `<div class='ssoui' style='display:grid;padding:10px;cursor: pointer;'  onclick='OpenSSOURL("${data[t].APPLICATION}")'><img src="/Content/Assets/images/${data[t].ImageUrl}"  style='width: 35px;margin: auto;' />`+
+                                "<span class='center pt-1' style='font-weight: bold;'>"+data[t].APPLICATION+"</span></div></li>";
+                            }
+                        }
+                        $(".ssoUlLi").html(listmenus);
+
+
+                    }
+                }
+            }
+        });
+
+
+    }
+
+    function OpenSSOURL(name)
+    {
+        var object = ssoarray.filter(el => el.APPLICATION == name);
+        window.open('/Login/OpenNewSSOUrl?URL=' + object[0].APPLICATIONURL + '&ApplicationType='+ object[0].APPLICATIONTYPE , '_blank');
+    }
+</script>
+
+            <!-- end: TOP NAVBAR -->
+            <!--  Page will display -->
+            <div class="main-content">
+                <span id="loading">
+                    <img class="loading-image" src="/Content/Assets/img/spinner.gif" height="100" />
+                </span>
+                
+                <div style="background: #ececec" class="col-sm-12 col-xs-12 custom-notification">
+                    <div>
+                        <marquee behavior="scroll" direction="left" style="color: red !important;">
+                           
+19/11/2026  November Month 1st Invoice Generated from period 01-11-2026 to 15-11-2026. Download from your login portal.                                <a type="button" href="/UserNotification/ViewNotification" target="_blank" style="color: blue;"> View More</a>
+                        </marquee>
+                    </div>
+                </div>
+
+                <div class="wrap-content container background" id="container">
+                    
+                    <div class="custom-breadcrumbs">
+                        <div class="dynamic-col padding-0">
+                            <div class="bcca-breadcrumb">
+                                        <div class="bcca-breadcrumb-item"><a href="/Dashboard/Dashboard">Home</a></div>
+                                            <div class="bcca-breadcrumb-item">Master</div>
+                                            <div class="bcca-breadcrumb-item">Transaction</div>
+                                            <div class="bcca-breadcrumb-item">APIDoc</div>
+
+                            </div>
+                        </div>
+                    </div>
+                    
+
+
+<style>
+    #Title {
+        color: #1c2a48 !important;
+    }
+
+    .acc__header {
+        padding: 8px 10px;
+        background: #ddd;
+    }
+
+    .accordion {
+        width: 100%;
+        padding: 0px 0px 0px 15px;
+        background: #FFF;
+        -webkit-border-radius: 4px;
+        -moz-border-radius: 4px;
+        border-radius: 4px;
+    }
+
+        .accordion .accordion-head {
+            /* box-shadow: 0px 0px 6px 2px rgb(38 38 38 / 10%); */
+            position: relative;
+            transition: all .25s ease;
+            /* border-left: 5px solid #1c2a48; */
+            margin: 15px 0px;
+        }
+
+    .border-clas {
+        border: 3px solid #1c2a48;
+        border-radius: 8px;
+    }
+
+    .A_description {
+        color: #1c2a48;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 1.3px;
+        cursor: pointer;
+    }
+
+    .acc__description {
+        overflow-wrap: break-word;
+        padding-right: 5px;
+        max-height: 600px;
+        overflow-y: scroll;
+        color: #000000;
+        font-size: 15px;
+        /*transition: all .4s ease;*/
+    }
+
+
+    /*.acc__description :focus {
+        transition: all .4s ease;
+     }*/
+    .copy {
+        /*text-align-last: end !important;*/
+        color: #000000;
+    }
+
+    .li-name {
+        box-shadow: none !important;
+        cursor: pointer;
+        color: #000000;
+        font-size: 16px;
+        font-weight: 800;
+        border-radius: 0.25rem;
+        position: relative;
+        transition: all .4s ease;
+        border-left: 5px solid #1c2a48;
+        margin: 7px 10px;
+    }
+
+    .li-background {
+        background: #1c2a48;
+    }
+
+    .side-panel {
+        background: #dddddd94;
+        height: 100% !important;
+        min-height: 100vh;
+        padding-right: 0px !important;
+        /*position:fixed;*/
+    }
+
+    .li-active-li {
+        /* box-shadow: 0px 0px 6px 2px #26262675; */
+        border-radius: 0.25rem;
+        position: relative;
+        transition: all .25s ease;
+        border-left: 5px solid #1c2a48;
+        margin: 7px 10px;
+    }
+
+    .divcopy {
+        background-color: #f5f5f5;
+        padding: 12.5px;
+        position: absolute;
+        right: 0;
+        font-size: 16px;
+        margin: 0px 8px;
+    }
+
+    .copy {
+        color: #1c2a48;
+        font-size: 16px;
+    }
+
+    .APIname {
+        cursor: pointer;
+    }
+
+    .accordion .link {
+        /*position: relative;*/
+        transition: all .4s ease;
+    }
+
+    .fieldapi {
+        padding: 0px;
+        margin: 0;
+    }
+
+    .APItable {
+        max-height: 600px;
+        overflow-y: scroll;
+    }
+
+        .APItable table {
+            border-collapse: collapse;
+            max-width: 100%;
+        }
+
+            .APItable table td {
+                word-wrap: break-word;
+            }
+
+    .tablemenu {
+        margin: 2px;
+        padding: 20px;
+        box-shadow: 0.01px 0.01px 6px 0.1px inset #1c2a48;
+    }
+
+    .head-area {
+        box-shadow: 1px 1px 1px 1px #908f95;
+    }
+
+    .highlightRow {
+        font-size: large;
+    }
+
+    .text-wrap {
+        white-space: normal;
+    }
+
+    #APItable1 tbody > tr > td {
+        word-break: break-word;
+        vertical-align: top;
+        white-space: normal;
+    }
+</style>
+
+<input id="file" name="file" type="hidden" value="" />
+
+<input id="type" name="type" type="hidden" value="" />
+
+<input type="hidden" id="SessionCustCode" value=" WF696" />
+<input type="hidden" id="SessionCustName" value=" M/S MURTHY ENTERPRISES" />
+<input type="hidden" id="SHIPPINGAPIALL" value="FALSE" />
+
+<div class="col-sm-12 col-md-12 col-lg-12 padding-left-right-0">
+    <div id="isPanelFullScreen" class="panel-fullscreen">
+        
+
+        <div class="">
+            <div class=" radius-10 head-area bg-grey padding-5 " id="ShowShipTrack">
+                <div class="list-inline" id="modle" style="padding: 8px 7px 7px 7px;">
+                    <span class="margin-bottom-5 margin-5 ShipMainMenu " data-value="Shipment API" id="ShipMainMenu" onclick="binddata('ship')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname" id="ShipMainAPIname">Shiping API</span>
+                    </span>
+
+                    <span class="margin-bottom-5 margin-5 ShipMainMenu  display-none" data-value="Shipment API" id="ShipingAPIInternational" onclick="binddata('ship')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">ShipingAPI International</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5 ShipMainMenu  display-none" data-value="Shipment API" id="ShipingAPIDomestic" onclick="binddata('shipdom')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">ShipingAPI Domestic</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5 ShipMainMenu  display-none" data-value="Shipment API" id="ShipingAPIImport" onclick="binddata('shipImport')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">ShipingAPI Import</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5" data-value="Tracking API" id="TrackMainMenu" onclick="binddata('Track')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">Tracking API</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5 display-none" id="WEBHOOK" onclick="binddata('WEBHOOK')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">Webhook</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5" data-value="Cancel API" id="CancelAPIMainMenu" onclick="binddata('CancelAPI')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">AWB Void API</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5" data-value="PrintAWB API" id="PrintAWBMainMenu" onclick="binddata('PrintAWB')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">PrintAWB</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5  display-none" data-value="Login API" id="LoginMainMenu" onclick="binddata('Login')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">Login</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5  display-none" data-value="Destination API" id="DestinationMainMenu" onclick="binddata('Destination')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">Destination</span>
+                    </span>
+                    <span class="margin-bottom-5 margin-5  display-none" data-value="Performa API" id="PerformaMainMenu" onclick="binddata('Performa')">
+                        <i class="fa fa-arrow-circle-down padding-horizontal-5"></i>
+                        <span class="APIname">Performa API</span>
+                    </span>
+                </div>
+            </div>
+
+            <div class="col-sm-12 col-lg-12 col-md-12 fieldapi" id="fieldShip">
+                
+
+                <div class="col-sm-12 col-lg-7 col-md-7 w-100 fieldapi padding-20">
+                    <div class="accordion">
+                        <div class="accordion-head open">
+                            <div class="link acc__header A_description border-clas" id="ShipURL">URL : <span class="A_description" id="ShipURLDtl"></span></div>
+                        </div>
+                        <div class="accordion-head open">
+                            <div class="link acc__header A_description li-background " id="ShipRqst" onclick="opendesc(this)">
+                                <div class="d-flex justify-content-between align-content-center">
+                                    <div class="text-white"> Request</div>
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="padding-right-10">
+                                            <i class="fa fa-chevron-down text-white"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="submnu padding-0">
+                                <div class="divcopy border-bottom-0" id="showcopy"><i class="fa fa-copy copy text-end  " data-toggle="tooltip" data-placement="top" autocomplete="off" data-original-title="Copy" onclick='copy(this)'></i></div>
+                                <pre class="acc__description border-top-0" id="ShipRqstDtl"></pre>
+                            </div>
+                        </div>
+                        <div class="accordion-head open">
+                            <div class="link acc__header A_description li-background" id="ShipRep" onclick="opendesc(this)">
+                                <div class="d-flex justify-content-between align-content-center">
+                                    <div class="text-white"> Response</div>
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="padding-right-10">
+                                            <i class="fa fa-chevron-down text-white"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="submnu padding-0">
+                                <div class="divcopy border-bottom-0"><i class="fa fa-copy copy text-end " data-toggle="tooltip" data-placement="top" autocomplete="off" data-original-title="Copy" onclick='copy(this)'></i></div>
+                                <pre class="acc__description" id="ShipRespDtl"></pre>
+                            </div>
+                        </div>
+
+                        <div class="accordion-head open">
+                            <div class="link acc__header A_description li-background" id="Shipcurl" onclick="opendesc(this)">
+                                <div class="d-flex justify-content-between align-content-center">
+                                    <div class="text-white"> Curl</div>
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="padding-right-10">
+                                            <i class="fa fa-chevron-down text-white"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="submnu  padding-0">
+                                <div class="divcopy border-bottom-0"><i class="fa fa-copy copy text-end" data-toggle="tooltip" data-placement="top" autocomplete="off" data-original-title="Copy" onclick='copy(this)'></i></div>
+                                <pre class="acc__description" id="ShipcurlDtl">
+curl --location (URL)
+--header 'Content-Type: application/json' \
+--data-raw '{
+
+    "Take API Json from Request Part"
+
+}'
+</pre>
+                            </div>
+                        </div>
+                        <div class="accordion-head open">
+                            <div class="link acc__header  A_description li-background" id="ShipCS" onclick="opendesc(this)">
+                                <div class="d-flex justify-content-between align-content-center">
+                                    <div class="text-white"> C#</div>
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="padding-right-10">
+                                            <i class="fa fa-chevron-down text-white"></i>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="submnu padding-0" style="display: block;">
+                                <div class="divcopy border-bottom-0"><i class="fa fa-copy copy text-end " data-toggle="tooltip" data-placement="top" autocomplete="off" data-original-title="Copy" onclick='copy(this)'></i></div>
+                                <pre class="acc__description" id="ShipCSDtl">
+var options = new RestClientOptions("")
+{
+  MaxTimeout = -1,
+};
+var client = new RestClient(options);
+var request = new RestRequest("URL", Method.Post);
+request.AddHeader("Content-Type", "application/json");
+var body = @"{
+
+    "Take API Json from Request Part"
+
+@"}";
+request.AddStringBody(body, DataFormat.Json);
+RestResponse response = await client.ExecuteAsync(request);
+Console.WriteLine(response.Content);
+</pre>
+                            </div>
+                            <div class="accordion-head open">
+                                <div class="link acc__header  A_description li-background" id="ShipPython" onclick="opendesc(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Python</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu padding-0" style="display: block;">
+                                    <div class="divcopy border-bottom-0"><i class="fa fa-copy copy text-end " data-toggle="tooltip" data-placement="top" autocomplete="off" data-original-title="Copy" onclick='copy(this)'></i></div>
+                                    <pre class="acc__description left">
+import http.client
+import json
+conn = http.client.HTTPSConnection("URL")
+payload = json.dumps({
+                                           
+    "Take API Json from Request Part"
+
+})
+headers = {
+'Content-Type': 'application/json'
+}
+conn.request("POST", "//api/v1/Awbentry/Awbentry", payload, headers)
+res = conn.getresponse()
+data = res.read()
+print(data.decode("utf-8"))
+                                </pre>
+
+                                </div>
+                            </div>
+                            <div class="accordion-head open">
+                                <div class="link acc__header  A_description li-background" id="ShipRuby" onclick="opendesc(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Ruby</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu padding-0" style="display: block;">
+                                    <div class="divcopy border-bottom-0"><i class="fa fa-copy copy text-end" data-toggle="tooltip" data-placement="top" autocomplete="off" data-original-title="Copy" onclick='copy(this)'></i></div>
+<pre class="acc__description" id="ShipRubyDtl">
+require "uri"
+require "json"
+require "net/http"
+
+url = URI("URL")
+
+https = Net::HTTP.new(url.host, url.port)
+https.use_ssl = true
+
+request = Net::HTTP::Post.new(url)
+request["Content-Type"] = "application/json"
+request.body = JSON.dump({
+
+"Take API Json from Request Part"
+
+})
+response = https.request(request)
+puts response.read_body
+</pre>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white">Request Validations</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-condensed table-striped table-bordered tbl table fixTableHead" id="APItable1" cellspacing="0"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> International Destination</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable2"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Domestic Destination</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable3"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> International Product</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable4"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Domestic Product</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable5"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> International Service</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable6"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Domestic Service</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable7"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Currency</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable8"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Document Type</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable9"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open" id="tracking_Table">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Tracking Validations</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable10"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="accordion-head open trackingTable">
+                                <div class="link acc__header A_description li-background" onclick="ViewTable(this)">
+                                    <div class="d-flex justify-content-between align-content-center">
+                                        <div class="text-white"> Unit</div>
+                                        <div class="d-flex justify-content-between align-content-center">
+                                            <div class="padding-right-10">
+                                                <i class="fa fa-chevron-down text-white"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="submnu tablemenu">
+                                    
+                                    <div class="scroll table-responsive">
+                                        <div class="padding-right-5">
+                                            <div class="APItable" style="overflow: auto ;">
+                                                <table class="table_wrapper table-hover table-striped table-bordered table-full-width tbl table fixTableHead" id="APItable11"></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<script src="/Scripts/CustomJS/APIDoc.js?v.1.21"></script> 
+
+
+                    
+                </div>
+            </div>
+        </div>
+
+        
+        <div class="modal fade md" id="faq-modal" role="dialog">
+            <div class="modal-dialog faq-help">
+                <div class="modal-content">
+                    
+                    <div class="modal-body p-3" style="padding-bottom:20px!important">
+                        <div class="row">
+                            <div class="col-md-12 text-center p-2 whatsnew-Img">
+                                <div style="display: flex;align-items: center;">
+                                    <img class="pb-2" style="width: 80px;" src="/Content/Assets/images/mr.x.png" />
+                                    <h2 class="pb-2 heading2" style="padding-left:15px">
+                                        How can we help you ?
+                                    </h2>
+                                </div>
+                                
+                                <div>
+                                    
+                                    
+                                    <button type="button" class="btn btn-danger btn-lg btn-font btn-hw help-close" data-dismiss="modal" id="btnCancelwhatsnewft">Close</button>
+                                </div>
+                            </div>
+                            <section id="faq">
+                                <div class="row">
+                                    <div class=" px-0 col-sm-12 col-lg-5 col-md-5">
+                                        <div class="chat-list-box">
+                                            <div class="head-box">
+                                                <div class="col-xs-12 px-0">
+                                                    <input type="text" class="form-control" id="faqSearch" placeholder="Search Here for help" autocomplete="on">
+                                                </div>
+                                            </div>
+
+                                            <div class="chat-person-list">
+                                                <ul class="list-inline" id="modle-name" style="padding: 11px 16px 9px 10px;"></ul>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-sm-12 col-lg-7 col-md-7 px-0">
+                                        <div class="message-box">
+                                            <div class="head-box-1">
+                                                <ul class="msg-box list-inline " id="header-model"></ul>
+                                                
+                                            </div>
+
+                                            <div class="msg_history">
+                                                <ul id="accordion-id" class="accordion_id"></ul>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <input type="hidden" id="Token" name="Token" value="4ft1xi3dqjrzthdzwz1nrxwu" />
+
+        
+        <div class="modal fade md" id="help-modal" role="dialog">
+            <div class="modal-dialog modal-help">
+                <div class="modal-content">
+                    
+                    <div class="modal-body p-3" style="padding-bottom:20px!important">
+                        <div class="row">
+                            <div class="col-md-12 text-center p-2 whatsnew-Img">
+                                <div style="display: flex;align-items: center;">
+                                    <img class="pb-2" style="width: 80px;" src="/Content/Assets/images/mr.x.png" />
+                                    <h2 class="pb-2 heading2" style="padding-left:15px">
+                                        How can we help you ?
+                                    </h2>
+                                </div>
+                                
+                                <div>
+                                    
+                                    
+                                    <button type="button" class="btn btn-danger btn-lg btn-font btn-hw help-close" data-dismiss="modal" id="btnCancelwhatsnewft">Close</button>
+                                </div>
+                            </div>
+                            <div class="col-md-12 pb-4 ">
+                                <input type="text" class="form-control" id="helpSearch" placeholder="Search Here for help" autocomplete="on">
+                            </div>
+                            <div class="col-xs-12 col-sm-12 col-md-12 col-lg-12 ">
+                                <fieldset class="dashboard-filedset">
+                                    <legend>Browse Help Topics</legend>
+                                    <ul class="p-2" style="box-shadow: 0px 1px 7px 1px #cabfbfbf; margin-right: 10px;border-radius: 20px;">
+                                        <li class="help-list-display px-2">
+                                            <div>
+                                                <a><span id="currentPage">APIDoc</span> </a>
+                                            </div>
+                                            <div>
+                                                <button type="button" class="btn btn-primary btn-lg btn-font btn-hw " id="btnOK" onclick="PreviewPDF()">Preview</button>
+                                            </div>
+                                        </li>
+                                    </ul>
+
+                                    <ul class="p-0" style="height: 300px;overflow: auto;margin-right: 20px;" id="help-text"></ul>
+                                </fieldset>
+                            </div>
+                            
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+
+        
+        <div class="modal fade md" id="whatsnew-modal" role="dialog">
+            <div class="modal-dialog faq-help">
+                <div class="modal-content">
+
+                    <div class="modal-body p-3" style="padding-bottom:20px!important">
+                        <div class="row">
+                            <div class="col-md-12 text-center p-2 whatsnew-Img">
+                                <div style="display: flex;align-items: center;">
+                                    <img class="pb-2" style="width: 80px;" src="/Content/Assets/images/mr.x.png" />
+                                    <h2 class="pb-2 heading2" style="padding-left:15px">
+                                        What's New?
+                                    </h2>
+                                </div>
+                                
+                                <div>
+                                    
+                                    
+                                    <button type="button" class="btn btn-danger btn-lg btn-font btn-hw help-close" data-dismiss="modal" id="btnCancelwhatsnewft">Close</button>
+                                </div>
+                            </div>
+
+                            <section id="whatsnewft">
+                                <div class="row">
+                                    <h1 id="errorShow" style="display:none;">No Records Found..!!</h1>
+                                    <div class="col-sm-12 col-md-12 col-lg-12 col-xs-12 form-elm fixTableHeadWhatsNew" id="whatsnewftDiv">
+                                        <table class="custom-table-card table-hover table-striped custom-table-card table-bordered table-full-width tbl table whatsnewftDets" id="whatsnewftDet">
+                                            <thead>
+                                                <tr>
+                                                    <th width="15%">Release Date</th>
+                                                    <th width="10%">Release Version</th>
+                                                    <th>Description</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="whatsnewftbody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </section>
+
+                            
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <!-- start: FOOTER -->
+        
+
+
+        <footer>
+            <div class="footer-inner col-sm-12 ">
+                <div class="pull-left col-sm-2" style="max-width: fit-content;">
+                    <img src="/Content/Assets/images/logo-footer.png" alt="Xpresion" width="100" />
+                </div>
+                <div class="col-sm-8">
+                    <div style="padding-top: 15px;">&copy; <span class="current-year"></span><span class="text-bold">&nbsp;&nbsp;BusiSoft Infotech (India) Pvt Ltd</span>. <span class="text-bold">All rights reserved</span></div>
+                </div>
+            </div>
+        </footer>
+        
+        <!-- end: FOOTER -->
+    </div>
+    <script src="/Content/Style/bower_components/bootstrap/dist/js/bootstrap.min.js"></script>
+    <script src="/Content/Style/bower_components/components-modernizr/modernizr.js"></script>
+    <script src="/Content/Style/bower_components/perfect-scrollbar/js/perfect-scrollbar.jquery.min.js"></script>
+    <script src="/Content/Style/bower_components/switchery/dist/switchery.min.js"></script>
+    <script src="/Content/Style/bower_components/jquery-fullscreen/jquery.fullscreen-min.js"></script>
+    <script src="/Content/Style/bower_components/slick.js/slick/slick.min.js"></script>
+    <script src="/Content/Style/bower_components/ladda/dist/spin.min.js"></script>
+    <script src="/Content/Style/bower_components/ladda/dist/ladda.min.js"></script>
+    <script src="/Content/Style/bower_components/ladda/dist/ladda.jquery.min.js"></script>
+    <script src="/Content/Style/bower_components/DataTables/media/js/dataTables.bootstrap.min.js"></script>
+    <script src="/Content/Style/bower_components/js-cookie/src/js.cookie.js"></script>
+    <script src="/Content/Assets/js/bootstrap-datetimepicker.min.js"></script>
+    <script src="/Content/Style/bower_components/autocomplete.js"></script>
+    <script src="/Content/content/js/validation.js?v=1.0.2"></script>
+    <script src="/Content/Style/bower_components/sweetalert/dist/sweetalert.min.js"></script>
+    <script src="/Content/Assets/js/ui-notifications.js"></script>
+    <script src="/Content/Style/bower_components/jquery-ui/ui/minified/accordion.min.js"></script>
+    <script src="/Scripts/CustomJS/Validate.js"></script>
+    <script src="/Scripts/CustomJS/AjaxGetPost.js?v=1.0.15"></script>
+    
+    <script src="/Content/Style/dataTable_Export/dataTables.buttons.min.js"></script>
+    <script src="/Content/Style/dataTable_Export/buttons.html5.min.js"></script>
+    <script src="/Content/Style/dataTable_Export/buttons.print.min.js"></script>
+    <script src="/Content/Style/dataTable_Export/jszip.min.js"></script>
+    <script src="/Content/Style/dataTable_Export/pdfmake.min.js"></script>
+    <script src="/Content/Style/dataTable_Export/vfs_fonts.js"></script>
+    <script src="/Content/Assets/js/letter-icons.js"></script>
+    <script src="/Content/Assets/js/main.js"></script>
+    <script src="/Scripts/toastr.min.js"></script>
+    <script src="/Content/Style/dataTable_Export/buttons.colVis.min.js"></script>
+    <script src="https://cdn.datatables.net/select/1.3.1/js/dataTables.select.min.js"></script>
+    <script src="/Scripts/CustomJS/faq.js?v=0.1"></script>
+
+    <script src="/bundles/jqueryval?v=USvJEELnHzt9YNfwhP2YAEca-RU7jDAHyE7FgKeBlzs1"></script>
+
+
+
+    <script>
+        $("input").attr('autocomplete', 'off')
+        $("TEXTAREA").attr('autocomplete', 'off')
+        jQuery(document).ready(function () {
+
+            Main.init();
+            UINotifications.init();
+            toastr.options.positionClass = 'toast-bottom-center';
+            toastr.options.preventDuplicates = true;
+            getFAQHelpCount();
+        });
+
+    </script>
+    <script type="text/javascript">
+        //var url = window.location.pathname.split("/");
+        //var action = url[2];
+        //if (action === 'ShipEntry' || action === 'ShipEntryNew' || action === 'Edit_shipEntry') {
+        //    $(".dynamic-col").addClass("col-sm-6 col-md-6 col-lg-6");
+        //}
+        //else {
+        //    $(".dynamic-col").addClass("col-sm-12 col-md-12 col-lg-12");
+        //}
+        var sessionVal;
+        $(function () {
+            setInterval(function () {
+                sessionVal = 'WF696';
+            }, 1100);
+        });
+
+        var inputs = document.querySelectorAll('.file-input')
+
+        for (var i = 0, len = inputs.length; i < len; i++) {
+            customInput(inputs[i])
+        }
+
+        function customInput(el) {
+            var fileInput = el.querySelector('[type="file"]')
+            var label = el.querySelector('[data-js-label]')
+
+            fileInput.onchange =
+            fileInput.onmouseout = function () {
+                if (!fileInput.value) return
+
+                var value = fileInput.value.replace(/^.*[\\\/]/, '')
+                el.className += ' -chosen'
+                label.innerText = value
+            }
+        }
+
+
+        $(document).ajaxStart(function () {
+            $("#loading").hide();
+        });
+
+        $(document).ajaxStop(function () {
+            $("#loading").hide();
+        });
+
+        $(document).ajaxComplete(function () {
+            $("#loading").hide();
+        });
+
+        $(document).ajaxSend(function () {
+            $("#loading").hide();
+        });
+
+        $(document).ajaxSuccess(function () {
+            $("#loading").hide();
+        });
+
+        $(document).ajaxError(function () {
+            $("#loading").hide();
+        });
+
+        $.ajaxSetup({
+            error: function (XMLHttpRequest, textStatus, errorThrown) {
+                //console.log(XMLHttpRequest);
+                //console.log(XMLHttpRequest.status)
+                //console.log(textStatus);
+                //console.log(errorThrown);
+                var exception = JSON.parse(XMLHttpRequest.responseText);
+                if (exception["message"] == "Getting error response") {
+                    window.location.href = "/LoginError/LoginError";
+                }
+                else if (exception["message"] == "Session is out login again to continue") {
+                    swal({ title: "Session is out login again to continue", text: '', type: "error" },
+                          function () {
+                              window.location.href = "/Login/Login";
+                          });
+                    return false;
+                }
+                //if (errorThrown == "Error Getting to perform action") {
+
+                //}
+                //if (textStatus == "parsererror") {
+                //    //if (sessionVal == null || sessionVal == "") {
+                //    //    alert("oops session is out");
+                //    //}
+                //    //else {
+                //        window.location.href = "/LoginError/LoginError";
+                //    //}
+                //}
+
+                //alert('oops something wrong');
+            }
+        });
+        var DatePickid = "";
+        function ShowDatePicker(datePickerId) {
+            DatePickid = datePickerId;
+            $('#' + datePickerId).datepicker('enable');
+            $('#' + datePickerId).datetimepicker({
+                picktime: false,
+                format: 'dd/mm/yyyy',
+                autoclose: 1,
+                todayBtn: 1,
+                language: 'tr',
+                forceParse: 0,
+                //endDate: new Date(),
+                minView: 2,
+                startView: 2,
+                todayHighlight: 1,
+                weekStart: 1,
+                onSelectDate: function (ct, $i) {
+                    $i.datetimepicker('destroy');
+                }
+            }).datetimepicker('enable').on('changeDate', DestroyDatePicker);
+            $("#" + datePickerId).datepicker().focus();
+        }
+        function DestroyDatePicker() {
+            $("#" + DatePickid).datetimepicker('remove');
+        }
+
+        var DatePickid_Customer = "";
+        function ShowDatePicker_Customer(datePickerId) {
+            DatePickid_Customer = datePickerId;
+            $('#' + datePickerId).datepicker('enable');
+            $('#' + datePickerId).datetimepicker({
+                picktime: false,
+                format: 'mm/dd/yyyy',
+                autoclose: 1,
+                todayBtn: 1,
+                language: 'tr',
+                forceParse: 0,
+                //endDate: new Date(),
+                minView: 2,
+                startView: 2,
+                todayHighlight: 1,
+                weekStart: 1,
+                onSelectDate: function (ct, $i) {
+                    $i.datetimepicker('destroy');
+                }
+            }).datetimepicker('enable').on('changeDate', DestroyDatePicker_Customer);
+            $("#" + datePickerId).datepicker().focus();
+        }
+        function DestroyDatePicker_Customer() {
+            $("#" + DatePickid_Customer).datetimepicker('remove');
+        }
+
+
+        var FutureDatePickid = "";
+        function FutureShowDatePicker(datePickerId) {
+            DatePickid = datePickerId;
+            $('#' + datePickerId).datepicker('enable');
+            $('#' + datePickerId).datetimepicker({
+                picktime: false,
+                format: 'dd/mm/yyyy',
+                autoclose: 1,
+                todayBtn: 1,
+                language: 'tr',
+                forceParse: 0,
+                minView: 2,
+                startView: 2,
+                todayHighlight: 1,
+                weekStart: 1,
+                onSelectDate: function (ct, $i) {
+                    $i.datetimepicker('destroy');
+                }
+            }).datetimepicker('enable').on('changeDate', DestroyDatePicker);
+            $("#" + datePickerId).datepicker().focus();
+        }
+        function FutureDestroyDatePicker() {
+            $("#" + DatePickid).datetimepicker('remove');
+        }
+        $("#app").addClass("app-sidebar-closed")
+    </script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker
+                .register('/serviceworker.js')
+                .then(function () { });
+        }
+        //window.addEventListener('online', function (e) {
+        //    alert('online');
+        //}, false);
+    </script>
+    <!--Start of Tawk.to Script-->
+    <!--Start of Tawk.to Script-->
+    
+    <!--End of Tawk.to Script-->
+
+    <script>
+        function AddBookMark()
+        {
+
+            var Title ="APIDoc";
+            var getJsonData = localStorage.getItem("BookmarkJson");
+            var getreportdata = sessionStorage.getItem("selected");
+            var getreportName = sessionStorage.getItem("ReportName");
+            var Bookmark = {};
+
+            if ($('#addremoveWL2').is(':checked') == true) {
+                if (getJsonData == null || getJsonData == "") {
+                    var getLocation = function (href) {
+                        var l = document.createElement("a");
+                        l.href = href;
+                        return l;
+                    };
+                    var l = getLocation(window.location.href);
+                    var path = "";
+                    if (getreportdata == null || getreportdata == "") { path = l.pathname; } else {
+                        path = l.pathname + "?&Type=" + getreportdata;
+                        // l.pathname += "?&Type=" + getreportdata;
+                    }
+                    Bookmark[Title] = path;
+                    console.log(Bookmark);
+                }
+                else {
+                    Bookmark = JSON.parse(getJsonData);
+                    var getLocation = function (href) {
+                        var l = document.createElement("a");
+                        l.href = href;
+                        return l;
+                    };
+                    var l = getLocation(window.location.href);
+                    var path = "";
+                    if (getreportdata == null || getreportdata == "")
+                    {
+                        path = l.pathname;
+                    }
+                    else {
+                        path = l.pathname + "?&Type=" + getreportdata;
+                        Title = getreportName;
+                    }
+                    Bookmark[Title] = path;
+                    console.log(Bookmark);
+                }
+            }
+            else
+            {
+                Bookmark = JSON.parse(getJsonData);
+                if (getreportdata == null || getreportdata == "") {
+                    delete (Bookmark[Title]);
+                }
+                else
+                {
+                    Title = getreportName;
+                    delete (Bookmark[Title]);
+                }
+            }
+            $.ajax({
+                url: '/Dashboard/AddRemoveBookmark',
+                type: "POST",
+                contentType: "application/json; charset=utf-8",
+                dataType: 'Json',
+                data: JSON.stringify({ Bookmark: JSON.stringify(Bookmark),Type:"A" }),
+                success: function (data) {
+
+                    var JsonDataToParse1 = JSON.parse(data[0].BookMarkJson) || [];
+                    var JsonDataToParse = JSON.parse(data[0].BookMarkJson) || [];
+                    JsonDataToParse = JSON.stringify(JsonDataToParse);
+                    localStorage.setItem("BookmarkJson", JsonDataToParse);
+
+                    if ($('#addremoveWL2').is(':checked') == true) {
+                       // $("#tgl-btn").text('Remove from Bookmark');
+                        $("#addremoveWL2").attr("data-original-title", "Remove Bookmark");
+
+                    } else
+                    {
+                        //$("#tgl-btn").text('Add to Bookmark');
+                        $("#addremoveWL2").attr("data-original-title", "Add Bookmark");
+                    }
+                    //data[0].BookMarkJson
+
+                    var List = BookMarkList(JsonDataToParse1);
+                    $("#QuickLinkM").html("");
+                    $("#QuickLinkM").append(List[0].innerHTML.replaceAll('amp;', ''));
+                    $("#QuickLinkD").html("");
+                    $("#QuickLinkD").append(List[0].outerHTML.replaceAll('amp;', ''));
+                }
+            });
+
+        }
+
+        $('#faq1').val("APIDoc");
+
+        function OnChangeDisbleBookmark()
+        {
+
+            var getJsonData = localStorage.getItem("BookmarkJson");
+           // var getreportdata = sessionStorage.getItem("selected");
+            var getreportName = sessionStorage.getItem("ReportName");
+            var Bookmark = {};
+            if (getJsonData != "") {
+                Bookmark = JSON.parse(getJsonData);
+                var BookMarkData1 = Bookmark[getreportName];
+                //var BookMarkData2= "";
+                if (BookMarkData1 != null && BookMarkData1 != "") {
+                    $('#addremoveWL2').prop('checked', true);
+                    //$("#tgl-btn").text('Remove from Bookmark');
+                    $("#addremoveWL2").attr("data-original-title", "Remove Bookmark");
+                }
+                else {
+                    $('#addremoveWL2').prop('checked', false);
+                    //$("#tgl-btn").text('Add to Bookmark');
+                    $("#addremoveWL2").attr("data-original-title", "Add Bookmark");
+                }
+            }
+
+        }
+
+
+        function getBookMarkData() {
+            setTimeout(function () {
+                $.ajax({
+                    url: '/Dashboard/AddRemoveBookmark',
+                    type: "POST",
+                    contentType: "application/json; charset=utf-8",
+                    dataType: 'Json',
+                    data: JSON.stringify({ Bookmark: "", Type: "R" }),
+                    success: function (data) {
+                        if (data[0].BookMarkJson != "") {
+                            localStorage.setItem("BookmarkJson", "");
+                            var JsonDataToParse1 = JSON.parse(data[0].BookMarkJson);
+                            var JsonDataToParse = JSON.parse(data[0].BookMarkJson);
+                            JsonDataToParse = JSON.stringify(JsonDataToParse);
+                            localStorage.setItem("BookmarkJson", JsonDataToParse);
+                            setEnableDisableBookmark();
+
+                            var List = BookMarkList(JsonDataToParse1);
+                            $("#QuickLinkM").html("");
+                            $("#QuickLinkM").append(List[0].innerHTML.replaceAll('amp;', ''));
+                            $("#QuickLinkD").html("");
+                            $("#QuickLinkD").append(List[0].outerHTML.replaceAll('amp;', ''));
+                        }
+                        else {
+                            localStorage.setItem("BookmarkJson", "");
+                        }
+                    }
+                });
+            }, 1000);
+        }
+
+        GetEnableDisableBookmark();
+        function GetEnableDisableBookmark()
+        {
+            var Title = "APIDoc";
+
+            if (Title == "Dashboard") {
+                getBookMarkData();
+            }
+            else {
+                setEnableDisableBookmark()
+               // OnChangeDisbleBookmark()
+            }
+        }
+
+        function setEnableDisableBookmark()
+        {
+            var Title = "APIDoc";
+            var getJsonData = localStorage.getItem("BookmarkJson");
+            var Bookmark = {};
+            if (getJsonData == "" || getJsonData == "null")
+            {
+                getJsonData = "{}";
+            }
+
+            Bookmark = JSON.parse(getJsonData) || {};
+            var BookMarkData1 = Bookmark[Title] || null;
+            //var BookMarkData2= "";
+            if (BookMarkData1 != null && BookMarkData1 != "") {
+                $('#addremoveWL2').prop('checked', true);
+                //$("#tgl-btn").text('Remove from Bookmark');
+                $("#addremoveWL2").attr("data-original-title", "Remove Bookmark");
+            }
+            else {
+                $('#addremoveWL2').prop('checked', false);
+              //  $("#tgl-btn").text('Add to Bookmark');
+                $("#addremoveWL2").attr("data-original-title", "Add Bookmark");
+            }
+            var List = BookMarkList(Bookmark);
+            $("#QuickLinkM").html("");
+            $("#QuickLinkM").append(List[0].innerHTML.replaceAll('amp;', ''));
+            $("#QuickLinkD").html("");
+            $("#QuickLinkD").append(List[0].outerHTML.replaceAll('amp;', ''));
+
+            sessionStorage.setItem('ReportName', "");
+            sessionStorage.setItem('selected', "");
+        }
+
+        function BookMarkList(jsonObject) {
+
+            var newUl = $("<ul/>");
+        //    var newLi = $("<li/>");
+            $.each(jsonObject, function (index, object) {
+                var newLi = $("<li/>");
+                newLi.append('<a href="' + object + '">' + index + '</a></i>');
+                //newLi.append(list_events(object.events));
+                newUl.append(newLi);
+            })
+            return newUl;
+        }
+
+        function PreviewPDF() {
+
+            var checkUrl = location.origin + location.pathname;
+            var controllerName = checkUrl.split('/')[3];
+
+            var filename = controllerName;
+            var PreviewUrl = "/Dashboard/CheckPdf";
+            $.ajax({
+                type: "POST",
+                url: PreviewUrl,
+                contentType: "application/json; charset=utf-8",
+                dataType: "Json",
+                processData: false,
+                data: JSON.stringify({ filename: filename+".pdf" }),
+                success: function (data) {
+                    if (data == true) {
+                        var Excelhref = "/Dashboard/Download?filename=" + filename + ".pdf";
+                        window.open(Excelhref, "_blank");
+                    }
+                    else {
+                        toastr.error("Work in Progress..!!");
+                        return false;
+                    }
+                },
+                error: function (data) {
+                    console.log(data);
+                }
+            });
+        }
+
+
+
+            function ClickHelp(filename) {
+
+                var PreviewUrl = "/Dashboard/CheckPdf";
+                $.ajax({
+                    type: "POST",
+                    url: PreviewUrl,
+                    contentType: "application/json; charset=utf-8",
+                    dataType: "Json",
+                    processData: false,
+                    data: JSON.stringify({ filename: filename }),
+                    success: function (data) {
+                        if (data == true) {
+                            var Excelhref = "/Dashboard/Download?filename=" + filename;
+                            window.open(Excelhref, "_blank");
+                        }
+                        else {
+                            toastr.error("Work in Progress..!!");
+                            return false;
+                        }
+                    },
+                    error: function (data) {
+                        console.log(data);
+                    }
+                });
+            }
+
+            var $helpText = '';
+            function helpFilter() {
+                helpList.forEach(function (element) {
+                    $helpText += `<li class="help-list-display p-2 pl-2 help-class" onclick="ClickHelp('${element.HelpFilename}')">`
+                    $helpText += `<div>`
+                    $helpText += `<a><span>${element.Module_Description}</span> </a>`
+                    $helpText += `</div>`
+                    $helpText += `</li >`
+                });
+                $("#help-text").append($helpText);
+            }
+
+            var newdata = [];
+            $('#helpSearch').keyup(function () {
+                var searchField = $('#helpSearch').val() || "";
+                var re = new RegExp(searchField.toUpperCase(), 'g');
+                newdata = [];
+                newdata = helpList.filter(function (obj) {
+                    return obj.Module_Description.toUpperCase().match(re);
+                })
+                helpFilter1();
+            });
+
+            function helpFilter1() {
+                $("#help-text").empty();
+                $helpText = '';
+                newdata.forEach(function (element) {
+                    $helpText += `<li class="help-list-display p-2 pl-2 help-class"  onclick="ClickHelp('${element.HelpFilename}')">`
+                    $helpText += `<div>`
+                    $helpText += `<a><span>${element.Module_Description}</span> </a>`
+                    $helpText += `</div>`
+                    $helpText += `</li >`
+                });
+
+                $("#help-text").append($helpText);
+            }
+
+        function getPDF(type) {
+            
+            FAQHelpCount(type)
+            var PreviewUrl = "/Dashboard/JsonHelpData";
+            $.ajax({
+                type: "POST",
+                url: PreviewUrl,
+                contentType: "application/json; charset=utf-8",
+                dataType: "Json",
+                processData: false,
+                data: "",
+                success: function (data) {
+                    var JsonDataToParse1 = JSON.parse(data);
+                    helpList = JsonDataToParse1;
+                    helpFilter();
+                },
+                error: function (data) {
+                    console.log(data);
+                }
+            });
+        }
+
+        var Whatsnewarray = [];
+        function getWhatsnewFeatureData() {
+            $("#errorShow").hide();
+            $("#whatsnewftDiv").show();
+            //$("#whatsnewftDet > thead > tr > td").remove();
+            $("#whatsnewftDet > tbody > tr > td").remove();
+            var PreviewUrl = "/Dashboard/getWhatsnewFeatureData";
+            $.ajax({
+                type: "POST",
+                url: PreviewUrl,
+                contentType: "application/json; charset=utf-8",
+                dataType: "Json",
+                processData: false,
+                data: "",
+                success: function (data) {
+                    if (data != "") {
+                        var data1 = JSON.parse(data);
+                        if (data1.Response.StatusCode == "0") {
+                            Whatsnewarray = [];
+                            var JsonDataToParse1 = JSON.parse(data);
+                            Whatsnewarray = JsonDataToParse1.Response.JsonData;
+                            Whatsnewarray = JSON.parse(Whatsnewarray);
+                            //var table = document.getElementById("whatsnewftDet");
+                            var table = document.getElementById("whatsnewftbody");
+                            var col = Object.keys(Whatsnewarray[0]);
+
+                            // HEADER:
+                            //var tr = table.insertRow(-1);
+                            //col.forEach(function (key) {
+                            //    var th = document.createElement("th");
+                            //    th.textContent = key;
+                            //    tr.appendChild(th);
+                            //});
+
+                            // ROWS:
+                            Whatsnewarray.forEach(function (obj) {
+                                var tr = table.insertRow(-1);
+                                col.forEach(function (key) {
+                                    var tabCell = tr.insertCell(-1);
+                                    if (Array.isArray(obj[key])) {
+                                        obj[key].forEach(function (contact) {
+                                            var div = document.createElement("div");
+                                            div.textContent = contact.Description;
+                                            tabCell.appendChild(div);
+                                            tabCell.id = key;
+                                        });
+                                    } else {
+                                        tabCell.textContent = obj[key];
+                                        tabCell.id = key;
+                                    }
+                                });
+                            });
+
+                            //var divContainer = document.getElementById("whatsnewftbody");
+                            //divContainer.innerHTML = "";
+                            //divContainer.appendChild(table);
+                        }
+                        else {
+                            $("#errorShow").show();
+                            $("#whatsnewftDiv").hide();
+                        }
+                    }
+
+                },
+                error: function (data) {
+                    console.log(data);
+                }
+            });
+        }
+
+        function FAQHelpCount(type) {
+            var token = $("#Token").val();
+
+            //if (type == "FAQ") {
+            //    var TotalFaqHitCount = 1;
+            //}
+            //if (type == "HELP") {
+            //    var TotalHelpHitCount = 1;
+            //}
+
+            var PreviewUrl = FAQHelp.FAQHelpUrl;
+
+            $.ajax({
+                type: "POST",
+                url: PreviewUrl,
+                contentType: "application/json; charset=utf-8",
+                dataType: "Json",
+                processData: false,
+                data: JSON.stringify({ Token: token, Type: type}),
+                success: function (data) {
+                },
+                error: function (data) {
+                    console.log(data);
+                }
+            });
+
+        }
+
+        function getFAQHelpCount() {
+            var token = $("#Token").val();
+            var PreviewUrl = FAQHelp.FAQHelpDataFetchUrl;
+            $.ajax({
+                type: "POST",
+                url: PreviewUrl,
+                contentType: "application/json; charset=utf-8",
+                dataType: "Json",
+                processData: false,
+                data: JSON.stringify({ Token: token }),
+                success: function (data) {
+                    if (data.Response == null || data.Response == "") {
+                        $("#hideHelpSection").hide();
+                    }
+                    else {
+                        if (data.Response[0].FAQTotalHits > data.Response[0].MaxHit || data.Response[0].HelpTotalHits > data.Response[0].MaxHit) {
+                            $("#hideHelpSection").hide();
+                        }
+                        else {
+                            $("#hideHelpSection").show();
+                        }
+                    }
+                },
+                error: function (data) {
+                    console.log(data);
+                }
+            });
+        }
+        
+
+    </script>
+</body>
+</html>
+
+

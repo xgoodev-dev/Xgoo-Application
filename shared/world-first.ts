@@ -92,3 +92,101 @@ export function matchesWorldFirstCode(code: string): boolean {
   const c = normalizePartnerCode(code);
   return c === "WF" || c === "WFC" || c === "WORLD FIRST" || c === "WORLDFIRST";
 }
+
+/** USPS / UPS-style two-letter state codes (ISO 3166-2:US without country prefix). */
+const US_STATE_CODES: Record<string, string> = {
+  ALABAMA: "AL",
+  ALASKA: "AK",
+  ARIZONA: "AZ",
+  ARKANSAS: "AR",
+  CALIFORNIA: "CA",
+  COLORADO: "CO",
+  CONNECTICUT: "CT",
+  DELAWARE: "DE",
+  "DISTRICT OF COLUMBIA": "DC",
+  FLORIDA: "FL",
+  GEORGIA: "GA",
+  HAWAII: "HI",
+  IDAHO: "ID",
+  ILLINOIS: "IL",
+  INDIANA: "IN",
+  IOWA: "IA",
+  KANSAS: "KS",
+  KENTUCKY: "KY",
+  LOUISIANA: "LA",
+  MAINE: "ME",
+  MARYLAND: "MD",
+  MASSACHUSETTS: "MA",
+  MICHIGAN: "MI",
+  MINNESOTA: "MN",
+  MISSISSIPPI: "MS",
+  MISSOURI: "MO",
+  MONTANA: "MT",
+  NEBRASKA: "NE",
+  NEVADA: "NV",
+  "NEW HAMPSHIRE": "NH",
+  "NEW JERSEY": "NJ",
+  "NEW MEXICO": "NM",
+  "NEW YORK": "NY",
+  "NORTH CAROLINA": "NC",
+  "NORTH DAKOTA": "ND",
+  OHIO: "OH",
+  OKLAHOMA: "OK",
+  OREGON: "OR",
+  PENNSYLVANIA: "PA",
+  "RHODE ISLAND": "RI",
+  "SOUTH CAROLINA": "SC",
+  "SOUTH DAKOTA": "SD",
+  TENNESSEE: "TN",
+  TEXAS: "TX",
+  UTAH: "UT",
+  VERMONT: "VT",
+  VIRGINIA: "VA",
+  WASHINGTON: "WA",
+  "WEST VIRGINIA": "WV",
+  WISCONSIN: "WI",
+  WYOMING: "WY",
+  "PUERTO RICO": "PR",
+};
+
+/** Canada province / territory codes (ISO 3166-2:CA). */
+const CA_PROVINCE_CODES: Record<string, string> = {
+  ALBERTA: "AB",
+  "BRITISH COLUMBIA": "BC",
+  MANITOBA: "MB",
+  "NEW BRUNSWICK": "NB",
+  "NEWFOUNDLAND AND LABRADOR": "NL",
+  "NEWFOUNDLAND": "NL",
+  "NORTHWEST TERRITORIES": "NT",
+  "NOVA SCOTIA": "NS",
+  NUNAVUT: "NU",
+  ONTARIO: "ON",
+  "PRINCE EDWARD ISLAND": "PE",
+  QUEBEC: "QC",
+  SASKATCHEWAN: "SK",
+  YUKON: "YT",
+  "YUKON TERRITORY": "YT",
+};
+
+/**
+ * UPS / World First vendor label creation needs ConsigneeState as a 2-letter code for US and Canada.
+ * Full names like "California" silently skip ForwardingNo / Vendor AWB on Xpresion.
+ */
+export function normalizeVendorProvinceCode(
+  state: string | null | undefined,
+  countryCode: string | null | undefined,
+): string {
+  const raw = String(state || "").trim();
+  if (!raw) return "";
+  const country = String(countryCode || "").trim().toUpperCase();
+  const upper = raw.toUpperCase().replace(/\./g, "").replace(/\s+/g, " ").trim();
+  if (/^[A-Z]{2}$/.test(upper)) return upper;
+
+  if (country === "US" || country === "USA" || country === "UNITED STATES") {
+    return US_STATE_CODES[upper] || raw;
+  }
+  if (country === "CA" || country === "CANADA") {
+    return CA_PROVINCE_CODES[upper] || raw;
+  }
+  return raw;
+}

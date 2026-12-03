@@ -102,6 +102,7 @@ import {
 } from "@shared/world-first-hsn";
 import { findWorldFirstMaster, WORLD_FIRST_DESTINATIONS } from "@shared/world-first-masters";
 import { resolveBookingMethod } from "@shared/booking-engine";
+import { isXgooBookingNumber } from "@shared/booking-number";
 import { buildHubBookingPartnerTabs, matchHubBookingCourier } from "@shared/hub-booking-couriers";
 import {
   filledProducts,
@@ -380,7 +381,38 @@ export default function NewBookingPage() {
 
   useEffect(() => {
     printedBookingNumberRef.current = "";
-  }, [selectedPartnerId, selectedTabKey, shipmentType]);
+    // Drop a previous queue Order ID when courier / scope changes so we can allocate the next one.
+    const current = (form.getValues("channelOrderId") || "").trim();
+    if (!current || isXgooBookingNumber(current) || /^XG/i.test(current)) {
+      form.setValue("channelOrderId", "", { shouldDirty: false });
+    }
+  }, [form, selectedPartnerId, selectedTabKey, shipmentType]);
+
+  useEffect(() => {
+    if (!selectedPartnerId) return;
+    // World First Reference No. is the API login ID, not the Hub booking queue.
+    if (selectedTabKey === "world-first") return;
+    let cancelled = false;
+    const allocate = async () => {
+      try {
+        const res = await apiRequest("POST", "/api/shipments/next-booking-number", {
+          bookingChannel: "SR",
+          shipmentType: form.getValues("shipmentType"),
+          courierPartnerId: selectedPartnerId,
+        });
+        const data = (await res.json()) as { bookingNumber?: string };
+        if (cancelled || !data.bookingNumber) return;
+        printedBookingNumberRef.current = data.bookingNumber;
+        form.setValue("channelOrderId", data.bookingNumber, { shouldDirty: false });
+      } catch {
+        // Operator can still book; createShipment allocates a booking number server-side.
+      }
+    };
+    void allocate();
+    return () => {
+      cancelled = true;
+    };
+  }, [form, selectedPartnerId, selectedTabKey, shipmentType]);
 
   useEffect(() => {
     if (selectedTabKey === "delhivery") return;
@@ -587,9 +619,20 @@ export default function NewBookingPage() {
     if (delhiveryBooking) {
       form.setValue("shipmentType", "domestic");
       form.setValue("receiverCountry", "India");
+      const account = (form.getValues("partnerProduct") || "").trim();
+      if (account !== "delhivery_c2c" && account !== "delhivery_b2b") {
+        form.setValue("partnerProduct", "delhivery_c2c");
+      }
       const sellerName = delhiveryStatus?.clientName;
       if (sellerName && !form.getValues("senderName")) {
         form.setValue("senderName", sellerName);
+      }
+      const existingPhone = (form.getValues("senderPhone") || "").replace(/\D/g, "");
+      if (existingPhone.length < 10 && office?.phone) {
+        const officePhone = office.phone.replace(/\D/g, "").slice(-10);
+        if (officePhone.length >= 10) {
+          form.setValue("senderPhone", officePhone);
+        }
       }
     }
     if (paperShipperBooking) {
@@ -614,6 +657,10 @@ export default function NewBookingPage() {
         form.setValue("paymentMode", "credit");
       }
       form.setValue("customsDocumentType", "csb4");
+      // Xpresion gift/CSB4 bookings leave invoice terms blank; DAP prevents UPS Vendor AWB.
+      if (form.getValues("incoTerms") === "DAP") {
+        form.setValue("incoTerms", "");
+      }
       if (!form.getValues("shipmentPurpose") || form.getValues("shipmentPurpose") === "Gift") {
         form.setValue("shipmentPurpose", "UNSOLICITED GIFT - NOT FOR SALE");
       }
@@ -1080,7 +1127,7 @@ export default function NewBookingPage() {
         width: maxWidth,
         height: maxHeight,
       });
-      let customerId = data.customerId || null;
+      let customerId = (data.customerId || "").trim() || undefined;
       try {
         customerId = (await persistBookingParties(data, { skipSender: delhiveryBooking })) || customerId;
       } catch {
@@ -1095,12 +1142,16 @@ export default function NewBookingPage() {
         data.shipmentType === "international" ||
         (destCountry.length > 0 && destCountry.toLowerCase() !== "india") ||
         (/^[A-Z]{2}$/.test(destCode) && destCode !== "IN");
-      const payload = {
-        ...data,
+      const sellerPhone =
+        (data.senderPhone || "").replace(/\D/g, "").slice(-10) ||
+        (office?.phone || "").replace(/\D/g, "").slice(-10);
+      const { customerId: _formCustomerId, ...formFields } = data;
+      const payload: Record<string, unknown> = {
+        ...formFields,
         ...(worldFirstBooking && worldFirstStatus?.clientId
           ? { channelOrderId: worldFirstStatus.clientId }
           : {}),
-        customerId,
+        senderPhone: sellerPhone || data.senderPhone,
         weight: actualKg.toString(),
         length: maxLength > 0 ? maxLength.toString() : null,
         width: maxWidth > 0 ? maxWidth.toString() : null,
@@ -1137,9 +1188,15 @@ export default function NewBookingPage() {
         ...(sourceBookingRequestId
           ? { bookingRequestId: sourceBookingRequestId }
           : { bookingChannel: "SR" as const }),
-        ...(printedBookingNumberRef.current ? { bookingNumber: printedBookingNumberRef.current } : {}),
+        ...(() => {
+          const queued =
+            printedBookingNumberRef.current ||
+            (isXgooBookingNumber(data.channelOrderId) ? String(data.channelOrderId).trim() : "");
+          return queued ? { bookingNumber: queued } : {};
+        })(),
         ...(operatingStore?.id ? { branchId: operatingStore.id } : {}),
       };
+      if (customerId) payload.customerId = customerId;
       const createRes = await apiRequest("POST", "/api/shipments", payload);
       const shipment = (await createRes.json()) as { id: string };
       const partner = partners?.find((p) => p.id === data.courierPartnerId);

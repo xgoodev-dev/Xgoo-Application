@@ -459,7 +459,8 @@ export const bookingJobs = pgTable("booking_jobs", {
   nextAction: varchar("next_action", { length: 40 }),
   awbNumber: varchar("awb_number", { length: 100 }),
   bookingReference: varchar("booking_reference", { length: 100 }),
-  labelUrl: varchar("label_url", { length: 500 }),
+  /** Delhivery S3 pre-signed packing-slip URLs exceed 500 chars. */
+  labelUrl: text("label_url"),
   operatorUserId: varchar("operator_user_id"),
   startedAt: timestamp("started_at"),
   completedAt: timestamp("completed_at"),
