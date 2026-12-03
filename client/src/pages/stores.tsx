@@ -1,3 +1,4 @@
+import { PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { BranchManagement } from "@/components/branches/BranchManagement";
@@ -16,15 +17,13 @@ export default function StoresPage() {
   if (isLoading || !isCommandWorkspace) return null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">{XGOO_MODULES.command.name} stores</h1>
-        <p className="text-sm text-muted-foreground">
-          Control every {XGOO_MODULES.hub.name} location, service range, and store access.
-        </p>
-      </div>
+    <PageShell>
+      <PageHeader
+        title={<>{XGOO_MODULES.command.name} stores</>}
+        description={<>Control every {XGOO_MODULES.hub.name} location, service range, and store access.</>}
+      />
       <CommandStoreOverview />
       <BranchManagement />
-    </div>
+    </PageShell>
   );
 }

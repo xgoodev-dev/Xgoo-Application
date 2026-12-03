@@ -1,3 +1,4 @@
+import { HUB_TABS_LIST, PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -130,16 +131,14 @@ export default function SettingsPage() {
   if (accessLoading || !isCommandWorkspace) return null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">XGoo Command settings</h1>
-        <p className="text-muted-foreground">
-          Control organization profile, stores, WhatsApp, and every XGoo application from Command.
-        </p>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="XGoo Command settings"
+        description="Control organization profile, stores, WhatsApp, and every XGoo application from Command."
+      />
 
-      <Tabs defaultValue="general" className="space-y-6">
-        <TabsList className="h-auto flex-wrap">
+      <Tabs defaultValue="general" className="min-w-0 space-y-4 sm:space-y-6">
+        <TabsList className={HUB_TABS_LIST}>
           <TabsTrigger value="general" className="gap-2">
             <Building2 className="h-4 w-4" />
             General
@@ -182,7 +181,7 @@ export default function SettingsPage() {
         </Card>
       ) : (
         <>
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
           <div className="lg:col-span-2">
             <Card>
               <CardHeader>
@@ -412,7 +411,7 @@ export default function SettingsPage() {
           <StaffManagement />
         </TabsContent>
       </Tabs>
-    </div>
+    </PageShell>
   );
 }
 
@@ -457,7 +456,7 @@ function BookingPortalLink({ office }: { office?: Office | null }) {
           <Input
             readOnly
             value={portalUrl}
-            className="font-mono text-sm"
+            className="min-w-0 flex-1 font-mono text-sm"
             data-testid="input-booking-portal-url"
           />
           <Button

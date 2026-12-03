@@ -128,16 +128,19 @@ function AuthenticatedApp() {
     <SidebarProvider style={sidebarStyle as React.CSSProperties}>
       <div className="flex h-screen w-full">
         <AppSidebar />
-        <div className="flex flex-col flex-1 overflow-hidden bg-background">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4">
-            <SidebarTrigger data-testid="button-sidebar-toggle" />
-            <HubHeaderSearch />
-            <div className="flex items-center gap-2">
-              <StoreLocationChip />
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:h-14 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-0">
+            <SidebarTrigger className="h-9 w-9 shrink-0" data-testid="button-sidebar-toggle" />
+            <div className="min-w-0 flex-1 sm:max-w-md">
+              <HubHeaderSearch />
+            </div>
+            <div className="flex shrink-0 items-center gap-2 sm:order-none sm:ml-auto">
+              <StoreLocationChip className="hidden sm:inline-flex" />
               <ThemeToggle />
             </div>
+            <StoreLocationChip className="order-last h-9 w-full max-w-none sm:hidden" />
           </header>
-          <main className="flex-1 overflow-auto p-4 md:p-6">
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4 sm:py-5 md:px-6 md:py-6 lg:px-8">
             <CommandOnlyRedirect />
             <Switch>
               <Route path="/dashboard" component={DashboardPage} />

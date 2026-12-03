@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Calculator, FileSpreadsheet, History, Table2 } from "lucide-react";
+import { HUB_TABS_LIST, PageHeader, PageShell } from "@/components/layout/hub-page";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { CourierPartner, TariffVersion } from "@shared/schema";
 import { ShareRateCardDialog } from "@/components/command/ShareRateCardDialog";
@@ -34,19 +35,15 @@ export default function PricingPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-[1600px]">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">XGoo rate cards</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            Keep tariff sheets current, then share one branded XGoo rate card with customers, partners, and collaborators.
-          </p>
-        </div>
-        <ShareRateCardDialog />
-      </div>
+    <PageShell width="full" className="max-w-[1600px]">
+      <PageHeader
+        title="XGoo rate cards"
+        description="Keep tariff sheets current, then share one branded XGoo rate card with customers, partners, and collaborators."
+        actions={<ShareRateCardDialog />}
+      />
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="flex flex-wrap h-auto gap-1">
+      <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+        <TabsList className={HUB_TABS_LIST}>
           <TabsTrigger value="tariffs">
             <FileSpreadsheet className="h-4 w-4 mr-2" />
             Tariff Uploads
@@ -94,6 +91,6 @@ export default function PricingPage() {
           />
         </TabsContent>
       </Tabs>
-    </div>
+    </PageShell>
   );
 }

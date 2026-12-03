@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -44,6 +44,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
   SidebarSeparator,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import type { Office, BookingRequest } from "@shared/schema";
 import { isCustomerBookingOrder } from "@/lib/booking-orders";
@@ -107,6 +108,7 @@ function NavItem({
         asChild
         tooltip={item.title}
         isActive={navIsActive(item.url, location)}
+        className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:[&>svg]:text-primary"
       >
         <Link
           href={item.url}
@@ -117,7 +119,7 @@ function NavItem({
           <span>{item.title}</span>
           {item.url === "/bookings" && pendingRequestCount > 0 && (
             <span
-              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF4907] px-1.5 text-[10px] font-bold text-white"
+              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground"
               data-testid="badge-pending-booking-requests"
             >
               {pendingRequestCount > 99 ? "99+" : pendingRequestCount}
@@ -125,7 +127,7 @@ function NavItem({
           )}
           {item.url === "/enquiries" && pendingEnquiryCount > 0 && (
             <span
-              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF4907] px-1.5 text-[10px] font-bold text-white"
+              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground"
               data-testid="badge-pending-enquiries"
             >
               {pendingEnquiryCount > 99 ? "99+" : pendingEnquiryCount}
@@ -133,7 +135,7 @@ function NavItem({
           )}
           {item.url === "/pro-accounts" && pendingProCount > 0 && (
             <span
-              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF4907] px-1.5 text-[10px] font-bold text-white"
+              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground"
               data-testid="badge-pending-pro-accounts"
             >
               {pendingProCount > 99 ? "99+" : pendingProCount}
@@ -161,6 +163,12 @@ export function AppSidebar() {
   const [location, setLocation] = useLocation();
   const { user, logout } = useAuth();
   const [portalCopied, setPortalCopied] = useState(false);
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  // Close the slide-over menu after navigating on phones / small tablets.
+  useEffect(() => {
+    if (isMobile) setOpenMobile(false);
+  }, [location, isMobile, setOpenMobile]);
 
   const { data: office } = useQuery<Office | null>({
     queryKey: ["/api/office"],

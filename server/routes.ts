@@ -344,6 +344,25 @@ const customerCreateSchema = z.object({
   creditLimit: z.string().optional(),
 });
 
+const shipmentCustomerSchema = z
+  .object({
+    customerId: z.string().min(1).nullable().optional(),
+    customer: z
+      .object({
+        name: z.string().trim().min(1, "Name is required").max(255),
+        phone: z.string().trim().min(10, "Valid phone required").max(20),
+        customerType: z.enum(["walk_in", "business"]).default("walk_in"),
+        gstNumber: z.string().max(20).optional(),
+        email: z.string().email().optional().or(z.literal("")),
+        address: z.string().max(1000).optional(),
+        city: z.string().max(100).optional(),
+        state: z.string().max(100).optional(),
+        pincode: z.string().max(10).optional(),
+      })
+      .optional(),
+  })
+  .refine((v) => !(v.customerId && v.customer), { message: "Send customerId or customer, not both" });
+
 function normalizePortalUrlInput(value: unknown): string {
   if (typeof value !== "string") return "";
   const trimmed = value.trim();
@@ -3228,6 +3247,17 @@ export async function registerRoutes(
     }
   });
 
+  // Shipment counts per customer, by who brought the parcel in (shipments.booked_by_customer_id).
+  app.get("/api/customers/shipment-counts", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      res.json(await storage.getBookedByCustomerShipmentCounts(scope.officeId, scope.branchId));
+    } catch (error) {
+      console.error("Error fetching customer shipment counts:", error);
+      res.status(500).json({ message: "Failed to fetch shipment counts" });
+    }
+  });
+
   app.post("/api/customers", isAuthenticated, async (req: any, res) => {
     try {
       const scope = await resolveHubDataScope(req);
@@ -4335,6 +4365,79 @@ export async function registerRoutes(
       }
       console.error("Error updating shipment status:", error);
       res.status(500).json({ message: "Failed to update status" });
+    }
+  });
+
+  // Set or clear the customer who brought this parcel in (walk-in or business).
+  // Only shipments.booked_by_customer_id changes: sender, carrier booking and amounts are left alone.
+  app.patch("/api/shipments/:id/customer", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const scope = await resolveHubDataScope(req);
+      const existing = await storage.getShipment(id);
+      if (!existing || existing.officeId !== scope.officeId || !hubCanAccessStoreRecord(scope, existing.branchId)) {
+        return res.status(404).json({ message: "Shipment not found" });
+      }
+
+      const body = shipmentCustomerSchema.parse(req.body);
+      let customerId: string | null = null;
+
+      if (body.customerId) {
+        const customer = await storage.getCustomer(body.customerId);
+        if (!customer || customer.officeId !== scope.officeId) {
+          return res.status(400).json({ message: "Customer not found" });
+        }
+        customerId = customer.id;
+      } else if (body.customer) {
+        const input = body.customer;
+        const phone = input.phone.replace(/\D/g, "").slice(-10);
+        if (phone.length !== 10) {
+          return res.status(400).json({ message: "Enter a 10-digit phone number" });
+        }
+        const gstNumber = input.gstNumber?.trim().toUpperCase() || null;
+        const match = await storage.findOfficeCustomerByPhone(scope.officeId, scope.branchId, phone);
+        if (match) {
+          // Reuse the existing record. Only fill gaps; never overwrite saved details.
+          const patch: Record<string, string> = {};
+          if (input.customerType === "business" && match.customerType !== "business") patch.customerType = "business";
+          if (gstNumber && !match.gstNumber) patch.gstNumber = gstNumber;
+          if (input.email?.trim() && !match.email) patch.email = input.email.trim();
+          if (input.address?.trim() && !match.address) patch.address = input.address.trim();
+          if (input.city?.trim() && !match.city) patch.city = input.city.trim();
+          if (input.state?.trim() && !match.state) patch.state = input.state.trim();
+          if (input.pincode?.trim() && !match.pincode) patch.pincode = input.pincode.trim();
+          const updated = Object.keys(patch).length ? await storage.updateCustomer(match.id, patch) : match;
+          customerId = (updated ?? match).id;
+        } else {
+          const created = await storage.createCustomer({
+            officeId: scope.officeId,
+            ...(scope.branchId ? { branchId: scope.branchId } : {}),
+            name: input.name.trim(),
+            phone,
+            email: input.email?.trim() || null,
+            gstNumber,
+            address: input.address?.trim() || null,
+            city: input.city?.trim() || null,
+            state: input.state?.trim() || null,
+            pincode: input.pincode?.trim() || null,
+            customerType: input.customerType,
+            paymentType: "prepaid",
+            leadFrom: "shipment",
+          });
+          customerId = created.id;
+        }
+      }
+
+      const updated = await storage.setShipmentBookedByCustomer(id, customerId);
+      if (!updated) return res.status(404).json({ message: "Shipment not found" });
+      const full = await storage.getShipment(id);
+      res.json(full ?? updated);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Validation error", errors: error.errors });
+      }
+      console.error("Error setting shipment customer:", error);
+      res.status(500).json({ message: "Failed to update customer" });
     }
   });
 

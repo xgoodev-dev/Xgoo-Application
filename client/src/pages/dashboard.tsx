@@ -52,6 +52,7 @@ import {
   ChartLegendContent,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { EmptyState, PageHeader, PageSection, PageShell, StatGrid, StatTile, Toolbar } from "@/components/layout/hub-page";
 import { CommandStoreOverview } from "@/components/command/CommandStoreOverview";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
@@ -169,24 +170,24 @@ function QuickActionIcon({
   bgClassName?: string;
 }) {
   return (
-    <Link href={href} data-testid={testId}>
-      <div className="group flex flex-col items-center gap-2 p-2 rounded-xl hover:bg-muted/50 transition-colors">
-        <div className="relative">
-          <div
-            className={`flex h-[3.25rem] w-[3.25rem] sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-gradient-to-br border shadow-sm group-hover:scale-105 group-active:scale-95 transition-transform ${bgClassName}`}
-          >
-            <Icon className={`h-6 w-6 sm:h-7 sm:w-7 ${iconClassName}`} />
-          </div>
-          {badge != null && badge > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-              {badge > 99 ? "99+" : badge}
-            </span>
-          )}
+    <Link
+      href={href}
+      data-testid={testId}
+      className="group flex min-w-0 flex-col items-center gap-2 border border-transparent p-2 text-center transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="relative">
+        <div
+          className={`flex h-11 w-11 items-center justify-center border bg-gradient-to-br transition-transform group-hover:-translate-y-0.5 sm:h-12 sm:w-12 ${bgClassName}`}
+        >
+          <Icon className={`h-5 w-5 ${iconClassName}`} />
         </div>
-        <span className="text-[11px] sm:text-xs font-medium text-center leading-tight max-w-[4.5rem]">
-          {label}
-        </span>
+        {badge != null && badge > 0 && (
+          <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold tabular-nums text-primary-foreground">
+            {badge > 99 ? "99+" : badge}
+          </span>
+        )}
       </div>
+      <span className="line-clamp-2 text-[11px] font-medium leading-tight sm:text-xs">{label}</span>
     </Link>
   );
 }
@@ -202,37 +203,22 @@ function StatsCard({
   subtitle?: string;
   icon: LucideIcon;
 }) {
-  return (
-    <Card>
-      <CardContent className="p-6">
-        <div className="flex items-start justify-between">
-          <div className="space-y-1">
-            <p className="text-sm text-muted-foreground">{title}</p>
-            <p className="text-2xl font-bold">{value}</p>
-            {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
-          </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-            <Icon className="h-5 w-5 text-primary" />
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
+  return <StatTile label={title} value={value} hint={subtitle} icon={Icon} tone="primary" />;
 }
 
 function RecentShipmentRow({ shipment }: { shipment: ShipmentWithRelations }) {
   return (
-    <div className="flex items-center justify-between py-3 border-b last:border-0">
-      <div className="flex items-center gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted">
+    <div className="flex min-w-0 items-center justify-between gap-3 border-b py-3 last:border-0">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="hidden h-9 w-9 shrink-0 items-center justify-center bg-muted sm:flex">
           <Package className="h-4 w-4 text-muted-foreground" />
         </div>
-        <div>
-          <div className="font-medium text-sm">{shipment.bookingNumber}</div>
-          <div className="text-xs text-muted-foreground">To {shipment.receiverCity || "N/A"}</div>
+        <div className="min-w-0">
+          <div className="truncate font-mono text-sm font-medium">{shipment.bookingNumber}</div>
+          <div className="truncate text-xs text-muted-foreground">To {shipment.receiverCity || "N/A"}</div>
         </div>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
         <div className="text-right">
           <div className="text-sm font-medium">{formatCurrency(shipment.totalAmount)}</div>
           <div className="text-xs text-muted-foreground">{shipment.courierPartner?.name || "N/A"}</div>
@@ -378,32 +364,37 @@ export default function DashboardPage() {
     pendingPayments > 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">
-            {isCommandWorkspace
-              ? `${XGOO_MODULES.command.name} dashboard`
-              : `${XGOO_MODULES.hub.name} dashboard`}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {isCommandWorkspace
-              ? `Control every XGoo app and ${XGOO_MODULES.hub.name} store from one place.`
-              : `Shipments and bookings for ${rangeLabel}.`}
-          </p>
-        </div>
-      </div>
+    <PageShell>
+      <PageHeader
+        title={
+          isCommandWorkspace
+            ? `${XGOO_MODULES.command.name} dashboard`
+            : `${XGOO_MODULES.hub.name} dashboard`
+        }
+        description={
+          isCommandWorkspace
+            ? `Control every XGoo app and ${XGOO_MODULES.hub.name} store from one place.`
+            : `Shipments and bookings for ${rangeLabel}.`
+        }
+        actions={
+          <Button asChild>
+            <Link href="/bookings/new">
+              <Package className="mr-2 h-4 w-4" />
+              New booking
+            </Link>
+          </Button>
+        }
+      />
 
       {isCommandWorkspace ? <CommandStoreOverview compact /> : null}
 
-      <Card>
-        <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center gap-2">
+      <PageSection contentClassName="space-y-3">
+          <Toolbar>
             <Select
               value={preset}
               onValueChange={(value) => setPreset(parseAnalyticsDatePreset(value))}
             >
-              <SelectTrigger className="w-[160px]" data-testid="select-dashboard-period">
+              <SelectTrigger className="sm:w-[160px]" data-testid="select-dashboard-period">
                 <Calendar className="mr-2 h-4 w-4" />
                 <SelectValue />
               </SelectTrigger>
@@ -422,21 +413,21 @@ export default function DashboardPage() {
                   type="date"
                   value={customFrom}
                   onChange={(e) => setCustomFrom(e.target.value)}
-                  className="w-[150px]"
+                  className="w-full sm:w-[150px]"
                   data-testid="input-dashboard-from"
                 />
                 <Input
                   type="date"
                   value={customTo}
                   onChange={(e) => setCustomTo(e.target.value)}
-                  className="w-[150px]"
+                  className="w-full sm:w-[150px]"
                   data-testid="input-dashboard-to"
                 />
               </>
             ) : null}
 
             <Select value={partnerId} onValueChange={setPartnerId}>
-              <SelectTrigger className="w-[180px]" data-testid="select-dashboard-partner">
+              <SelectTrigger className="sm:w-[180px]" data-testid="select-dashboard-partner">
                 <SelectValue placeholder="All partners" />
               </SelectTrigger>
               <SelectContent>
@@ -457,7 +448,7 @@ export default function DashboardPage() {
                 setShipmentType(value === "all" ? "all" : (value as AnalyticsShipmentType))
               }
             >
-              <SelectTrigger className="w-[150px]" data-testid="select-dashboard-type">
+              <SelectTrigger className="sm:w-[150px]" data-testid="select-dashboard-type">
                 <SelectValue placeholder="All types" />
               </SelectTrigger>
               <SelectContent>
@@ -476,7 +467,7 @@ export default function DashboardPage() {
                 setImportSource(value === "all" ? "all" : (value as AnalyticsImportSource))
               }
             >
-              <SelectTrigger className="w-[160px]" data-testid="select-dashboard-source">
+              <SelectTrigger className="sm:w-[160px]" data-testid="select-dashboard-source">
                 <SelectValue placeholder="All sources" />
               </SelectTrigger>
               <SelectContent>
@@ -492,17 +483,12 @@ export default function DashboardPage() {
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </Toolbar>
           <p className="text-xs text-muted-foreground">Showing {rangeLabel} · cancelled excluded from revenue</p>
-        </CardContent>
-      </Card>
+      </PageSection>
 
-      <Card className="border-none shadow-sm bg-muted/30">
-        <CardContent className="p-4 sm:p-5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3 px-1">
-            Quick Actions
-          </p>
-          <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-1 sm:gap-2">
+      <PageSection title="Quick actions" contentClassName="p-2 sm:p-3">
+          <div className="grid grid-cols-4 gap-1 sm:grid-cols-5 md:grid-cols-9">
             <QuickActionIcon
               href="/bookings/new"
               icon={Package}
@@ -577,17 +563,16 @@ export default function DashboardPage() {
               iconClassName="text-teal-500"
             />
           </div>
-        </CardContent>
-      </Card>
+      </PageSection>
 
       {showAttention ? (
         <div className="grid gap-3 sm:grid-cols-2">
           {(hubStats?.pendingBookingRequests ?? 0) > 0 ||
           (hubStats?.todayBookingRequests ?? 0) > 0 ? (
-            <Card className="border-amber-200 bg-amber-50/50 dark:bg-zinc-900 dark:border-zinc-700">
-              <CardContent className="p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-zinc-800">
+            <Card className="border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/5">
+              <CardContent className="flex items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-amber-100 dark:bg-amber-500/10">
                     <Inbox className="h-5 w-5 text-amber-700 dark:text-amber-400" />
                   </div>
                   <div>
@@ -606,10 +591,10 @@ export default function DashboardPage() {
             </Card>
           ) : null}
           {pendingPayments > 0 ? (
-            <Card className="border-rose-200 bg-rose-50/40 dark:bg-zinc-900 dark:border-zinc-700">
-              <CardContent className="p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-100 dark:bg-zinc-800">
+            <Card className="border-rose-200 bg-rose-50/50 dark:border-rose-500/30 dark:bg-rose-500/5">
+              <CardContent className="flex items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-rose-100 dark:bg-rose-500/10">
                     <Clock className="h-5 w-5 text-rose-700 dark:text-rose-400" />
                   </div>
                   <div>
@@ -628,16 +613,9 @@ export default function DashboardPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StatGrid>
         {statsLoading ? (
-          [...Array(4)].map((_, i) => (
-            <Card key={i}>
-              <CardContent className="p-6">
-                <Skeleton className="h-4 w-24 mb-2" />
-                <Skeleton className="h-8 w-20" />
-              </CardContent>
-            </Card>
-          ))
+          [...Array(4)].map((_, i) => <StatTile key={i} label={<Skeleton className="h-4 w-20" />} value="" loading />)
         ) : (
           <>
             <StatsCard
@@ -666,7 +644,7 @@ export default function DashboardPage() {
             />
           </>
         )}
-      </div>
+      </StatGrid>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -941,10 +919,10 @@ export default function DashboardPage() {
         </Card>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-lg">Recent bookings</CardTitle>
+            <CardTitle className="text-base">Recent bookings</CardTitle>
             <Button variant="ghost" size="sm" asChild>
               <Link href="/bookings">
                 View all <ArrowRight className="ml-1 h-4 w-4" />
@@ -963,11 +941,11 @@ export default function DashboardPage() {
                 {recentBookings.slice(0, 5).map((req) => (
                   <div
                     key={req.id}
-                    className="flex items-center justify-between py-2 border-b last:border-0"
+                    className="flex min-w-0 items-center justify-between gap-3 border-b py-2 last:border-0"
                   >
-                    <div>
-                      <p className="text-sm font-medium">{req.requestNumber}</p>
-                      <p className="text-xs text-muted-foreground">
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-sm font-medium">{req.requestNumber}</p>
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
                         {req.senderName} → {req.receiverCity || req.receiverName}
                         {req.pickupDate && ` · ${req.pickupDate}`}
                         {req.quotation
@@ -983,7 +961,7 @@ export default function DashboardPage() {
                     </div>
                     <Badge
                       variant={req.status === "pending" ? "secondary" : "outline"}
-                      className="capitalize"
+                      className="shrink-0 capitalize"
                     >
                       {req.status}
                     </Badge>
@@ -991,17 +969,14 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : (
-              <div className="py-8 text-center text-muted-foreground">
-                <Inbox className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                <p>No customer booking requests yet</p>
-              </div>
+              <EmptyState compact icon={Inbox} title="No customer booking requests yet" />
             )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-lg">Recent Shipments</CardTitle>
+            <CardTitle className="text-base">Recent shipments</CardTitle>
             <Button variant="ghost" size="sm" asChild>
               <Link href="/shipments" data-testid="link-view-all-shipments">
                 View All <ArrowRight className="ml-1 h-4 w-4" />
@@ -1029,17 +1004,20 @@ export default function DashboardPage() {
                 ))}
               </div>
             ) : (
-              <div className="py-8 text-center text-muted-foreground">
-                <Package className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                <p>No shipments yet</p>
-                <Button variant="ghost" asChild className="mt-2">
-                  <Link href="/bookings/new">Create your first booking</Link>
-                </Button>
-              </div>
+              <EmptyState
+                compact
+                icon={Package}
+                title="No shipments yet"
+                action={
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/bookings/new">Create your first booking</Link>
+                  </Button>
+                }
+              />
             )}
           </CardContent>
         </Card>
       </div>
-    </div>
+    </PageShell>
   );
 }

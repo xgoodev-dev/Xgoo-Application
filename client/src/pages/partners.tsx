@@ -1,3 +1,4 @@
+import { EmptyState, PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -269,360 +270,362 @@ export default function PartnersPage() {
   const isPending = createMutation.isPending || updateMutation.isPending;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Courier Partners</h1>
-          <p className="text-muted-foreground">Manage your courier partner network</p>
-        </div>
-        <Dialog
-          open={isDialogOpen}
-          onOpenChange={(open) => {
-            setIsDialogOpen(open);
-            if (!open) {
-              setEditingPartner(null);
-              form.reset();
-            }
-          }}
-        >
-          <DialogTrigger asChild>
-            <Button data-testid="button-add-partner">
-              <Plus className="mr-2 h-4 w-4" />
-              Add Partner
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>
-                {editingPartner ? "Edit Partner" : "Add Courier Partner"}
-              </DialogTitle>
-              <DialogDescription>
-                {editingPartner
-                  ? "Update this partner’s rates and contact details."
-                  : "Add a courier partner your office can assign to shipments."}
-              </DialogDescription>
-            </DialogHeader>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="name"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Partner Name *</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="e.g., DTDC Express" data-testid="input-partner-name" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="code"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Code *</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="e.g., DTDC" className="uppercase" data-testid="input-partner-code" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="contactPerson"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Contact Person</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="Contact name" data-testid="input-partner-contact" />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="phone"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Phone</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="Phone number" data-testid="input-partner-phone" />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                </div>
-                <FormField
-                  control={form.control}
-                  name="email"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Email</FormLabel>
-                      <FormControl>
-                        <Input {...field} type="email" placeholder="email@example.com" data-testid="input-partner-email" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <div className="border-t pt-4">
-                  <h4 className="font-medium mb-3">Rate Card</h4>
+    <PageShell>
+      <PageHeader
+        title="Courier Partners"
+        description="Manage your courier partner network"
+        actions={
+          <>
+          <Dialog
+            open={isDialogOpen}
+            onOpenChange={(open) => {
+              setIsDialogOpen(open);
+              if (!open) {
+                setEditingPartner(null);
+                form.reset();
+              }
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button className="w-full sm:w-auto" data-testid="button-add-partner">
+                <Plus className="mr-2 h-4 w-4" />
+                Add Partner
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto p-4 sm:p-6">
+              <DialogHeader>
+                <DialogTitle>
+                  {editingPartner ? "Edit Partner" : "Add Courier Partner"}
+                </DialogTitle>
+                <DialogDescription>
+                  {editingPartner
+                    ? "Update this partner’s rates and contact details."
+                    : "Add a courier partner your office can assign to shipments."}
+                </DialogDescription>
+              </DialogHeader>
+              <Form {...form}>
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <FormField
                       control={form.control}
-                      name="baseRateSurface"
+                      name="name"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Base Rate (Surface)</FormLabel>
+                          <FormLabel>Partner Name *</FormLabel>
                           <FormControl>
-                            <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-base-surface" />
+                            <Input {...field} placeholder="e.g., DTDC Express" data-testid="input-partner-name" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="code"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Code *</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="e.g., DTDC" className="uppercase" data-testid="input-partner-code" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="contactPerson"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Contact Person</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="Contact name" data-testid="input-partner-contact" />
                           </FormControl>
                         </FormItem>
                       )}
                     />
                     <FormField
                       control={form.control}
-                      name="ratePerKgSurface"
+                      name="phone"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Rate/kg (Surface)</FormLabel>
+                          <FormLabel>Phone</FormLabel>
                           <FormControl>
-                            <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-rate-surface" />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="baseRateAir"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Base Rate (Air)</FormLabel>
-                          <FormControl>
-                            <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-base-air" />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="ratePerKgAir"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Rate/kg (Air)</FormLabel>
-                          <FormControl>
-                            <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-rate-air" />
+                            <Input {...field} placeholder="Phone number" data-testid="input-partner-phone" />
                           </FormControl>
                         </FormItem>
                       )}
                     />
                   </div>
-                </div>
-
-                <div className="border-t pt-4">
-                  <h4 className="font-medium mb-3">XGoo Margin (on partner tariff)</h4>
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <FormField
-                      control={form.control}
-                      name="marginAmount"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Fixed margin (₹)</FormLabel>
-                          <FormControl>
-                            <Input {...field} type="number" step="0.01" placeholder="0" />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="marginPercent"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Margin (%)</FormLabel>
-                          <FormControl>
-                            <Input {...field} type="number" step="0.01" placeholder="0" />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="useTariffPricing"
-                      render={({ field }) => (
-                        <FormItem className="flex flex-col justify-end">
-                          <div className="flex items-center gap-2 h-10">
-                            <Switch checked={field.value ?? true} onCheckedChange={field.onChange} />
-                            <FormLabel className="!mt-0">Use uploaded tariffs</FormLabel>
-                          </div>
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-2">
-                    Sell price = partner tariff + ₹ margin + % margin. Upload tariffs under Price Estimator.
-                  </p>
-                </div>
-
-                <div className="border-t pt-4">
-                  <h4 className="font-medium mb-3">AWB Settings</h4>
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <FormField
-                      control={form.control}
-                      name="awbPrefix"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>AWB Prefix</FormLabel>
-                          <FormControl>
-                            <Input {...field} placeholder="e.g., DT" data-testid="input-awb-prefix" />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="awbRangeStart"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Range Start</FormLabel>
-                          <FormControl>
-                            <Input {...field} placeholder="e.g., 1000" data-testid="input-awb-start" />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="awbRangeEnd"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Range End</FormLabel>
-                          <FormControl>
-                            <Input {...field} placeholder="e.g., 9999" data-testid="input-awb-end" />
-                          </FormControl>
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                </div>
-
-                <FormField
-                  control={form.control}
-                  name="portalUrl"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Booking portal URL</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type="text"
-                          inputMode="url"
-                          placeholder="https://one.delhivery.com/"
-                          data-testid="input-portal-url"
-                        />
-                      </FormControl>
-                      <p className="text-xs text-muted-foreground">
-                      <p className="text-xs text-muted-foreground">
-                        Must be this courier’s own booking login (for UPS: CampusShip or ups.com —
-                        not World First / Delhivery). Leave blank to use a known default. WorldShip
-                        is desktop software and cannot be opened here.
-                      </p>
-                      </p>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="bookingMethod"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Booking method</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange}>
+                  <FormField
+                    control={form.control}
+                    name="email"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Email</FormLabel>
                         <FormControl>
-                          <SelectTrigger data-testid="select-booking-method">
-                            <SelectValue placeholder="Select booking method" />
-                          </SelectTrigger>
+                          <Input {...field} type="email" placeholder="email@example.com" data-testid="input-partner-email" />
                         </FormControl>
-                        <SelectContent>
-                          {BOOKING_METHODS.map((method) => (
-                            <SelectItem key={method} value={method}>
-                              {BOOKING_METHOD_LABELS[method]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-xs text-muted-foreground">
-                        API books Delhivery or World First from XGoo (needs the matching .env
-                        credentials). Browser assist opens the partner site; it is not unattended
-                        login. Manual waits for an operator AWB.
-                      </p>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="isActive"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center justify-between rounded-lg border p-3">
-                      <div>
-                        <FormLabel className="text-base">Active</FormLabel>
-                        <p className="text-sm text-muted-foreground">
-                          Partner will be available for bookings
-                        </p>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                          data-testid="switch-active"
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-
-                <div className="flex justify-end gap-3 pt-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsDialogOpen(false)}
-                    data-testid="button-cancel-partner"
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={isPending} data-testid="button-save-partner">
-                    {isPending ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Saving...
-                      </>
-                    ) : editingPartner ? (
-                      "Update Partner"
-                    ) : (
-                      "Add Partner"
+                        <FormMessage />
+                      </FormItem>
                     )}
-                  </Button>
-                </div>
-              </form>
-            </Form>
-          </DialogContent>
-        </Dialog>
-      </div>
+                  />
+
+                  <div className="border-t pt-4">
+                    <h4 className="font-medium mb-3">Rate Card</h4>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <FormField
+                        control={form.control}
+                        name="baseRateSurface"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Base Rate (Surface)</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-base-surface" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="ratePerKgSurface"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Rate/kg (Surface)</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-rate-surface" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="baseRateAir"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Base Rate (Air)</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-base-air" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="ratePerKgAir"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Rate/kg (Air)</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="number" step="0.01" placeholder="0.00" data-testid="input-rate-air" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="border-t pt-4">
+                    <h4 className="font-medium mb-3">XGoo Margin (on partner tariff)</h4>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <FormField
+                        control={form.control}
+                        name="marginAmount"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Fixed margin (₹)</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="number" step="0.01" placeholder="0" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="marginPercent"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Margin (%)</FormLabel>
+                            <FormControl>
+                              <Input {...field} type="number" step="0.01" placeholder="0" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="useTariffPricing"
+                        render={({ field }) => (
+                          <FormItem className="flex flex-col justify-end">
+                            <div className="flex items-center gap-2 h-10">
+                              <Switch checked={field.value ?? true} onCheckedChange={field.onChange} />
+                              <FormLabel className="!mt-0">Use uploaded tariffs</FormLabel>
+                            </div>
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-2">
+                      Sell price = partner tariff + ₹ margin + % margin. Upload tariffs under Price Estimator.
+                    </p>
+                  </div>
+
+                  <div className="border-t pt-4">
+                    <h4 className="font-medium mb-3">AWB Settings</h4>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <FormField
+                        control={form.control}
+                        name="awbPrefix"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>AWB Prefix</FormLabel>
+                            <FormControl>
+                              <Input {...field} placeholder="e.g., DT" data-testid="input-awb-prefix" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="awbRangeStart"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Range Start</FormLabel>
+                            <FormControl>
+                              <Input {...field} placeholder="e.g., 1000" data-testid="input-awb-start" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="awbRangeEnd"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Range End</FormLabel>
+                            <FormControl>
+                              <Input {...field} placeholder="e.g., 9999" data-testid="input-awb-end" />
+                            </FormControl>
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                  </div>
+
+                  <FormField
+                    control={form.control}
+                    name="portalUrl"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Booking portal URL</FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type="text"
+                            inputMode="url"
+                            placeholder="https://one.delhivery.com/"
+                            data-testid="input-portal-url"
+                          />
+                        </FormControl>
+                        <p className="text-xs text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
+                          Must be this courier’s own booking login (for UPS: CampusShip or ups.com —
+                          not World First / Delhivery). Leave blank to use a known default. WorldShip
+                          is desktop software and cannot be opened here.
+                        </p>
+                        </p>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="bookingMethod"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Booking method</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <FormControl>
+                            <SelectTrigger data-testid="select-booking-method">
+                              <SelectValue placeholder="Select booking method" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {BOOKING_METHODS.map((method) => (
+                              <SelectItem key={method} value={method}>
+                                {BOOKING_METHOD_LABELS[method]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          API books Delhivery or World First from XGoo (needs the matching .env
+                          credentials). Browser assist opens the partner site; it is not unattended
+                          login. Manual waits for an operator AWB.
+                        </p>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="isActive"
+                    render={({ field }) => (
+                      <FormItem className="flex items-center justify-between rounded-lg border p-3">
+                        <div>
+                          <FormLabel className="text-base">Active</FormLabel>
+                          <p className="text-sm text-muted-foreground">
+                            Partner will be available for bookings
+                          </p>
+                        </div>
+                        <FormControl>
+                          <Switch
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
+                            data-testid="switch-active"
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+
+                  <div className="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsDialogOpen(false)}
+                      data-testid="button-cancel-partner"
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={isPending} data-testid="button-save-partner">
+                      {isPending ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Saving...
+                        </>
+                      ) : editingPartner ? (
+                        "Update Partner"
+                      ) : (
+                        "Add Partner"
+                      )}
+                    </Button>
+                  </div>
+                </form>
+              </Form>
+            </DialogContent>
+          </Dialog>
+          </>
+        }
+      />
 
       <Card>
-        <CardContent className="p-4">
-          <div className="relative">
+        <CardContent className="p-3 sm:p-4">
+          <div className="relative sm:max-w-md">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder="Search by name or code..."
@@ -651,7 +654,75 @@ export default function PartnersPage() {
               ))}
             </div>
           ) : filteredPartners && filteredPartners.length > 0 ? (
-            <div className="overflow-x-auto">
+            <>
+            <div className="divide-y divide-border md:hidden">
+              {filteredPartners.map((partner) => (
+                <div key={partner.id} className="flex items-start gap-3 p-4" data-testid={`card-partner-${partner.id}`}>
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-muted">
+                    <Truck className="h-4 w-4 text-primary" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate font-medium">{partner.name}</p>
+                      <Badge
+                        variant="secondary"
+                        className={
+                          partner.isActive
+                            ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                            : "bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400"
+                        }
+                      >
+                        {partner.isActive ? "Active" : "Inactive"}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {partner.code}
+                      {partner.awbPrefix ? ` · AWB ${partner.awbPrefix}` : ""}
+                      {partner.contactPerson ? ` · ${partner.contactPerson}` : ""}
+                      {partner.phone ? ` · ${partner.phone}` : ""}
+                    </p>
+                    <dl className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                      <div>
+                        <dt className="text-muted-foreground">Surface</dt>
+                        <dd>Rs. {partner.baseRateSurface || 0} + {partner.ratePerKgSurface || 0}/kg</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Air</dt>
+                        <dd>Rs. {partner.baseRateAir || 0} + {partner.ratePerKgAir || 0}/kg</dd>
+                      </div>
+                    </dl>
+                    <Badge variant="outline" className="font-normal">
+                      {BOOKING_METHOD_LABELS[resolveBookingMethod(partner)]}
+                    </Badge>
+                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="shrink-0" aria-label={`Actions for ${partner.name}`}>
+                        <MoreHorizontal className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => openEditDialog(partner)}>
+                        <Pencil className="mr-2 h-4 w-4" />
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => testConnectionMutation.mutate(partner.id)}
+                        disabled={testConnectionMutation.isPending}
+                      >
+                        <Cable className="mr-2 h-4 w-4" />
+                        Test connection
+                      </DropdownMenuItem>
+                      <DropdownMenuItem className="text-destructive" onClick={() => deleteMutation.mutate(partner.id)}>
+                        <Trash2 className="mr-2 h-4 w-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -769,23 +840,24 @@ export default function PartnersPage() {
                 </TableBody>
               </Table>
             </div>
+            </>
           ) : (
-            <div className="py-16 text-center">
-              <Truck className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" />
-              <h3 className="text-lg font-medium mb-1">No partners found</h3>
-              <p className="text-muted-foreground mb-4">
-                {search ? "Try a different search term" : "Add your first courier partner"}
-              </p>
-              {!search && (
-                <Button onClick={() => setIsDialogOpen(true)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add Partner
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              icon={Truck}
+              title="No partners found"
+              description={search ? "Try a different search term" : "Add your first courier partner"}
+              action={
+                !search ? (
+                  <Button onClick={() => setIsDialogOpen(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add Partner
+                  </Button>
+                ) : undefined
+              }
+            />
           )}
         </CardContent>
       </Card>
-    </div>
+    </PageShell>
   );
 }

@@ -1,10 +1,10 @@
+import { PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
-  ArrowLeft,
   Scale,
   CreditCard,
   Truck,
@@ -1512,30 +1512,28 @@ export default function NewBookingPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start gap-4">
-        <Button variant="ghost" size="icon" onClick={() => setLocation(sourceBookingRequestId ? "/bookings" : "/shipments")} data-testid="button-back">
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold">New Booking</h1>
-          <p className="text-muted-foreground">
-            {comingSoon
-              ? `${selectedTab?.name || "This courier"} booking is coming soon.`
-              : paperShipperBooking
-                ? "Review From and To, print the label, attach the shipper, then enter AWB, photos, and charges."
-              : partnerLayout === "delhivery"
-                ? "Delhivery pickup, consignee, order, product, and box details."
-                : partnerLayout === "world-first"
-                  ? wfView === "day-end"
-                    ? "World First pending AWB, manifest, and wallet."
-                    : "World First shipper, consignee, services, pieces, and performa."
-                  : currentWizard
-                    ? `Step ${bookingWizardStepIndex(wizardStep) + 1} of ${BOOKING_WIZARD_STEPS.length}: ${currentWizard.label}`
-                    : "Choose a courier tab, then fill that partner’s booking."}
-          </p>
-        </div>
-      </div>
+    <PageShell>
+      <PageHeader
+        backHref={sourceBookingRequestId ? "/bookings" : "/shipments"}
+        backLabel={sourceBookingRequestId ? "Bookings" : "Shipments"}
+        title="New Booking"
+        backTestId="button-back"
+        description={
+          comingSoon
+            ? `${selectedTab?.name || "This courier"} booking is coming soon.`
+            : paperShipperBooking
+              ? "Review From and To, print the label, attach the shipper, then enter AWB, photos, and charges."
+            : partnerLayout === "delhivery"
+              ? "Delhivery pickup, consignee, order, product, and box details."
+              : partnerLayout === "world-first"
+                ? wfView === "day-end"
+                  ? "World First pending AWB, manifest, and wallet."
+                  : "World First shipper, consignee, services, pieces, and performa."
+                : currentWizard
+                  ? `Step ${bookingWizardStepIndex(wizardStep) + 1} of ${BOOKING_WIZARD_STEPS.length}: ${currentWizard.label}`
+                  : "Choose a courier tab, then fill that partner’s booking."
+        }
+      />
 
       <HubBookingPartnerTabs
         partners={partners}
@@ -2182,6 +2180,6 @@ export default function NewBookingPage() {
       </Form>
         </>
       )}
-    </div>
+    </PageShell>
   );
 }

@@ -1,3 +1,4 @@
+import { EmptyState, MobileCard, MobileField, PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
@@ -323,33 +324,31 @@ export default function EnquiriesPage() {
     request.status !== "converted" && request.status !== "rejected";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold" data-testid="text-page-title">
-            Enquiries
-          </h1>
-          <p className="text-muted-foreground">
-            Every new enquiry from XGoo Go, the website, walk-in, call, WhatsApp, and XGoo Pro. Open one to see
-            the full details and assign a pickup partner.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void refetch()}
-          disabled={isFetching}
-          data-testid="button-refresh-enquiries"
-        >
-          {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-          Refresh
-        </Button>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="Enquiries"
+        description="Every new enquiry from XGoo Go, the website, walk-in, call, WhatsApp, and XGoo Pro. Open one to see the full details and assign a pickup partner."
+        titleTestId="text-page-title"
+        actions={
+          <>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            data-testid="button-refresh-enquiries"
+          >
+            {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Refresh
+          </Button>
+          </>
+        }
+      />
 
       <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
+        <CardContent className="p-3 sm:p-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+            <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search XGoo ID, enquiry #, sender, receiver, phone..."
@@ -359,9 +358,9 @@ export default function EnquiriesPage() {
                 data-testid="input-search-enquiries"
               />
             </div>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex">
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[140px]" data-testid="select-status-filter">
+                <SelectTrigger className="w-full sm:w-[140px]" data-testid="select-status-filter">
                   <Filter className="mr-2 h-4 w-4" />
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
@@ -378,7 +377,7 @@ export default function EnquiriesPage() {
                 value={channelFilter}
                 onValueChange={(value) => setChannelFilter(value as EnquiryChannel | "all")}
               >
-                <SelectTrigger className="w-[170px]" data-testid="select-channel-filter">
+                <SelectTrigger className="w-full sm:w-[170px]" data-testid="select-channel-filter">
                   <SelectValue placeholder="Channel" />
                 </SelectTrigger>
                 <SelectContent>
@@ -412,7 +411,87 @@ export default function EnquiriesPage() {
               ))}
             </div>
           ) : filteredRequests.length > 0 ? (
-            <div className="overflow-x-auto">
+            <>
+            <div className="flex flex-col gap-2 p-3 md:hidden">
+              {filteredRequests.map((request) => (
+                <MobileCard
+                  key={request.id}
+                  testId={`card-enquiry-${request.id}`}
+                  onClick={() => handleViewDetails(request)}
+                  title={<span className="font-mono">{request.xgooOrderId || request.requestNumber}</span>}
+                  subtitle={
+                    <>
+                      {enquirySourceLabel(request)}
+                      {request.createdAt ? ` · ${format(new Date(request.createdAt), "dd MMM, HH:mm")}` : ""}
+                    </>
+                  }
+                  badge={
+                    <Badge variant="secondary" className={statusColors[request.status]}>
+                      {statusLabels[request.status]}
+                    </Badge>
+                  }
+                  footer={
+                    <>
+                      <Button size="sm" variant="outline" className="flex-1" onClick={() => handleViewDetails(request)}>
+                        <Eye className="mr-1.5 h-3.5 w-3.5" />
+                        View
+                      </Button>
+                      {request.status === "pending" && (
+                        <>
+                          <Button size="sm" className="flex-1" onClick={() => handleApprove(request)}>
+                            <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => handleReject(request)}
+                            aria-label="Reject enquiry"
+                          >
+                            <XCircle className="h-4 w-4" />
+                          </Button>
+                        </>
+                      )}
+                    </>
+                  }
+                >
+                  <MobileField label="From">
+                    {request.senderName}
+                    <span className="block text-xs text-muted-foreground">{request.senderCity || "-"}</span>
+                  </MobileField>
+                  <MobileField label="To">
+                    {request.receiverName}
+                    <span className="block text-xs text-muted-foreground">{request.receiverCity || "-"}</span>
+                  </MobileField>
+                  <MobileField label="Pickup partner">
+                    {request.pickupJob ? (
+                      <>
+                        {request.pickupJob.partnerName || "Unassigned"}
+                        <span className="block text-xs text-muted-foreground">
+                          {pickupJobLabels[request.pickupJob.status] || request.pickupJob.status}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">Unassigned</span>
+                    )}
+                  </MobileField>
+                  <MobileField label="Quote">
+                    {request.quotation ? (
+                      <>
+                        {formatQuoteAmount(request.quotation.totalAmount)}
+                        <span className="block text-xs text-muted-foreground">
+                          {quoteStatusLabels[request.quotation.status] || request.quotation.status}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">Not sent</span>
+                    )}
+                  </MobileField>
+                </MobileCard>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -458,7 +537,7 @@ export default function EnquiriesPage() {
                           variant="outline"
                           className={cn(
                             "whitespace-nowrap",
-                            request.source === "b2b_daily" && "border-[#FF4907] text-[#FF4907]",
+                            request.source === "b2b_daily" && "border-primary text-primary",
                           )}
                         >
                           {enquirySourceLabel(request)}
@@ -487,7 +566,7 @@ export default function EnquiriesPage() {
                               variant="outline"
                               className={
                                 request.pickupJob.status === "unassigned"
-                                  ? "border-amber-500 text-amber-700"
+                                  ? "border-amber-500 text-amber-700 dark:text-amber-400"
                                   : ""
                               }
                             >
@@ -550,24 +629,23 @@ export default function EnquiriesPage() {
                 </TableBody>
               </Table>
             </div>
+            </>
           ) : (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-muted">
-                <Inbox className="h-6 w-6 text-muted-foreground" />
-              </div>
-              <h3 className="text-lg font-medium">No enquiries</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {search || statusFilter !== "all" || channelFilter !== "all"
+            <EmptyState
+              icon={Inbox}
+              title="No enquiries"
+              description={
+                search || statusFilter !== "all" || channelFilter !== "all"
                   ? "No enquiries match your search"
-                  : "Call and WhatsApp quotes appear here. Customer orders from Go, Pro, and In Store are under Bookings."}
-              </p>
-            </div>
+                  : "Call and WhatsApp quotes appear here. Customer orders from Go, Pro, and In Store are under Bookings."
+              }
+            />
           )}
         </CardContent>
       </Card>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-2xl overflow-y-auto p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>Enquiry details</DialogTitle>
             <DialogDescription>
@@ -585,7 +663,7 @@ export default function EnquiriesPage() {
                 </Badge>
                 <Badge
                   variant="outline"
-                  className={cn(selectedRequest.source === "b2b_daily" && "border-[#FF4907] text-[#FF4907]")}
+                  className={cn(selectedRequest.source === "b2b_daily" && "border-primary text-primary")}
                 >
                   {channelLabels[enquiryChannel(selectedRequest)]} · {enquirySourceLabel(selectedRequest)}
                 </Badge>
@@ -881,6 +959,6 @@ export default function EnquiriesPage() {
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </PageShell>
   );
 }

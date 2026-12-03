@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Loader2, UserPlus } from "lucide-react";
 import {
@@ -149,30 +149,33 @@ export function PickupPartners() {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle>{XGOO_MODULES.pickup.name} partners</CardTitle>
+          <CardTitle className="text-base">{XGOO_MODULES.pickup.name} partners</CardTitle>
           <CardDescription>
             {isCommandWorkspace
               ? "App requests appear here. Open one, assign a store, and activate so they can sign in with password or OTP."
               : `App requests appear here. Open one and activate it for this ${XGOO_MODULES.hub.name} store so they can sign in with password or OTP.`}
           </CardDescription>
         </div>
-        <Button onClick={() => setDialogOpen(true)}>
+        <Button className="w-full shrink-0 sm:w-auto" onClick={() => setDialogOpen(true)}>
           <UserPlus className="mr-2 h-4 w-4" />
           Add partner
         </Button>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
+        <section className="space-y-2">
+          <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold">Activation requests</h3>
             {pendingPartners.length > 0 ? <Badge>{pendingPartners.length}</Badge> : null}
           </div>
           {isLoading ? (
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading partners…
+            </div>
           ) : pendingPartners.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="border border-dashed p-4 text-sm text-muted-foreground">
               No app requests yet. Partners who tap Send to Activate in the {XGOO_MODULES.pickup.name} app
               appear here so you can add them and activate the account.
             </p>
@@ -181,58 +184,53 @@ export function PickupPartners() {
               <button
                 key={partner.id}
                 type="button"
-                className="flex w-full flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-left transition hover:bg-primary/10"
+                className="flex w-full flex-col gap-3 border border-primary/40 bg-primary/5 p-3 text-left transition hover:bg-primary/10 sm:flex-row sm:items-center"
                 onClick={() => {
                   setReviewPartner(partner);
                   setActivateStoreId(partner.branchId || managerStoreId || "");
                 }}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-medium">{partner.name}</p>
-                  <Badge>Needs activation</Badge>
-                </div>
-                <p className="text-sm text-muted-foreground">{partner.phone}</p>
-                <p className="text-sm text-muted-foreground">
-                  {storeNameFor(partner)}
-                  {partner.address ? ` · ${partner.address}` : ""}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  {govtIdLabel(partner.govtIdType)} {partner.govtIdNumber || "not added"}
-                </p>
-                <p className="text-xs font-medium text-primary">Click to assign a store and activate</p>
+                <PartnerIdentity partner={partner} storeName={storeNameFor(partner)} />
+                <span className="inline-flex shrink-0 items-center justify-center bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
+                  Review &amp; activate
+                </span>
               </button>
             ))
           )}
-        </div>
+        </section>
 
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold">Active partners</h3>
+        <section className="space-y-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold">Active partners</h3>
+            {activePartners.length > 0 ? <Badge variant="outline">{activePartners.length}</Badge> : null}
+          </div>
           {isLoading ? null : activePartners.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No activated pickup partners yet.</p>
+            <p className="border border-dashed p-4 text-sm text-muted-foreground">No activated pickup partners yet.</p>
           ) : (
             activePartners.map((partner) => (
               <div
                 key={partner.id}
-                className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-start sm:justify-between"
+                className="flex flex-col gap-3 border bg-background p-3 lg:flex-row lg:items-center"
               >
-                <div className="min-w-0 space-y-1">
-                  <p className="font-medium">{partner.name}</p>
-                  <p className="text-sm text-muted-foreground">{partner.phone}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {storeNameFor(partner)}
-                    {partner.address ? ` · ${partner.address}` : ""}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {govtIdLabel(partner.govtIdType)} {partner.govtIdNumber || "not added"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <PartnerIdentity
+                  partner={partner}
+                  storeName={storeNameFor(partner)}
+                  tags={
+                    <>
+                      <Badge variant="outline" className="whitespace-nowrap">
+                        {partner.signupSource === "self" ? "App request" : "Store created"}
+                      </Badge>
+                      <Badge variant="outline" className="capitalize">{partner.availability}</Badge>
+                    </>
+                  }
+                />
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center lg:shrink-0 lg:justify-end">
                   {canPickStore ? (
                     <Select
                       value={partner.branchId || undefined}
                       onValueChange={(branchId) => updatePartner.mutate({ id: partner.id, patch: { branchId } })}
                     >
-                      <SelectTrigger className="w-[180px]">
+                      <SelectTrigger className="col-span-2 w-full sm:w-[180px]">
                         <SelectValue placeholder="Assign store" />
                       </SelectTrigger>
                       <SelectContent>
@@ -243,16 +241,12 @@ export function PickupPartners() {
                         ))}
                       </SelectContent>
                     </Select>
-                  ) : (
-                    <Badge variant="outline">{storeNameFor(partner)}</Badge>
-                  )}
-                  <Badge variant="outline">{partner.signupSource === "self" ? "App request" : "Store created"}</Badge>
-                  <Badge variant="outline">{partner.availability}</Badge>
+                  ) : null}
                   <Select
                     value={partner.status}
                     onValueChange={(status) => updatePartner.mutate({ id: partner.id, patch: { status } })}
                   >
-                    <SelectTrigger className="w-[120px]">
+                    <SelectTrigger className="w-full sm:w-[120px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -262,7 +256,7 @@ export function PickupPartners() {
                   </Select>
                   <Button
                     variant="outline"
-                    size="sm"
+                    className="w-full sm:w-auto"
                     onClick={() => {
                       setPasswordPartner(partner);
                       setNewPassword("");
@@ -275,7 +269,7 @@ export function PickupPartners() {
               </div>
             ))
           )}
-        </div>
+        </section>
       </CardContent>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -463,5 +457,37 @@ export function PickupPartners() {
         </DialogContent>
       </Dialog>
     </Card>
+  );
+}
+
+function PartnerIdentity({
+  partner,
+  storeName,
+  tags,
+}: {
+  partner: HubPickupPartner;
+  storeName: string;
+  tags?: ReactNode;
+}) {
+  const idNumber = partner.govtIdNumber;
+  return (
+    <div className="flex min-w-0 flex-1 items-start gap-3">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-primary/10 text-sm font-semibold text-primary">
+        {partner.name.slice(0, 1).toUpperCase()}
+      </div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate font-medium">{partner.name}</p>
+          {tags}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {partner.phone} · {storeName}
+        </p>
+        <p className="truncate text-xs text-muted-foreground">
+          {partner.address ? `${partner.address} · ` : ""}
+          {idNumber ? `${govtIdLabel(partner.govtIdType)} ${idNumber}` : "Government ID not added"}
+        </p>
+      </div>
+    </div>
   );
 }

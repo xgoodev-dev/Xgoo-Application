@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/layout/hub-page";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -63,7 +64,7 @@ export function DocumentsInvoicesTab() {
         </Button>
       </div>
 
-      <div className="relative max-w-sm">
+      <div className="relative w-full sm:max-w-sm">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           placeholder="Search by booking, AWB, or name..."
@@ -83,7 +84,55 @@ export function DocumentsInvoicesTab() {
               <Skeleton className="h-10 w-full" />
             </div>
           ) : filtered.length > 0 ? (
-            <div className="overflow-x-auto">
+            <>
+            <div className="divide-y divide-border md:hidden">
+              {filtered.map((shipment) => (
+                <div key={shipment.id} className="space-y-3 p-4" data-testid={`card-invoice-shipment-${shipment.id}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-sm font-semibold">{shipment.bookingNumber}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {shipment.bookedAt ? format(new Date(shipment.bookedAt), "dd MMM yyyy") : "—"}
+                        {shipment.awbNumber ? ` · AWB ${shipment.awbNumber}` : ""}
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-sm font-semibold">{formatCurrency(shipment.totalAmount)}</p>
+                  </div>
+                  <p className="text-sm">
+                    {shipment.senderName}
+                    <span className="text-muted-foreground"> ({shipment.senderCity || "—"})</span>
+                    {" → "}
+                    {shipment.receiverName}
+                    <span className="text-muted-foreground"> ({shipment.receiverCity || "—"})</span>
+                  </p>
+                  <div className="flex gap-2">
+                    <Button variant="default" size="sm" className="flex-1" asChild>
+                      <Link href={`/shipments/${shipment.id}/bill`}>
+                        <FileText className="mr-1.5 h-4 w-4" />
+                        Bill
+                      </Link>
+                    </Button>
+                    <Button variant="outline" size="sm" className="flex-1" asChild>
+                      <Link href={`/shipments/${shipment.id}/invoice`}>
+                        <Receipt className="mr-1.5 h-4 w-4" />
+                        Invoice
+                      </Link>
+                    </Button>
+                    <Button variant="outline" size="sm" asChild aria-label="Download invoice PDF">
+                      <Link href={`/shipments/${shipment.id}/invoice?download=1`}>
+                        <Download className="h-4 w-4" />
+                      </Link>
+                    </Button>
+                    <Button variant="outline" size="sm" asChild aria-label="Print label">
+                      <Link href={`/shipments/${shipment.id}/label`}>
+                        <Printer className="h-4 w-4" />
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -150,24 +199,23 @@ export function DocumentsInvoicesTab() {
                 </TableBody>
               </Table>
             </div>
+            </>
           ) : (
-            <div className="py-16 text-center">
-              <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" />
-              <h3 className="text-lg font-medium mb-1">No shipments to invoice</h3>
-              <p className="text-muted-foreground mb-4">
-                {search
-                  ? "Try a different search term"
-                  : "Create a booking first, then generate an invoice from here"}
-              </p>
-              {!search && (
-                <Button asChild>
-                  <Link href="/bookings/new">
-                    <Plus className="mr-2 h-4 w-4" />
-                    New Booking
-                  </Link>
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              icon={Package}
+              title="No shipments to invoice"
+              description={search ? "Try a different search term" : "Create a booking first, then generate an invoice from here"}
+              action={
+                !search ? (
+                  <Button asChild>
+                    <Link href="/bookings/new">
+                      <Plus className="mr-2 h-4 w-4" />
+                      New Booking
+                    </Link>
+                  </Button>
+                ) : undefined
+              }
+            />
           )}
         </CardContent>
       </Card>

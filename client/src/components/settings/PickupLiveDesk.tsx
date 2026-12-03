@@ -72,7 +72,7 @@ export function PickupLiveDesk() {
     <Card>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle>Live pickup movement</CardTitle>
+          <CardTitle className="text-base">Live pickup movement</CardTitle>
           <CardDescription>
             {isCommandWorkspace
               ? `See where ${XGOO_MODULES.pickup.name} partners are now, plus today’s kilometres, fuel, and collections.`
@@ -82,6 +82,7 @@ export function PickupLiveDesk() {
         {selected ? (
           <Button
             variant="outline"
+            className="w-full shrink-0 sm:w-auto"
             disabled={sendDemo.isPending || selected.status !== "active"}
             onClick={() => sendDemo.mutate(selected.id)}
           >
@@ -90,87 +91,118 @@ export function PickupLiveDesk() {
           </Button>
         ) : null}
       </CardHeader>
-      <CardContent className="space-y-4">
-        <GoogleMapCanvas
-          fleetMarkers={markers}
-          selectedMarkerId={selected?.id}
-          onMarkerSelect={setSelectedId}
-          markerDraggable={false}
-          showRoute={false}
-          minHeight={340}
-          center={markers[0] || { lat: 17.4487856, lng: 78.3638547 }}
-          zoom={12}
-        />
-        {live.isLoading ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        ) : partners.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No activated pickup partners yet. Activate an account, then they appear here once they start duty.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {partners.map((partner) => {
-              const active = selected?.id === partner.id;
-              return (
-                <button
-                  key={partner.id}
-                  type="button"
-                  onClick={() => setSelectedId(partner.id)}
-                  className={`flex w-full flex-col gap-2 rounded-lg border p-3 text-left transition ${
-                    active ? "border-primary/40 bg-primary/5" : "hover:bg-muted/40"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-medium">{partner.name}</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={partner.onDuty ? "default" : "outline"}>
-                        {partner.onDuty ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Radio className="h-3 w-3" />
-                            On duty
-                          </span>
-                        ) : (
-                          "Off duty"
-                        )}
-                      </Badge>
-                      <Badge variant="outline">{partner.availability}</Badge>
-                    </div>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    {partner.storeName || "Store pending"} · {partner.phone}
-                    {partner.lastFixAt
-                      ? ` · last seen ${new Date(partner.lastFixAt).toLocaleTimeString("en-IN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}`
-                      : " · no GPS yet"}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                    <RecordStat label="Today km" value={partner.today.distanceKm.toFixed(1)} />
-                    <RecordStat label="Fuel" value={`${partner.today.fuelLitres.toFixed(2)} L`} />
-                    <RecordStat label="Fuel cost" value={rupees(partner.today.fuelCost)} />
-                    <RecordStat label="Pickups" value={String(partner.today.pickupsCompleted)} />
-                  </div>
-                  {active ? (
-                    <div className="grid grid-cols-2 gap-2 border-t pt-2 text-sm sm:grid-cols-4">
-                      <RecordStat label="Lifetime km" value={partner.lifetime.distanceKm.toFixed(1)} />
-                      <RecordStat label="Lifetime fuel" value={`${partner.lifetime.fuelLitres.toFixed(2)} L`} />
-                      <RecordStat label="Lifetime cost" value={rupees(partner.lifetime.fuelCost)} />
-                      <RecordStat label="All pickups" value={String(partner.lifetime.pickupsCompleted)} />
-                      <p className="col-span-2 text-xs text-muted-foreground sm:col-span-4">
-                        <MapPin className="mr-1 inline h-3 w-3" />
-                        {minutesLabel(partner.today.durationMinutes)} on duty today
-                        {partner.lastLat != null
-                          ? ` · pin ${partner.lastLat.toFixed(4)}, ${partner.lastLng?.toFixed(4)}`
-                          : " · location appears after they start duty with GPS on"}
-                      </p>
-                    </div>
-                  ) : null}
-                </button>
-              );
-            })}
+      <CardContent className="grid gap-4 lg:grid-cols-5">
+        <div className="min-w-0 overflow-hidden border lg:col-span-3">
+          <GoogleMapCanvas
+            fleetMarkers={markers}
+            selectedMarkerId={selected?.id}
+            onMarkerSelect={setSelectedId}
+            markerDraggable={false}
+            showRoute={false}
+            minHeight={420}
+            center={markers[0] || { lat: 17.4487856, lng: 78.3638547 }}
+            zoom={12}
+          />
+        </div>
+        <div className="flex min-w-0 flex-col lg:col-span-2">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Partners</h3>
+            {partners.length > 0 ? (
+              <span className="text-xs text-muted-foreground">
+                {partners.filter((partner) => partner.onDuty).length} of {partners.length} on duty
+              </span>
+            ) : null}
           </div>
-        )}
+          {live.isLoading ? (
+            <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading partners…
+            </div>
+          ) : partners.length === 0 ? (
+            <p className="border border-dashed p-4 text-sm text-muted-foreground">
+              No activated pickup partners yet. Activate an account, then they appear here once they start duty.
+            </p>
+          ) : (
+            <div className="space-y-2 lg:max-h-[420px] lg:overflow-y-auto lg:pr-1">
+              {partners.map((partner) => {
+                const active = selected?.id === partner.id;
+                return (
+                  <button
+                    key={partner.id}
+                    type="button"
+                    onClick={() => setSelectedId(partner.id)}
+                    className={`flex w-full flex-col gap-3 border p-3 text-left transition ${
+                      active ? "border-primary/50 bg-primary/5" : "bg-background hover:bg-muted/40"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center text-sm font-semibold ${
+                          partner.onDuty ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {partner.name.slice(0, 1).toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          <p className="truncate font-medium">{partner.name}</p>
+                          <div className="flex items-center gap-1.5">
+                            <Badge variant={partner.onDuty ? "default" : "outline"} className="whitespace-nowrap">
+                              {partner.onDuty ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <Radio className="h-3 w-3" />
+                                  On duty
+                                </span>
+                              ) : (
+                                "Off duty"
+                              )}
+                            </Badge>
+                            <Badge variant="outline" className="capitalize">{partner.availability}</Badge>
+                          </div>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {partner.phone} · {partner.storeName || "Store pending"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {partner.lastFixAt
+                            ? `Last seen ${new Date(partner.lastFixAt).toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}`
+                            : "No GPS yet"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 border-t pt-2">
+                      <RecordStat label="Today km" value={partner.today.distanceKm.toFixed(1)} />
+                      <RecordStat label="Fuel" value={`${partner.today.fuelLitres.toFixed(2)} L`} />
+                      <RecordStat label="Cost" value={rupees(partner.today.fuelCost)} />
+                      <RecordStat label="Pickups" value={String(partner.today.pickupsCompleted)} />
+                    </div>
+                    {active ? (
+                      <div className="space-y-2 bg-muted/40 p-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Lifetime</p>
+                        <div className="grid grid-cols-4 gap-2">
+                          <RecordStat label="Km" value={partner.lifetime.distanceKm.toFixed(1)} />
+                          <RecordStat label="Fuel" value={`${partner.lifetime.fuelLitres.toFixed(2)} L`} />
+                          <RecordStat label="Cost" value={rupees(partner.lifetime.fuelCost)} />
+                          <RecordStat label="Pickups" value={String(partner.lifetime.pickupsCompleted)} />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          <MapPin className="mr-1 inline h-3 w-3" />
+                          {minutesLabel(partner.today.durationMinutes)} on duty today
+                          {partner.lastLat != null
+                            ? ` · pin ${partner.lastLat.toFixed(4)}, ${partner.lastLng?.toFixed(4)}`
+                            : " · location appears after they start duty with GPS on"}
+                        </p>
+                      </div>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
@@ -178,9 +210,9 @@ export function PickupLiveDesk() {
 
 function RecordStat({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="font-semibold">{value}</p>
+    <div className="min-w-0">
+      <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="truncate text-sm font-semibold tabular-nums">{value}</p>
     </div>
   );
 }

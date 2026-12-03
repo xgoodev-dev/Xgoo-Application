@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { EmptyState, LoadingState, MobileCard, MobileField, PageHeader, PageSection, PageShell, ResponsiveTable, Toolbar } from "@/components/layout/hub-page";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import { format } from "date-fns";
@@ -244,27 +245,57 @@ export default function BookingsPage() {
     });
   }, [bookings]);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Bookings</h1>
-          <p className="text-muted-foreground">
-            Customer orders from XGoo Go, XGoo Pro, and In Store. Pick a courier, then book in that partner.
-          </p>
-        </div>
-        <Button asChild data-testid="button-new-booking-from-list">
-          <Link href="/bookings/new">
-            <PackagePlus className="mr-2 h-4 w-4" />
-            New walk-in booking
-          </Link>
-        </Button>
-      </div>
+  const bookWithPartner = (request: (typeof bookings)[number]) => {
+    if (!partnerByRequest[request.id] && activePartners.length > 0) {
+      toast({
+        title: "Select a courier partner",
+        description: "Choose who will move this booking, then book in that partner.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (request.status === "pending") {
+      markReviewed.mutate(request.id);
+    }
+    openBooking(request);
+  };
 
-      <Card>
-        <CardContent className="space-y-4 p-4">
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
+  const partnerSelect = (request: (typeof bookings)[number], triggerClassName: string, testId: string) => (
+    <Select
+      value={partnerByRequest[request.id] || ""}
+      onValueChange={(value) => setPartnerByRequest((prev) => ({ ...prev, [request.id]: value }))}
+    >
+      <SelectTrigger className={triggerClassName} data-testid={testId}>
+        <SelectValue placeholder="Select courier" />
+      </SelectTrigger>
+      <SelectContent>
+        {activePartners.map((partner) => (
+          <SelectItem key={partner.id} value={partner.id}>
+            {partner.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+
+  return (
+    <PageShell>
+      <PageHeader
+        title="Bookings"
+        description="Customer orders from XGoo Go, XGoo Pro, and In Store. Pick a courier, then book in that partner."
+        actions={
+          <Button asChild data-testid="button-new-booking-from-list">
+            <Link href="/bookings/new">
+              <PackagePlus className="mr-2 h-4 w-4" />
+              New walk-in booking
+            </Link>
+          </Button>
+        }
+      />
+
+      <PageSection contentClassName="space-y-4">
+          <Toolbar>
+            <div className="relative min-w-0 flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
@@ -286,10 +317,10 @@ export default function BookingsPage() {
                 <SelectItem value="website">Store link</SelectItem>
               </SelectContent>
             </Select>
-          </div>
+          </Toolbar>
 
           {selectedIds.size > 0 ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-3 border border-primary/30 bg-primary/5 px-3 py-2">
               <span className="text-sm font-medium">{selectedIds.size} selected</span>
               <Button
                 size="sm"
@@ -318,21 +349,91 @@ export default function BookingsPage() {
           ) : null}
 
           {isLoading ? (
-            <div className="space-y-2">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
+            <LoadingState rows={3} />
           ) : bookings.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <ClipboardList className="mb-3 h-10 w-10 text-muted-foreground" />
-              <h3 className="text-lg font-medium">No customer bookings</h3>
-              <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                Orders from Go, Pro, and store QR appear here. Walk-in bookings start from New Booking.
-              </p>
-            </div>
+            <EmptyState
+              icon={ClipboardList}
+              title="No customer bookings"
+              description="Orders from Go, Pro, and store QR appear here. Walk-in bookings start from New Booking."
+            />
           ) : (
-            <div className="overflow-x-auto rounded-md border">
+            <ResponsiveTable
+              cards={bookings.map((request) => {
+                const funnel = bookingFunnel(request);
+                const booked = Boolean(request.convertedShipmentId);
+                const isChecked = selectedIds.has(request.id);
+                return (
+                  <MobileCard
+                    key={request.id}
+                    testId={`card-booking-${request.id}`}
+                    selected={isChecked}
+                    onClick={() => setSelected(request)}
+                    title={
+                      <span className="flex items-center gap-2">
+                        <span onClick={(event) => event.stopPropagation()} className="inline-flex">
+                          <Checkbox
+                            checked={isChecked}
+                            onCheckedChange={(value) => toggleSelectOne(request.id, value === true)}
+                            aria-label={`Select ${request.requestNumber}`}
+                          />
+                        </span>
+                        <span className="truncate font-mono">{request.xgooOrderId || request.requestNumber}</span>
+                      </span>
+                    }
+                    subtitle={request.createdAt ? format(new Date(request.createdAt), "dd MMM, HH:mm") : "—"}
+                    badge={<Badge variant="secondary">{BOOKING_FUNNEL_LABELS[funnel]}</Badge>}
+                    footer={
+                      <>
+                        {booked ? null : (
+                          <div className="w-full">
+                            {partnerSelect(request, "w-full", `select-card-booking-partner-${request.id}`)}
+                          </div>
+                        )}
+                        <Button size="sm" variant="outline" className="flex-1" onClick={() => setSelected(request)}>
+                          <Eye className="mr-1 h-3.5 w-3.5" />
+                          View
+                        </Button>
+                        {booked ? (
+                          <Button asChild size="sm" variant="outline" className="flex-1">
+                            <Link href={`/shipments/${request.convertedShipmentId}`}>Shipment</Link>
+                          </Button>
+                        ) : (
+                          <Button size="sm" className="flex-1" onClick={() => bookWithPartner(request)}>
+                            {markReviewed.isPending ? (
+                              <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Truck className="mr-1 h-3.5 w-3.5" />
+                            )}
+                            Book
+                          </Button>
+                        )}
+                      </>
+                    }
+                  >
+                    <MobileField label="From" >
+                      {request.senderName}
+                      <span className="block text-xs text-muted-foreground">{request.senderCity || "—"}</span>
+                    </MobileField>
+                    <MobileField label="To">
+                      {request.receiverName}
+                      <span className="block text-xs text-muted-foreground">{request.receiverCity || "—"}</span>
+                    </MobileField>
+                    <MobileField label="Package" full>
+                      {request.weight ? `${request.weight} kg` : "—"} · {request.numberOfPieces || 1} pcs
+                      {request.contentDescription ? (
+                        <span className="block truncate text-xs text-muted-foreground">{request.contentDescription}</span>
+                      ) : null}
+                    </MobileField>
+                    {booked ? (
+                      <MobileField label="Courier" full>
+                        <span className="text-muted-foreground">Already a shipment</span>
+                      </MobileField>
+                    ) : null}
+                  </MobileCard>
+                );
+              })}
+              table={
+            <div className="overflow-x-auto border">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -401,23 +502,7 @@ export default function BookingsPage() {
                           {booked ? (
                             <span className="text-sm text-muted-foreground">Already a shipment</span>
                           ) : (
-                            <Select
-                              value={partnerByRequest[request.id] || ""}
-                              onValueChange={(value) =>
-                                setPartnerByRequest((prev) => ({ ...prev, [request.id]: value }))
-                              }
-                            >
-                              <SelectTrigger className="w-[180px]" data-testid={`select-booking-partner-${request.id}`}>
-                                <SelectValue placeholder="Select courier" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {activePartners.map((partner) => (
-                                  <SelectItem key={partner.id} value={partner.id}>
-                                    {partner.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            partnerSelect(request, "w-[180px]", `select-booking-partner-${request.id}`)
                           )}
                         </TableCell>
                         <TableCell onClick={(event) => event.stopPropagation()}>
@@ -438,20 +523,7 @@ export default function BookingsPage() {
                             ) : (
                               <Button
                                 size="sm"
-                                onClick={() => {
-                                  if (!partnerByRequest[request.id] && activePartners.length > 0) {
-                                    toast({
-                                      title: "Select a courier partner",
-                                      description: "Choose who will move this booking, then book in that partner.",
-                                      variant: "destructive",
-                                    });
-                                    return;
-                                  }
-                                  if (request.status === "pending") {
-                                    markReviewed.mutate(request.id);
-                                  }
-                                  openBooking(request);
-                                }}
+                                onClick={() => bookWithPartner(request)}
                                 data-testid={`button-book-order-${request.id}`}
                               >
                                 {markReviewed.isPending ? (
@@ -470,9 +542,10 @@ export default function BookingsPage() {
                 </TableBody>
               </Table>
             </div>
+              }
+            />
           )}
-        </CardContent>
-      </Card>
+      </PageSection>
 
       <AlertDialog open={confirmBulkDelete} onOpenChange={setConfirmBulkDelete}>
         <AlertDialogContent>
@@ -510,7 +583,7 @@ export default function BookingsPage() {
       </AlertDialog>
 
       <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelected(null); }}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogContent className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-3xl overflow-y-auto p-4 sm:p-6">
           {selected ? (
             <>
               <DialogHeader>
@@ -536,7 +609,7 @@ export default function BookingsPage() {
                 {(selected.pickupJob || selected.quotation) ? (
                   <div className="grid gap-4 sm:grid-cols-2">
                     {selected.pickupJob ? (
-                      <section className="space-y-2 rounded-md border p-4">
+                      <section className="space-y-2 border p-4">
                         <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Pickup job</h3>
                         <dl className="space-y-2">
                           <DetailLine label="Partner" value={selected.pickupJob.partnerName} />
@@ -548,7 +621,7 @@ export default function BookingsPage() {
                       </section>
                     ) : null}
                     {selected.quotation ? (
-                      <section className="space-y-2 rounded-md border p-4">
+                      <section className="space-y-2 border p-4">
                         <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Quotation</h3>
                         <dl className="space-y-2">
                           <DetailLine label="Quote no." value={selected.quotation.quotationNumber} />
@@ -561,7 +634,7 @@ export default function BookingsPage() {
                 ) : null}
 
                 <div className="grid gap-6 sm:grid-cols-2">
-                  <section className="space-y-3 rounded-md border p-4">
+                  <section className="space-y-3 border p-4">
                     <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Shipper</h3>
                     <dl className="space-y-2">
                       <DetailLine label="Name" value={selected.senderName} />
@@ -570,7 +643,7 @@ export default function BookingsPage() {
                       <DetailLine label="Address" value={partyAddress(selected, "sender")} />
                     </dl>
                   </section>
-                  <section className="space-y-3 rounded-md border p-4">
+                  <section className="space-y-3 border p-4">
                     <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Consignee</h3>
                     <dl className="space-y-2">
                       <DetailLine label="Name" value={selected.receiverName} />
@@ -580,7 +653,7 @@ export default function BookingsPage() {
                   </section>
                 </div>
 
-                <section className="space-y-3 rounded-md border p-4">
+                <section className="space-y-3 border p-4">
                   <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Package</h3>
                   <dl className="grid gap-2 sm:grid-cols-2">
                     <DetailLine label="Weight" value={selected.weight ? `${selected.weight} kg` : null} />
@@ -605,7 +678,7 @@ export default function BookingsPage() {
                   </dl>
                 </section>
 
-                <section className="space-y-3 rounded-md border p-4">
+                <section className="space-y-3 border p-4">
                   <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Service</h3>
                   <dl className="grid gap-2 sm:grid-cols-2">
                     <DetailLine label="Type" value={selected.serviceType || "surface"} />
@@ -641,7 +714,7 @@ export default function BookingsPage() {
                     <div className="flex flex-wrap gap-2">
                       {selected.packagePhotoUrls.map((url) => (
                         <a key={url} href={url} target="_blank" rel="noreferrer">
-                          <img src={url} alt="Package" className="h-24 w-24 rounded-md object-cover" />
+                          <img src={url} alt="Package" className="h-24 w-24 object-cover" />
                         </a>
                       ))}
                     </div>
@@ -706,6 +779,6 @@ export default function BookingsPage() {
           ) : null}
         </DialogContent>
       </Dialog>
-    </div>
+    </PageShell>
   );
 }

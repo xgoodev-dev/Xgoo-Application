@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Copy, ExternalLink, Loader2 } from "lucide-react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Bot, Check, Copy, ExternalLink, Store } from "lucide-react";
+import { EmptyState, LoadingState, PageHeader, PageSection, PageShell } from "@/components/layout/hub-page";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useOperatingStore } from "@/hooks/use-operating-store";
@@ -36,62 +37,83 @@ export default function BotAssistantPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">XGoo Bot Assistant</h1>
-        <p className="text-sm text-muted-foreground">
-          Walk-in receptionist for this {XGOO_MODULES.hub.name} store. Open it on the counter tablet
-          {isCommandWorkspace ? ". Pick the store in the header." : "."}
-        </p>
-      </div>
+    <PageShell width="narrow">
+      <PageHeader
+        icon={Bot}
+        title="XGoo Bot Assistant"
+        description={
+          <>
+            Walk-in receptionist for this {XGOO_MODULES.hub.name} store. Open it on the counter tablet
+            {isCommandWorkspace ? ". Pick the store in the header." : "."}
+          </>
+        }
+      />
       {isLoading ? (
-        <Loader2 className="h-4 w-4 animate-spin" />
+        <LoadingState />
       ) : !office?.publicSlug ? (
-        <p className="text-sm text-muted-foreground">
-          Finish Hub setup (store slug) before opening Bot Assistant.
-        </p>
+        <PageSection>
+          <EmptyState
+            compact
+            icon={Store}
+            title="Finish Hub setup first"
+            description="Set the store slug before opening Bot Assistant."
+          />
+        </PageSection>
       ) : !hub ? (
-        <p className="text-sm text-muted-foreground">Select a store in the header first.</p>
+        <PageSection>
+          <EmptyState compact icon={Store} title="Select a store in the header first" />
+        </PageSection>
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Bot className="h-5 w-5 text-[#FF4907]" />
-              {hub.name}
-            </CardTitle>
-            <CardDescription>
-              Bound to this store. Customers cannot switch stores.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input readOnly value={url} className="font-mono text-xs" />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(url);
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 2000);
-                }}
-              >
-                {copied ? "Copied" : <Copy className="h-4 w-4" />}
-              </Button>
+        <>
+          <PageSection
+            title={
+              <span className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-primary" />
+                {hub.name}
+              </span>
+            }
+            description="Bound to this store. Customers cannot switch stores."
+            contentClassName="space-y-4"
+          >
+            <div className="space-y-2">
+              <Label htmlFor="bot-assistant-url">Kiosk link</Label>
+              <div className="flex gap-2">
+                <Input id="bot-assistant-url" readOnly value={url} className="min-w-0 flex-1 font-mono text-xs" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  aria-label="Copy kiosk link"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(url);
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 2000);
+                  }}
+                >
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  <span className="ml-2 hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
+                </Button>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={openKiosk} data-testid="button-open-kiosk">
-                <ExternalLink className="mr-2 h-4 w-4" />
-                Open on this tablet
-              </Button>
-            </div>
-            <div className="max-w-xs space-y-2">
-              <p className="text-sm font-medium">Staff PIN for this tablet</p>
+            <Button type="button" onClick={openKiosk} className="w-full sm:w-auto" data-testid="button-open-kiosk">
+              <ExternalLink className="mr-2 h-4 w-4" />
+              Open on this tablet
+            </Button>
+          </PageSection>
+
+          <PageSection
+            title="Staff PIN for this tablet"
+            description="Device-local PIN only. Production stores should still use Hub login to exit kiosk."
+          >
+            <div className="flex flex-col gap-2 sm:max-w-md sm:flex-row">
               <Input
                 type="password"
                 inputMode="numeric"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 placeholder="Set a PIN"
+                aria-label="Staff PIN"
+                className="sm:flex-1"
               />
               <Button
                 type="button"
@@ -104,13 +126,10 @@ export default function BotAssistantPage() {
               >
                 {saved ? "Saved on this device" : "Save PIN"}
               </Button>
-              <p className="text-xs text-muted-foreground">
-                Device-local PIN only. Production stores should still use Hub login to exit kiosk.
-              </p>
             </div>
-          </CardContent>
-        </Card>
+          </PageSection>
+        </>
       )}
-    </div>
+    </PageShell>
   );
 }

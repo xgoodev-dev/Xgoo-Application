@@ -1,3 +1,4 @@
+import { PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { CommandProAccounts } from "@/components/command/CommandProAccounts";
@@ -15,15 +16,12 @@ export default function ProAccountsPage() {
   if (isLoading || !isCommandWorkspace) return null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">{XGOO_MODULES.pro.name} accounts</h1>
-        <p className="text-sm text-muted-foreground">
-          See active {XGOO_MODULES.pro.name} stores and the bookings they create. Review new
-          applications before a store can go live.
-        </p>
-      </div>
+    <PageShell>
+      <PageHeader
+        title={<>{XGOO_MODULES.pro.name} accounts</>}
+        description={<>See active {XGOO_MODULES.pro.name} stores and the bookings they create. Review new applications before a store can go live.</>}
+      />
       <CommandProAccounts />
-    </div>
+    </PageShell>
   );
 }

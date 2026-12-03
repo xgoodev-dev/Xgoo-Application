@@ -123,8 +123,8 @@ export function PickupFuelDesk() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Fuel className="h-5 w-5" />
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Fuel className="h-4 w-4 text-muted-foreground" />
           {XGOO_MODULES.pickup.name} fuel
         </CardTitle>
         <CardDescription>
@@ -133,7 +133,9 @@ export function PickupFuelDesk() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="grid gap-3 sm:grid-cols-4">
+        <section className="space-y-3 border bg-muted/30 p-4">
+        <h3 className="text-sm font-semibold">Fuel rates</h3>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <Label>Vehicle</Label>
             <Select
@@ -181,25 +183,38 @@ export function PickupFuelDesk() {
             </Button>
           </div>
         </div>
+        </section>
 
         <div className="space-y-3">
-          <h3 className="text-sm font-semibold">Fuel requests</h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold">Fuel requests</h3>
+            {(claims.data || []).filter((claim) => claim.status === "requested").length > 0 ? (
+              <Badge>{(claims.data || []).filter((claim) => claim.status === "requested").length}</Badge>
+            ) : null}
+          </div>
           {claims.isLoading ? (
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading requests…
+            </div>
           ) : (claims.data || []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">No fuel requests yet.</p>
+            <p className="border border-dashed p-4 text-sm text-muted-foreground">
+              No fuel requests yet. Partners' fuel claims appear here for review and payment.
+            </p>
           ) : (
             (claims.data || []).map((claim) => (
               <div
                 key={claim.id}
-                className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-start sm:justify-between"
+                className="flex flex-col gap-3 border bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 space-y-1">
-                  <p className="font-medium">{claim.partnerName}</p>
-                  <p className="text-sm text-muted-foreground">{claim.partnerPhone}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {Number(claim.distanceKm).toFixed(1)} km · {Number(claim.fuelLitres).toFixed(2)} L · ₹
-                    {Number(claim.amount).toFixed(2)}
+                  <p className="font-medium">
+                    {claim.partnerName}
+                    <span className="ml-2 text-sm font-normal text-muted-foreground">{claim.partnerPhone}</span>
+                  </p>
+                  <p className="text-sm tabular-nums text-muted-foreground">
+                    {Number(claim.distanceKm).toFixed(1)} km · {Number(claim.fuelLitres).toFixed(2)} L ·{" "}
+                    <span className="font-semibold text-foreground">₹{Number(claim.amount).toFixed(2)}</span>
                   </p>
                   {claim.notes ? <p className="text-sm text-muted-foreground">{claim.notes}</p> : null}
                 </div>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { EmptyState } from "@/components/layout/hub-page";
 import { useParams, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -10,6 +11,9 @@ import {
   FileText,
   Loader2,
   Download,
+  Pencil,
+  UserPlus,
+  UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { PartnerSyncPanel } from "@/components/shipments/PartnerSyncPanel";
+import { CustomerTypeBadge, ShipmentCustomerDialog, customerAddressLine } from "@/components/shipments/ShipmentCustomer";
 import {
   PARTNER_SYNC_STATUS_LABELS,
   type PartnerSyncStatus,
@@ -132,6 +137,8 @@ export default function ShipmentDetailPage() {
   const params = useParams<{ id: string }>();
   const { toast } = useToast();
   const [labelLoading, setLabelLoading] = useState<PartnerLabelKind | null>(null);
+  const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
+  const [customerDialogMode, setCustomerDialogMode] = useState<"search" | "edit">("search");
 
   const { data: shipment, isLoading, error } = useQuery<ShipmentWithRelations>({
     queryKey: ["/api/shipments", params.id],
@@ -155,7 +162,7 @@ export default function ShipmentDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-5xl space-y-6">
+      <div className="mx-auto w-full max-w-5xl space-y-6">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-64 w-full" />
         <Skeleton className="h-96 w-full" />
@@ -165,14 +172,14 @@ export default function ShipmentDetailPage() {
 
   if (error || !shipment) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4">
+      <div className="mx-auto w-full max-w-5xl space-y-4">
         <Button variant="ghost" asChild>
           <Link href="/shipments">
             <ArrowLeft className="mr-2 h-4 w-4" />
             Back to shipments
           </Link>
         </Button>
-        <p className="text-muted-foreground">Shipment not found.</p>
+        <EmptyState icon={Package} title="Shipment not found" description="It may have been removed or you may not have access to this store." />
       </div>
     );
   }
@@ -181,9 +188,9 @@ export default function ShipmentDetailPage() {
   const partnerAmt = partnerAmountOf(shipment);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
+    <div className="mx-auto w-full min-w-0 max-w-5xl space-y-5 sm:space-y-6">
+      <div className="flex min-w-0 flex-col gap-4 border-b border-border pb-4 sm:pb-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 space-y-1">
           <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
             <Link href="/shipments">
               <ArrowLeft className="mr-2 h-4 w-4" />
@@ -191,7 +198,7 @@ export default function ShipmentDetailPage() {
             </Link>
           </Button>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight" data-testid="text-shipment-booking">
+            <h1 className="break-all font-mono text-xl font-semibold tracking-tight sm:text-2xl" data-testid="text-shipment-booking">
               {shipment.bookingNumber}
             </h1>
             <Badge variant="secondary" className={statusColors[shipment.status]}>
@@ -201,14 +208,14 @@ export default function ShipmentDetailPage() {
             {isPartnerPulledSource(shipment.importSource) ? (
               <Badge
                 variant="outline"
-                className="border-[#FF4907]/40 bg-[#FFF7F3] text-[#FF4907]"
+                className="border-primary/40 bg-primary/10 text-primary"
                 data-testid="badge-import-source"
               >
                 {shipmentImportSourceLabel(shipment.importSource)}
               </Badge>
             ) : null}
           </div>
-          <p className="text-sm text-muted-foreground">
+          <p className="break-words text-sm leading-relaxed text-muted-foreground">
             {shipment.xgooOrderId ? (
               <>
                 XGoo ID <span className="font-mono font-semibold text-foreground">{shipment.xgooOrderId}</span>
@@ -351,16 +358,16 @@ export default function ShipmentDetailPage() {
       </div>
 
       {isPartnerPulledSource(shipment.importSource) ? (
-        <Card className="border-[#FF4907]/30 bg-[#FFF7F3]" data-testid="card-partner-pulled">
+        <Card className="border-primary/30 bg-primary/5" data-testid="card-partner-pulled">
           <CardContent className="space-y-1 p-4 text-sm">
-            <p className="font-semibold text-zinc-900">
+            <p className="font-semibold text-foreground">
               {shipmentImportSourceLabel(shipment.importSource)}
             </p>
-            <p className="text-zinc-600">
+            <p className="text-muted-foreground">
               This record was imported from the courier partner API into Hub. AWB, order ID, and charges
               below reflect the partner booking — not a new Hub create.
             </p>
-            <div className="flex flex-wrap gap-x-6 gap-y-1 pt-1 text-xs text-zinc-700">
+            <div className="flex flex-wrap gap-x-6 gap-y-1 pt-1 text-xs text-foreground/80">
               <span>
                 AWB: <span className="font-mono font-medium">{shipment.externalAwb || shipment.awbNumber || "—"}</span>
               </span>
@@ -383,7 +390,77 @@ export default function ShipmentDetailPage() {
 
       <PartnerSyncPanel shipment={shipment} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <Card data-testid="card-shipment-customer">
+        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <UserRound className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-muted-foreground">Customer</p>
+              {shipment.bookedByCustomer ? (
+                <>
+                  <p className="flex flex-wrap items-center gap-2 font-medium">
+                    <span className="truncate">{shipment.bookedByCustomer.name}</span>
+                    <CustomerTypeBadge type={shipment.bookedByCustomer.customerType} />
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {shipment.bookedByCustomer.phone}
+                    {shipment.bookedByCustomer.gstNumber ? ` · GST ${shipment.bookedByCustomer.gstNumber}` : ""}
+                  </p>
+                  {customerAddressLine(shipment.bookedByCustomer) ? (
+                    <p className="mt-0.5 text-sm" data-testid="text-shipment-customer-address">
+                      {customerAddressLine(shipment.bookedByCustomer)}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-xs text-muted-foreground">No address saved.</p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No customer yet. Add who brought this parcel in. The sender stays as the store.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {shipment.bookedByCustomer ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCustomerDialogMode("edit");
+                  setCustomerDialogOpen(true);
+                }}
+                data-testid="button-edit-customer-details"
+              >
+                <Pencil className="mr-2 h-4 w-4" />
+                Edit details
+              </Button>
+            ) : null}
+            <Button
+              variant={shipment.bookedByCustomer ? "outline" : "default"}
+              size="sm"
+              onClick={() => {
+                setCustomerDialogMode("search");
+                setCustomerDialogOpen(true);
+              }}
+              data-testid="button-edit-shipment-customer"
+            >
+              <UserPlus className="mr-2 h-4 w-4" />
+              {shipment.bookedByCustomer ? "Change customer" : "Add customer"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+      <ShipmentCustomerDialog
+        shipment={shipment}
+        open={customerDialogOpen}
+        onOpenChange={setCustomerDialogOpen}
+        initialMode={customerDialogMode}
+      />
+
+      <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">

@@ -1,3 +1,4 @@
+import { EmptyState, PageHeader, PageSection, PageShell, StatGrid, StatTile, Toolbar } from "@/components/layout/hub-page";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -150,20 +151,18 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Reports</h1>
-          <p className="text-muted-foreground">
-            Analytics for {formatAnalyticsRangeLabel(range.from, range.to)} · cancelled excluded
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+    <PageShell>
+      <PageHeader
+        title="Reports"
+        description={<>Analytics for {formatAnalyticsRangeLabel(range.from, range.to)} · cancelled excluded</>}
+      />
+      <PageSection contentClassName="p-3 sm:p-4">
+        <Toolbar>
           <Select
             value={preset}
             onValueChange={(value) => setPreset(parseAnalyticsDatePreset(value))}
           >
-            <SelectTrigger className="w-[180px]" data-testid="select-date-range">
+            <SelectTrigger className="sm:w-[180px]" data-testid="select-date-range">
               <Calendar className="mr-2 h-4 w-4" />
               <SelectValue />
             </SelectTrigger>
@@ -181,18 +180,18 @@ export default function ReportsPage() {
                 type="date"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
-                className="w-[150px]"
+                className="w-full sm:w-[150px]"
               />
               <Input
                 type="date"
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
-                className="w-[150px]"
+                className="w-full sm:w-[150px]"
               />
             </>
           ) : null}
           <Select value={partnerId} onValueChange={setPartnerId}>
-            <SelectTrigger className="w-[180px]">
+            <SelectTrigger className="sm:w-[180px]">
               <SelectValue placeholder="All partners" />
             </SelectTrigger>
             <SelectContent>
@@ -212,7 +211,7 @@ export default function ReportsPage() {
               setShipmentType(value === "all" ? "all" : (value as AnalyticsShipmentType))
             }
           >
-            <SelectTrigger className="w-[150px]">
+            <SelectTrigger className="sm:w-[150px]">
               <SelectValue placeholder="All types" />
             </SelectTrigger>
             <SelectContent>
@@ -230,7 +229,7 @@ export default function ReportsPage() {
               setImportSource(value === "all" ? "all" : (value as AnalyticsImportSource))
             }
           >
-            <SelectTrigger className="w-[160px]">
+            <SelectTrigger className="sm:w-[160px]">
               <SelectValue placeholder="All sources" />
             </SelectTrigger>
             <SelectContent>
@@ -246,81 +245,30 @@ export default function ReportsPage() {
               ))}
             </SelectContent>
           </Select>
-        </div>
-      </div>
+        </Toolbar>
+      </PageSection>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StatGrid>
         {isLoading ? (
           <>
             {[...Array(4)].map((_, i) => (
-              <Card key={i}>
-                <CardContent className="p-6">
-                  <Skeleton className="h-4 w-24 mb-2" />
-                  <Skeleton className="h-8 w-20" />
-                </CardContent>
-              </Card>
+              <StatTile key={i} label={<Skeleton className="h-4 w-20" />} value="" loading />
             ))}
           </>
         ) : (
           <>
-            <Card>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Total Bookings</p>
-                    <p className="text-2xl font-bold">{reportData?.summary.totalBookings || 0}</p>
-                  </div>
-                  <Package className="h-8 w-8 text-primary/20" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Total Revenue</p>
-                    <p className="text-2xl font-bold">
-                      {formatCurrency(reportData?.summary.totalRevenue || "0")}
-                    </p>
-                  </div>
-                  <IndianRupee className="h-8 w-8 text-primary/20" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Avg. Booking Value</p>
-                    <p className="text-2xl font-bold">
-                      {formatCurrency(reportData?.summary.avgBookingValue || "0")}
-                    </p>
-                  </div>
-                  <TrendingUp className="h-8 w-8 text-primary/20" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Top Partner</p>
-                    <p className="text-lg font-bold truncate">
-                      {reportData?.summary.topPartner || "-"}
-                    </p>
-                  </div>
-                  <Truck className="h-8 w-8 text-primary/20" />
-                </div>
-              </CardContent>
-            </Card>
+            <StatTile label="Total bookings" value={reportData?.summary.totalBookings || 0} icon={Package} tone="primary" />
+            <StatTile label="Total revenue" value={formatCurrency(reportData?.summary.totalRevenue || "0")} icon={IndianRupee} tone="primary" />
+            <StatTile label="Avg. booking value" value={formatCurrency(reportData?.summary.avgBookingValue || "0")} icon={TrendingUp} tone="primary" />
+            <StatTile label="Top partner" value={reportData?.summary.topPartner || "-"} icon={Truck} tone="primary" />
           </>
         )}
-      </div>
+      </StatGrid>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-lg flex items-center gap-2">
+            <CardTitle className="flex min-w-0 items-center gap-2 text-base">
               <FileText className="h-4 w-4" />
               Date-wise Shipments
             </CardTitle>
@@ -365,16 +313,14 @@ export default function ReportsPage() {
                 </Table>
               </div>
             ) : (
-              <div className="py-8 text-center text-muted-foreground">
-                No data for the selected period
-              </div>
+              <EmptyState compact icon={FileText} title="No data for the selected period" />
             )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-lg flex items-center gap-2">
+            <CardTitle className="flex min-w-0 items-center gap-2 text-base">
               <Users className="h-4 w-4" />
               Customer-wise Revenue
             </CardTitle>
@@ -419,16 +365,14 @@ export default function ReportsPage() {
                 </Table>
               </div>
             ) : (
-              <div className="py-8 text-center text-muted-foreground">
-                No data for the selected period
-              </div>
+              <EmptyState compact icon={FileText} title="No data for the selected period" />
             )}
           </CardContent>
         </Card>
 
         <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-lg flex items-center gap-2">
+            <CardTitle className="flex min-w-0 items-center gap-2 text-base">
               <Truck className="h-4 w-4" />
               Partner-wise Volume
             </CardTitle>
@@ -479,13 +423,11 @@ export default function ReportsPage() {
                 </Table>
               </div>
             ) : (
-              <div className="py-8 text-center text-muted-foreground">
-                No data for the selected period
-              </div>
+              <EmptyState compact icon={FileText} title="No data for the selected period" />
             )}
           </CardContent>
         </Card>
       </div>
-    </div>
+    </PageShell>
   );
 }

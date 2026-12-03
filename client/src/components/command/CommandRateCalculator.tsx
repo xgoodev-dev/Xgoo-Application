@@ -1,3 +1,4 @@
+import { PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -110,8 +111,8 @@ function PackageBox({
   height: string;
 }) {
   return (
-    <div className="flex items-center gap-4 rounded-lg border border-dashed border-border bg-muted/40 px-4 py-3">
-      <svg viewBox="0 0 88 72" className="h-16 w-20 shrink-0 text-zinc-400" aria-hidden>
+    <div className="flex items-center gap-4 border border-dashed border-border bg-muted/40 px-3 py-3 sm:px-4">
+      <svg viewBox="0 0 88 72" className="hidden h-16 w-20 shrink-0 text-zinc-400 sm:block" aria-hidden>
         <polygon points="16,28 44,12 72,28 44,44" fill="#f4d7b0" stroke="#c4a574" strokeWidth="1.4" />
         <polygon points="16,28 44,44 44,64 16,48" fill="#e7c089" stroke="#c4a574" strokeWidth="1.4" />
         <polygon points="44,44 72,28 72,48 44,64" fill="#d4a56a" stroke="#c4a574" strokeWidth="1.4" />
@@ -588,29 +589,27 @@ export function CommandRateCalculator() {
   }, [office?.name, pickupStoreId, storeData?.stores]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Rate estimator & serviceability</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Enter From and To, actual and volumetric weight, then pick a connected courier to book the movement.
-          </p>
-        </div>
-        {isCommandWorkspace ? (
-          <div className="flex flex-wrap gap-2">
-            <ShareRateCardDialog compact triggerLabel="Share rate card" />
-            <Button variant="outline" size="sm" className="gap-1.5" asChild>
-              <Link href="/pricing">
-                <CircleHelp className="h-3.5 w-3.5" />
-                Tariff sheets
-              </Link>
-            </Button>
-          </div>
-        ) : null}
-      </div>
+    <PageShell>
+      <PageHeader
+        title="Rate estimator & serviceability"
+        description="Enter From and To, actual and volumetric weight, then pick a connected courier to book the movement."
+        actions={
+          isCommandWorkspace ? (
+            <>
+              <ShareRateCardDialog compact triggerLabel="Share rate card" />
+              <Button variant="outline" size="sm" className="gap-1.5" asChild>
+                <Link href="/pricing">
+                  <CircleHelp className="h-3.5 w-3.5" />
+                  Tariff sheets
+                </Link>
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
 
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(22rem,0.95fr)]">
-        <div className="space-y-5">
+      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(22rem,0.95fr)]">
+        <div className="min-w-0 space-y-5">
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Location details</CardTitle>
@@ -743,7 +742,7 @@ export function CommandRateCalculator() {
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-8 px-0 text-[#FF4907] hover:bg-transparent hover:text-[#e03d00]"
+                  className="h-8 px-0 text-primary hover:bg-transparent hover:text-primary/80"
                   onClick={() => setShowDimensions((open) => !open)}
                 >
                   {showDimensions ? "Hide package dimensions" : "+ Add package dimensions"}
@@ -867,8 +866,8 @@ export function CommandRateCalculator() {
                   <div
                     key={quote.quoteKey || `${quote.courierPartnerId}-${quote.serviceType}`}
                     className={cn(
-                      "rounded-xl border bg-card p-4 shadow-sm",
-                      quote.popular && quote.serviceable && "ring-1 ring-[#FF4907]/40",
+                      "border bg-card p-4 shadow-sm",
+                      quote.popular && quote.serviceable && "ring-1 ring-primary/40",
                       !quote.serviceable && "opacity-70",
                     )}
                     data-testid={`card-rate-${quote.partnerCode}-${quote.serviceType}`}
@@ -888,7 +887,7 @@ export function CommandRateCalculator() {
                         </div>
                       </div>
                       {quote.popular && quote.serviceable ? (
-                        <Badge className="bg-[#FF4907] text-white hover:bg-[#e03d00]">Popular choice</Badge>
+                        <Badge className="bg-primary text-primary-foreground hover:bg-primary/90">Popular choice</Badge>
                       ) : (
                         <Badge variant={quote.source === "api" ? "default" : "outline"}>{sourceLabel(quote.source)}</Badge>
                       )}
@@ -953,6 +952,6 @@ export function CommandRateCalculator() {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </PageShell>
   );
 }

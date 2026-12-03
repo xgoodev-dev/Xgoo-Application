@@ -1,3 +1,4 @@
+import { EmptyState, PageHeader, PageShell } from "@/components/layout/hub-page";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -93,6 +94,11 @@ export default function CustomersPage() {
 
   const { data: customers, isLoading } = useQuery<Customer[]>({
     queryKey: ["/api/customers"],
+    staleTime: 0,
+  });
+  // Shipments each customer brought in (set from the shipment page, shipments.booked_by_customer_id).
+  const { data: shipmentCounts } = useQuery<Record<string, number>>({
+    queryKey: ["/api/customers/shipment-counts"],
     staleTime: 0,
   });
 
@@ -203,45 +209,72 @@ export default function CustomersPage() {
   const isPending = createMutation.isPending || updateMutation.isPending;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Customers</h1>
-          <p className="text-muted-foreground">Manage your customer database</p>
-        </div>
-        <Dialog
-          open={isDialogOpen}
-          onOpenChange={(open) => {
-            setIsDialogOpen(open);
-            if (!open) {
-              setEditingCustomer(null);
-              form.reset();
-            }
-          }}
-        >
-          <DialogTrigger asChild>
-            <Button data-testid="button-add-customer">
-              <Plus className="mr-2 h-4 w-4" />
-              Add Customer
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>
-                {editingCustomer ? "Edit Customer" : "Add New Customer"}
-              </DialogTitle>
-            </DialogHeader>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
+    <PageShell>
+      <PageHeader
+        title="Customers"
+        description="Manage your customer database"
+        actions={
+          <>
+          <Dialog
+            open={isDialogOpen}
+            onOpenChange={(open) => {
+              setIsDialogOpen(open);
+              if (!open) {
+                setEditingCustomer(null);
+                form.reset();
+              }
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button className="w-full sm:w-auto" data-testid="button-add-customer">
+                <Plus className="mr-2 h-4 w-4" />
+                Add Customer
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg overflow-y-auto p-4 sm:p-6">
+              <DialogHeader>
+                <DialogTitle>
+                  {editingCustomer ? "Edit Customer" : "Add New Customer"}
+                </DialogTitle>
+              </DialogHeader>
+              <Form {...form}>
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="name"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Name *</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="Customer name" data-testid="input-customer-name" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="phone"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Phone *</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="10-digit phone" data-testid="input-customer-phone" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
                   <FormField
                     control={form.control}
-                    name="name"
+                    name="email"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Name *</FormLabel>
+                        <FormLabel>Email</FormLabel>
                         <FormControl>
-                          <Input {...field} placeholder="Customer name" data-testid="input-customer-name" />
+                          <Input {...field} type="email" placeholder="email@example.com" data-testid="input-customer-email" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -249,251 +282,226 @@ export default function CustomersPage() {
                   />
                   <FormField
                     control={form.control}
-                    name="phone"
+                    name="address"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Phone *</FormLabel>
+                        <FormLabel>Address</FormLabel>
                         <FormControl>
-                          <Input {...field} placeholder="10-digit phone" data-testid="input-customer-phone" />
+                          <Input {...field} placeholder="Full address" data-testid="input-customer-address" />
                         </FormControl>
-                        <FormMessage />
                       </FormItem>
                     )}
                   />
-                </div>
-                <FormField
-                  control={form.control}
-                  name="email"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Email</FormLabel>
-                      <FormControl>
-                        <Input {...field} type="email" placeholder="email@example.com" data-testid="input-customer-email" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <FormField
+                      control={form.control}
+                      name="city"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>City</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="City" data-testid="input-customer-city" />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="state"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>State</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="State" data-testid="input-customer-state" />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="pincode"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Pincode</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="Pincode" data-testid="input-customer-pincode" />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <FormField
+                    control={form.control}
+                    name="gstNumber"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>GST Number</FormLabel>
+                        <FormControl>
+                          <Input {...field} placeholder="GST number (if business)" data-testid="input-customer-gst" />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField
+                      control={form.control}
+                      name="customerType"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Customer Type</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-customer-type">
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="walk_in">Walk-in</SelectItem>
+                              <SelectItem value="business">Business</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="paymentType"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Payment Type</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-payment-type">
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="prepaid">Prepaid</SelectItem>
+                              <SelectItem value="credit">Credit</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <FormField
+                      control={form.control}
+                      name="serviceOpted"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Service Opted</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value || undefined}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-service-opted">
+                                <SelectValue placeholder="Select service" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {CUSTOMER_SERVICE_OPTED.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="leadFrom"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Lead From</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value || undefined}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-lead-from">
+                                <SelectValue placeholder="How they found us" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {CUSTOMER_LEAD_SOURCES.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name="serviceRequestMethod"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Service Request Method</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value || undefined}>
+                            <FormControl>
+                              <SelectTrigger data-testid="select-request-method">
+                                <SelectValue placeholder="How they requested" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              {CUSTOMER_REQUEST_METHODS.map((option) => (
+                                <SelectItem key={option.value} value={option.value}>
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  {form.watch("paymentType") === "credit" && (
+                    <FormField
+                      control={form.control}
+                      name="creditLimit"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Credit Limit (Rs.)</FormLabel>
+                          <FormControl>
+                            <Input {...field} type="number" placeholder="0" data-testid="input-credit-limit" />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
                   )}
-                />
-                <FormField
-                  control={form.control}
-                  name="address"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Address</FormLabel>
-                      <FormControl>
-                        <Input {...field} placeholder="Full address" data-testid="input-customer-address" />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <FormField
-                    control={form.control}
-                    name="city"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>City</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="City" data-testid="input-customer-city" />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="state"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>State</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="State" data-testid="input-customer-state" />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="pincode"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Pincode</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="Pincode" data-testid="input-customer-pincode" />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                </div>
-                <FormField
-                  control={form.control}
-                  name="gstNumber"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>GST Number</FormLabel>
-                      <FormControl>
-                        <Input {...field} placeholder="GST number (if business)" data-testid="input-customer-gst" />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="customerType"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Customer Type</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
-                          <FormControl>
-                            <SelectTrigger data-testid="select-customer-type">
-                              <SelectValue />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="walk_in">Walk-in</SelectItem>
-                            <SelectItem value="business">Business</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="paymentType"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Payment Type</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
-                          <FormControl>
-                            <SelectTrigger data-testid="select-payment-type">
-                              <SelectValue />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="prepaid">Prepaid</SelectItem>
-                            <SelectItem value="credit">Credit</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )}
-                  />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <FormField
-                    control={form.control}
-                    name="serviceOpted"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Service Opted</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || undefined}>
-                          <FormControl>
-                            <SelectTrigger data-testid="select-service-opted">
-                              <SelectValue placeholder="Select service" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {CUSTOMER_SERVICE_OPTED.map((option) => (
-                              <SelectItem key={option.value} value={option.value}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="leadFrom"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Lead From</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || undefined}>
-                          <FormControl>
-                            <SelectTrigger data-testid="select-lead-from">
-                              <SelectValue placeholder="How they found us" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {CUSTOMER_LEAD_SOURCES.map((option) => (
-                              <SelectItem key={option.value} value={option.value}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="serviceRequestMethod"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Service Request Method</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || undefined}>
-                          <FormControl>
-                            <SelectTrigger data-testid="select-request-method">
-                              <SelectValue placeholder="How they requested" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {CUSTOMER_REQUEST_METHODS.map((option) => (
-                              <SelectItem key={option.value} value={option.value}>
-                                {option.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )}
-                  />
-                </div>
-                {form.watch("paymentType") === "credit" && (
-                  <FormField
-                    control={form.control}
-                    name="creditLimit"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Credit Limit (Rs.)</FormLabel>
-                        <FormControl>
-                          <Input {...field} type="number" placeholder="0" data-testid="input-credit-limit" />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                )}
-                <div className="flex justify-end gap-3 pt-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsDialogOpen(false)}
-                    data-testid="button-cancel-customer"
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={isPending} data-testid="button-save-customer">
-                    {isPending ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Saving...
-                      </>
-                    ) : editingCustomer ? (
-                      "Update Customer"
-                    ) : (
-                      "Add Customer"
-                    )}
-                  </Button>
-                </div>
-              </form>
-            </Form>
-          </DialogContent>
-        </Dialog>
-      </div>
+                  <div className="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsDialogOpen(false)}
+                      data-testid="button-cancel-customer"
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={isPending} data-testid="button-save-customer">
+                      {isPending ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Saving...
+                        </>
+                      ) : editingCustomer ? (
+                        "Update Customer"
+                      ) : (
+                        "Add Customer"
+                      )}
+                    </Button>
+                  </div>
+                </form>
+              </Form>
+            </DialogContent>
+          </Dialog>
+          </>
+        }
+      />
 
       <Card>
-        <CardContent className="p-4">
-          <div className="relative">
+        <CardContent className="p-3 sm:p-4">
+          <div className="relative sm:max-w-md">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder="Search by name or phone..."
@@ -522,7 +530,64 @@ export default function CustomersPage() {
               ))}
             </div>
           ) : filteredCustomers && filteredCustomers.length > 0 ? (
-            <div className="overflow-x-auto">
+            <>
+            <div className="divide-y divide-border md:hidden">
+              {filteredCustomers.map((customer) => (
+                <div key={customer.id} className="flex items-start gap-3 p-4" data-testid={`card-customer-${customer.id}`}>
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
+                    {customer.customerType === "business" ? (
+                      <Building2 className="h-4 w-4 text-primary" />
+                    ) : (
+                      <User className="h-4 w-4 text-primary" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="truncate font-medium">{customer.name}</p>
+                    <p className="text-sm">
+                      {customer.phone}
+                      {customer.city ? <span className="text-muted-foreground"> · {customer.city}</span> : null}
+                    </p>
+                    {customer.email ? <p className="truncate text-xs text-muted-foreground">{customer.email}</p> : null}
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <Badge variant="secondary">{customer.customerType === "business" ? "Business" : "Walk-in"}</Badge>
+                      {shipmentCounts?.[customer.id] ? (
+                        <Badge variant="outline" className="border-primary/40 text-primary">
+                          {shipmentCounts[customer.id]} shipment{shipmentCounts[customer.id] === 1 ? "" : "s"}
+                        </Badge>
+                      ) : null}
+                      <Badge
+                        variant="secondary"
+                        className={
+                          customer.paymentType === "credit"
+                            ? "bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+                            : ""
+                        }
+                      >
+                        {customer.paymentType === "credit" ? "Credit" : "Prepaid"}
+                      </Badge>
+                    </div>
+                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="shrink-0" aria-label={`Actions for ${customer.name}`}>
+                        <MoreHorizontal className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => openEditDialog(customer)}>
+                        <Pencil className="mr-2 h-4 w-4" />
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem className="text-destructive" onClick={() => deleteMutation.mutate(customer.id)}>
+                        <Trash2 className="mr-2 h-4 w-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -530,6 +595,7 @@ export default function CustomersPage() {
                     <TableHead>Contact</TableHead>
                     <TableHead>Location</TableHead>
                     <TableHead>Type</TableHead>
+                    <TableHead title="Shipments this customer brought in">Shipments</TableHead>
                     <TableHead>Lead / Request</TableHead>
                     <TableHead>Payment</TableHead>
                     <TableHead className="w-10"></TableHead>
@@ -576,6 +642,13 @@ export default function CustomersPage() {
                           </div>
                         )}
                       </TableCell>
+                      <TableCell className="text-sm tabular-nums">
+                        {shipmentCounts?.[customer.id] ? (
+                          <span className="font-medium text-primary">{shipmentCounts[customer.id]}</span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <div className="text-sm">
                           {labelForCustomerOption(CUSTOMER_LEAD_SOURCES, customer.leadFrom)}
@@ -589,7 +662,7 @@ export default function CustomersPage() {
                           variant="secondary"
                           className={
                             customer.paymentType === "credit"
-                              ? "bg-amber-100 text-amber-700 dark:bg-zinc-800 dark:text-zinc-200 dark:border dark:border-zinc-700"
+                              ? "bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
                               : ""
                           }
                         >
@@ -623,23 +696,24 @@ export default function CustomersPage() {
                 </TableBody>
               </Table>
             </div>
+            </>
           ) : (
-            <div className="py-16 text-center">
-              <Users className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" />
-              <h3 className="text-lg font-medium mb-1">No customers found</h3>
-              <p className="text-muted-foreground mb-4">
-                {search ? "Try a different search term" : "Add your first customer to get started"}
-              </p>
-              {!search && (
-                <Button onClick={() => setIsDialogOpen(true)}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add Customer
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              icon={Users}
+              title="No customers found"
+              description={search ? "Try a different search term" : "Add your first customer to get started"}
+              action={
+                !search ? (
+                  <Button onClick={() => setIsDialogOpen(true)}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add Customer
+                  </Button>
+                ) : undefined
+              }
+            />
           )}
         </CardContent>
       </Card>
-    </div>
+    </PageShell>
   );
 }

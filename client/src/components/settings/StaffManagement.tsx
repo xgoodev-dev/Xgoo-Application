@@ -107,10 +107,10 @@ export function StaffManagement() {
   return (
     <>
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5" />
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Users className="h-4 w-4 text-muted-foreground" />
               {isCommandWorkspace ? `${XGOO_MODULES.command.name} staff` : `${XGOO_MODULES.hub.name} staff`}
             </CardTitle>
             <CardDescription>
@@ -119,12 +119,12 @@ export function StaffManagement() {
                 : `Add staff for this ${XGOO_MODULES.hub.name} store only.`}
             </CardDescription>
           </div>
-          <Button onClick={() => setDialogOpen(true)}>
+          <Button className="w-full shrink-0 sm:w-auto" onClick={() => setDialogOpen(true)}>
             <UserPlus className="mr-2 h-4 w-4" />
             Add staff
           </Button>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-2">
           {isLoading ? (
             <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -142,8 +142,12 @@ export function StaffManagement() {
               return (
                 <div
                   key={member.id}
-                  className="flex flex-col gap-3 rounded-lg border p-4 lg:flex-row lg:items-center"
+                  className="flex flex-col gap-3 border bg-background p-3 sm:flex-row sm:items-center"
                 >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-primary/10 text-sm font-semibold text-primary">
+                    {(member.displayName || member.email).slice(0, 1).toUpperCase()}
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <p className="truncate font-medium">{member.displayName || member.email}</p>
@@ -157,6 +161,8 @@ export function StaffManagement() {
                     </div>
                     <p className="truncate text-sm text-muted-foreground">{member.email}</p>
                   </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                   {!isOwner ? (
                     <>
                       {isCommandWorkspace ? (
@@ -166,7 +172,7 @@ export function StaffManagement() {
                           updateMember.mutate({ id: member.id, patch: { role: value } })
                         }
                       >
-                        <SelectTrigger className="w-full lg:w-44">
+                        <SelectTrigger className="w-full sm:w-44">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -188,7 +194,7 @@ export function StaffManagement() {
                           });
                         }}
                       >
-                        <SelectTrigger className="w-full lg:w-52">
+                        <SelectTrigger className="w-full sm:w-52">
                           <SelectValue placeholder="Assign store" />
                         </SelectTrigger>
                         <SelectContent>
@@ -221,6 +227,7 @@ export function StaffManagement() {
                   ) : (
                     <span className="text-sm text-muted-foreground">{XGOO_MODULES.command.name}</span>
                   )}
+                  </div>
                 </div>
               );
             })

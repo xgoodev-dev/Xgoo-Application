@@ -320,6 +320,12 @@ export const shipments = pgTable("shipments", {
   officeId: varchar("office_id").notNull().references(() => offices.id),
   branchId: varchar("branch_id").references(() => branches.id),
   customerId: varchar("customer_id").references(() => customers.id),
+  /**
+   * The real customer who brought the parcel to the store (walk-in or business).
+   * Separate from the sender, which is always the XGoo store doing the courier pickup.
+   * Staff set this by hand on hub-booked and partner-imported shipments alike.
+   */
+  bookedByCustomerId: varchar("booked_by_customer_id").references(() => customers.id, { onDelete: "set null" }),
   courierPartnerId: varchar("courier_partner_id").references(() => courierPartners.id),
   bookingNumber: varchar("booking_number", { length: 50 }).notNull(),
   awbNumber: varchar("awb_number", { length: 100 }),
@@ -420,6 +426,7 @@ export const shipments = pgTable("shipments", {
 }, (table) => [
   index("idx_shipments_office").on(table.officeId),
   index("idx_shipments_customer").on(table.customerId),
+  index("idx_shipments_booked_by_customer").on(table.bookedByCustomerId),
   index("idx_shipments_partner").on(table.courierPartnerId),
   index("idx_shipments_booking").on(table.bookingNumber),
   index("idx_shipments_awb").on(table.awbNumber),
@@ -1579,6 +1586,8 @@ export type PickupFuelClaim = typeof pickupFuelClaims.$inferSelect;
 // Extended types for frontend use
 export type ShipmentWithRelations = Shipment & {
   customer?: Customer | null;
+  /** Customer who brought the parcel in (see shipments.bookedByCustomerId). */
+  bookedByCustomer?: Customer | null;
   courierPartner?: CourierPartner | null;
   payments?: Payment[];
   invoice?: Invoice | null;

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { MapPin } from "lucide-react";
+import { EmptyState, LoadingState, PageHeader, PageSection, PageShell } from "@/components/layout/hub-page";
 import { HubCounterQrCard } from "@/components/hubs/HubCounterQrCard";
 import { HubBotAssistantCard } from "@/components/hubs/HubBotAssistantCard";
 import { HubServiceAreaSettings } from "@/components/hubs/HubServiceAreaSettings";
@@ -14,22 +15,17 @@ export default function HubSettingsPage() {
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">
-          {isCommandWorkspace ? `${XGOO_MODULES.command.name} store settings` : `${XGOO_MODULES.hub.name} settings`}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {isCommandWorkspace
+    <PageShell width="narrow">
+      <PageHeader
+        title={isCommandWorkspace ? `${XGOO_MODULES.command.name} store settings` : `${XGOO_MODULES.hub.name} settings`}
+        description={
+          isCommandWorkspace
             ? `Operate this ${XGOO_MODULES.hub.name} store the same way the store team does — location, range, counter QR, and Bot Assistant. Pick the store in the header.`
-            : `Set this Hub’s map location, kilometre range, and the counter QR customers scan to book From and To.`}
-        </p>
-      </div>
+            : `Set this Hub’s map location, kilometre range, and the counter QR customers scan to book From and To.`
+        }
+      />
       {isLoading ? (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading Hub location…
-        </div>
+        <LoadingState label="Loading Hub location…" />
       ) : hub ? (
         <>
           <HubCounterQrCard
@@ -45,8 +41,10 @@ export default function HubSettingsPage() {
           <HubServiceAreaSettings branch={hub} />
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">No Hub location is set up yet.</p>
+        <PageSection>
+          <EmptyState icon={MapPin} title="No Hub location is set up yet" compact />
+        </PageSection>
       )}
-    </div>
+    </PageShell>
   );
 }

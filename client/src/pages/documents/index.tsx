@@ -2,6 +2,7 @@ import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Receipt, FileSpreadsheet, Palette } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { EmptyState, HUB_TABS_LIST, PageHeader, PageSection, PageShell } from "@/components/layout/hub-page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentTemplateSettings } from "@/components/documents/DocumentTemplateSettings";
 import { DocumentsInvoicesTab } from "@/pages/documents/invoices-tab";
@@ -44,19 +45,15 @@ export default function DocumentsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Receipt className="h-7 w-7" />
-          Invoices
-        </h1>
-        <p className="text-muted-foreground">
-          Create invoices and quotations, and customize your printable templates.
-        </p>
-      </div>
+    <PageShell>
+      <PageHeader
+        icon={Receipt}
+        title="Invoices"
+        description="Create invoices and quotations, and customize your printable templates."
+      />
 
-      <Tabs value={activeTab} onValueChange={onTabChange}>
-        <TabsList>
+      <Tabs value={activeTab} onValueChange={onTabChange} className="min-w-0">
+        <TabsList className={HUB_TABS_LIST}>
           <TabsTrigger value="invoices" data-testid="tab-documents-invoices">
             <Receipt className="mr-2 h-4 w-4" />
             Invoices & Bills
@@ -71,26 +68,31 @@ export default function DocumentsPage() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="invoices" className="mt-6">
+        <TabsContent value="invoices" className="mt-4 sm:mt-6">
           <DocumentsInvoicesTab />
         </TabsContent>
 
-        <TabsContent value="quotations" className="mt-6">
+        <TabsContent value="quotations" className="mt-4 sm:mt-6">
           <QuotationsPage embedded />
         </TabsContent>
 
-        <TabsContent value="template" className="mt-6">
+        <TabsContent value="template" className="mt-4 sm:mt-6">
           {isLoading ? (
             <Skeleton className="h-96 w-full" />
           ) : office ? (
             <DocumentTemplateSettings office={office} />
           ) : (
-            <p className="text-muted-foreground">
-              Set up your office in Settings before customizing document templates.
-            </p>
+            <PageSection>
+              <EmptyState
+                compact
+                icon={Palette}
+                title="No office set up yet"
+                description="Set up your office in Settings before customizing document templates."
+              />
+            </PageSection>
           )}
         </TabsContent>
       </Tabs>
-    </div>
+    </PageShell>
   );
 }

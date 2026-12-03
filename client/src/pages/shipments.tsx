@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState, MobileCard, MobileField, PageHeader, PageShell, StatTile } from "@/components/layout/hub-page";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -63,6 +64,7 @@ import {
   shipmentSourceShortLabel,
 } from "@shared/partner-import";
 import type { ShipmentWithRelations } from "@shared/schema";
+import { ShipmentCustomerCell } from "@/components/shipments/ShipmentCustomer";
 import { useOperatingStore } from "@/hooks/use-operating-store";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { scopeHubRecords } from "@/lib/hub-store-scope";
@@ -377,6 +379,8 @@ export default function ShipmentsPage() {
           shipment.senderCity,
           shipment.receiverName,
           shipment.receiverCity,
+          shipment.bookedByCustomer?.name,
+          shipment.bookedByCustomer?.phone,
           shipment.courierPartner?.name,
           shipmentSourceShortLabel(shipment.importSource),
         ]
@@ -544,16 +548,89 @@ export default function ShipmentsPage() {
     }
   };
 
+  const renderLabelsMenu = (shipment: ShipmentWithRelations, testId: string) => (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8 shrink-0"
+              disabled={labelLoadingId === shipment.id}
+              data-testid={testId}
+            >
+              {labelLoadingId === shipment.id ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Printer className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="top">Print / download labels</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem asChild>
+          <Link href={`/shipments/${shipment.id}/label`}>
+            <Tag className="mr-2 h-4 w-4" />
+            Hub label
+          </Link>
+        </DropdownMenuItem>
+        {shipmentSupportsPartnerLabels(shipment) ? (
+          <>
+            <DropdownMenuSeparator />
+            {carrierTabKey(shipment) === "world_first" ? (
+              <>
+                {(
+                  [
+                    ["authority", "Authority Letter"],
+                    ["printAwb", "Print AWB"],
+                    ["box", "Label"],
+                    ["invoice", "Invoice"],
+                    ["vendor", "Vendor AWB"],
+                    ["vendorInvoice", "Vendor Invoice"],
+                  ] as const
+                ).map(([kind, label]) => (
+                  <DropdownMenuItem
+                    key={kind}
+                    onSelect={() => void handlePartnerLabel(shipment, kind)}
+                  >
+                    <Printer className="mr-2 h-4 w-4" />
+                    {label}
+                  </DropdownMenuItem>
+                ))}
+              </>
+            ) : (
+              <DropdownMenuItem
+                onSelect={() => void handlePartnerLabel(shipment, "shipping")}
+              >
+                <Printer className="mr-2 h-4 w-4" />
+                Courier packing slip
+              </DropdownMenuItem>
+            )}
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const hasActiveFilters =
+    Boolean(search) ||
+    statusFilter !== "all" ||
+    sourceFilter !== "all" ||
+    partnerFilter !== "all" ||
+    carrierTab !== "all" ||
+    dateRange !== "all";
+
   return (
-    <div className="flex h-[calc(100dvh-3.5rem-2rem)] flex-col gap-4 overflow-hidden md:h-[calc(100dvh-3.5rem-3rem)]">
-      <div className="flex shrink-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Shipments</h1>
-          <p className="text-muted-foreground">
-            Manage and track all your shipments from all courier partners in one place.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+    <PageShell width="full" className="[@media(min-width:1024px)_and_(min-height:900px)]:h-[calc(100dvh-3.5rem-3rem)] [@media(min-width:1024px)_and_(min-height:900px)]:gap-4 [@media(min-width:1024px)_and_(min-height:900px)]:overflow-hidden">
+      <PageHeader
+        className="shrink-0"
+        title="Shipments"
+        description="Manage and track all your shipments from all courier partners in one place."
+        actions={
+          <>
           <Button
             variant="outline"
             onClick={() => void handleSync()}
@@ -568,33 +645,34 @@ export default function ShipmentsPage() {
             />
             {syncPartnersMutation.isPending ? "Syncing…" : "Sync Shipments"}
           </Button>
-          <Button asChild data-testid="button-new-shipment" className="bg-[#FF4907] hover:bg-[#E03F00]">
+          <Button asChild data-testid="button-new-shipment">
             <Link href="/bookings/new">
               <Plus className="mr-2 h-4 w-4" />
               New Booking
             </Link>
           </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
-      <div className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
-          { label: "Total Shipments", value: statusCounts.total, className: "text-foreground" },
-          { label: "Booked", value: statusCounts.booked, className: "text-amber-600" },
-          { label: "In Transit", value: statusCounts.in_transit, className: "text-blue-600" },
-          { label: "Delivered", value: statusCounts.delivered, className: "text-green-600" },
-          { label: "Cancelled", value: statusCounts.cancelled, className: "text-red-600" },
-        ].map((kpi) => (
-          <Card key={kpi.label} className="shadow-none">
-            <CardContent className="p-4">
-              <p className="text-xs text-muted-foreground">{kpi.label}</p>
-              <p className={cn("mt-1 text-2xl font-bold tabular-nums", kpi.className)}>{kpi.value}</p>
-            </CardContent>
-          </Card>
+          { label: "Total shipments", value: statusCounts.total, className: "text-foreground" },
+          { label: "Booked", value: statusCounts.booked, className: "text-amber-600 dark:text-amber-400" },
+          { label: "In transit", value: statusCounts.in_transit, className: "text-blue-600 dark:text-blue-400" },
+          { label: "Delivered", value: statusCounts.delivered, className: "text-green-600 dark:text-green-400" },
+          { label: "Cancelled", value: statusCounts.cancelled, className: "text-red-600 dark:text-red-400" },
+        ].map((kpi, index) => (
+          <StatTile
+            key={kpi.label}
+            label={kpi.label}
+            value={<span className={kpi.className}>{kpi.value}</span>}
+            className={cn("shadow-none", index === 0 && "max-sm:col-span-2")}
+          />
         ))}
       </div>
 
-      <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
+      <div className="-mx-3 flex shrink-0 gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0 [scrollbar-width:thin]">
         {carrierTabs.map((tab) => (
           <button
             key={tab.key}
@@ -603,7 +681,7 @@ export default function ShipmentsPage() {
             className={cn(
               "whitespace-nowrap rounded-full border px-3 py-1.5 text-sm transition-colors",
               carrierTab === tab.key
-                ? "border-[#FF4907] bg-[#FFF7F3] font-medium text-[#FF4907]"
+                ? "border-primary bg-primary/10 font-medium text-primary"
                 : "border-border bg-background text-muted-foreground hover:bg-muted/50",
             )}
             data-testid={`tab-carrier-${tab.key}`}
@@ -625,9 +703,9 @@ export default function ShipmentsPage() {
               data-testid="input-search-shipments"
             />
           </div>
-          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
             <Select value={dateRange} onValueChange={(v) => setDateRange(v as DateRangeKey)}>
-              <SelectTrigger className="w-full lg:w-[150px]" data-testid="select-date-range">
+              <SelectTrigger className="w-full sm:w-[150px]" data-testid="select-date-range">
                 <SelectValue placeholder="Date range" />
               </SelectTrigger>
               <SelectContent>
@@ -639,7 +717,7 @@ export default function ShipmentsPage() {
               </SelectContent>
             </Select>
             <Select value={sourceFilter} onValueChange={setSourceFilter}>
-              <SelectTrigger className="w-full lg:w-[150px]" data-testid="select-source-filter">
+              <SelectTrigger className="w-full sm:w-[150px]" data-testid="select-source-filter">
                 <SelectValue placeholder="Source" />
               </SelectTrigger>
               <SelectContent>
@@ -650,7 +728,7 @@ export default function ShipmentsPage() {
               </SelectContent>
             </Select>
             <Select value={partnerFilter} onValueChange={setPartnerFilter}>
-              <SelectTrigger className="w-full lg:w-[180px]" data-testid="select-partner-filter">
+              <SelectTrigger className="w-full sm:w-[180px]" data-testid="select-partner-filter">
                 <SelectValue placeholder="Courier partner" />
               </SelectTrigger>
               <SelectContent>
@@ -663,7 +741,7 @@ export default function ShipmentsPage() {
               </SelectContent>
             </Select>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full lg:w-[140px]" data-testid="select-status-filter">
+              <SelectTrigger className="w-full sm:w-[140px]" data-testid="select-status-filter">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -675,8 +753,8 @@ export default function ShipmentsPage() {
                 <SelectItem value="cancelled">Cancelled</SelectItem>
               </SelectContent>
             </Select>
-            <div className="flex gap-2 lg:ml-auto">
-              <Button type="button" variant="outline" onClick={clearFilters} data-testid="button-clear-filters">
+            <div className="col-span-2 flex gap-2 sm:ml-auto">
+              <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={clearFilters} data-testid="button-clear-filters">
                 Clear All
               </Button>
             </div>
@@ -723,8 +801,8 @@ export default function ShipmentsPage() {
         </Card>
       )}
 
-      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <CardContent className="flex min-h-0 flex-1 flex-col p-0">
+      <Card className="flex flex-col overflow-hidden [@media(min-width:1024px)_and_(min-height:900px)]:min-h-0 [@media(min-width:1024px)_and_(min-height:900px)]:flex-1">
+        <CardContent className="flex flex-col p-0 [@media(min-width:1024px)_and_(min-height:900px)]:min-h-0 [@media(min-width:1024px)_and_(min-height:900px)]:flex-1">
           {isLoading ? (
             <div className="space-y-4 p-6">
               {[...Array(5)].map((_, i) => (
@@ -741,8 +819,102 @@ export default function ShipmentsPage() {
             </div>
           ) : filteredShipments.length > 0 ? (
             <>
-              <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-                <Table className="min-w-[1580px]" containerClassName="overflow-visible">
+              <div className="flex flex-col gap-2 p-3 md:hidden">
+                {pageShipments.map((shipment) => {
+                  const isSelected = selectedIds.has(shipment.id);
+                  const advance = nextStatusAction[shipment.status];
+                  const partnerAmt = partnerAmountOf(shipment);
+                  return (
+                    <MobileCard
+                      key={shipment.id}
+                      testId={`card-shipment-${shipment.id}`}
+                      selected={isSelected}
+                      title={
+                        <span className="flex items-center gap-2">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={(v) => toggleRow(shipment.id, v === true)}
+                            aria-label={`Select ${shipment.bookingNumber}`}
+                          />
+                          <Link href={`/shipments/${shipment.id}`} className="truncate font-mono hover:underline">
+                            {shipment.bookingNumber}
+                          </Link>
+                        </span>
+                      }
+                      subtitle={
+                        shipment.bookedAt ? format(new Date(shipment.bookedAt), "dd MMM yyyy, HH:mm") : "—"
+                      }
+                      badge={
+                        <Badge variant="secondary" className={statusColors[shipment.status]}>
+                          {statusLabels[shipment.status]}
+                        </Badge>
+                      }
+                      footer={
+                        <>
+                          <Button asChild size="sm" variant="outline" className="flex-1">
+                            <Link href={`/shipments/${shipment.id}`}>
+                              <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                              Open
+                            </Link>
+                          </Button>
+                          {renderLabelsMenu(shipment, `card-action-labels-${shipment.id}`)}
+                          <ActionButton href={`/shipments/${shipment.id}/bill`} label="Customer Bill" icon={FileText} />
+                          <ActionButton href={`/shipments/${shipment.id}/invoice`} label="View Invoice" icon={Receipt} />
+                          <ActionButton
+                            href={`/shipments/${shipment.id}/invoice?download=1`}
+                            label="Download Invoice"
+                            icon={Download}
+                          />
+                          {advance && (
+                            <ActionButton
+                              label={advance.label}
+                              icon={advance.icon}
+                              onClick={() =>
+                                updateStatusMutation.mutate({
+                                  id: shipment.id,
+                                  status: nextStatus[shipment.status],
+                                })
+                              }
+                            />
+                          )}
+                        </>
+                      }
+                    >
+                      <MobileField label="Customer" full>
+                        <ShipmentCustomerCell shipment={shipment} />
+                      </MobileField>
+                      <MobileField label="AWB">
+                        <span className="font-mono text-xs">{shipment.externalAwb || shipment.awbNumber || "—"}</span>
+                      </MobileField>
+                      <MobileField label="Order ID">
+                        <span className="font-mono text-xs">{shipment.channelOrderId || shipment.xgooOrderId || "—"}</span>
+                      </MobileField>
+                      <MobileField label="From">
+                        {shipment.senderName}
+                        <span className="block text-xs text-muted-foreground">{shipment.senderCity || "—"}</span>
+                      </MobileField>
+                      <MobileField label="To">
+                        {shipment.receiverName}
+                        <span className="block text-xs text-muted-foreground">{shipment.receiverCity || "—"}</span>
+                      </MobileField>
+                      <MobileField label="Partner">
+                        {shipment.courierPartner?.name || "—"}
+                        <span className="block text-xs text-muted-foreground">
+                          {shipmentSourceShortLabel(shipment.importSource)}
+                        </span>
+                      </MobileField>
+                      <MobileField label="Total">
+                        <span className="font-semibold">{formatCurrency(shipment.totalAmount)}</span>
+                        {partnerAmt > 0 ? (
+                          <span className="block text-xs text-muted-foreground">Partner {formatCurrency(partnerAmt)}</span>
+                        ) : null}
+                      </MobileField>
+                    </MobileCard>
+                  );
+                })}
+              </div>
+              <div className="hidden min-h-0 flex-1 overflow-auto overscroll-contain md:block md:max-h-[calc(100dvh-9rem)] [@media(min-width:1024px)_and_(min-height:900px)]:max-h-none">
+                <Table className="min-w-[1740px]" containerClassName="overflow-visible">
                   <TableHeader className="sticky top-0 z-30 bg-background shadow-[0_1px_0_0_hsl(var(--border))]">
                     <TableRow>
                       <TableHead className="w-10 sticky left-0 z-40 bg-background">
@@ -756,6 +928,7 @@ export default function ShipmentsPage() {
                       <TableHead className="w-[150px] bg-background">Booking #</TableHead>
                       <TableHead className="w-[120px] bg-background">Order ID</TableHead>
                       <TableHead className="w-[130px] bg-background">AWB</TableHead>
+                      <TableHead className="w-[160px] bg-background">Customer</TableHead>
                       <TableHead className="w-[150px] bg-background">Sender</TableHead>
                       <TableHead className="w-[160px] bg-background">Receiver</TableHead>
                       <TableHead className="w-[140px] bg-background">Courier Partner</TableHead>
@@ -801,7 +974,7 @@ export default function ShipmentsPage() {
                             {isPartnerPulledSource(shipment.importSource) ? (
                               <Badge
                                 variant="outline"
-                                className="mt-1 block w-fit border-[#FF4907]/40 bg-[#FFF7F3] text-[10px] font-medium text-[#FF4907]"
+                                className="mt-1 block w-fit border-primary/40 bg-primary/10 text-[10px] font-medium text-primary"
                               >
                                 {shipmentImportSourceLabel(shipment.importSource)}
                               </Badge>
@@ -812,6 +985,9 @@ export default function ShipmentsPage() {
                           </TableCell>
                           <TableCell className="text-muted-foreground">
                             {shipment.externalAwb || shipment.awbNumber || "-"}
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            <ShipmentCustomerCell shipment={shipment} />
                           </TableCell>
                           <TableCell>
                             <div>
@@ -864,70 +1040,7 @@ export default function ShipmentsPage() {
                                 icon={ExternalLink}
                                 testId={`action-sync-${shipment.id}`}
                               />
-                              <DropdownMenu>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <DropdownMenuTrigger asChild>
-                                      <Button
-                                        variant="outline"
-                                        size="icon"
-                                        className="h-8 w-8 shrink-0"
-                                        disabled={labelLoadingId === shipment.id}
-                                        data-testid={`action-labels-${shipment.id}`}
-                                      >
-                                        {labelLoadingId === shipment.id ? (
-                                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                        ) : (
-                                          <Printer className="h-3.5 w-3.5" />
-                                        )}
-                                      </Button>
-                                    </DropdownMenuTrigger>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">Print / download labels</TooltipContent>
-                                </Tooltip>
-                                <DropdownMenuContent align="end" className="w-56">
-                                  <DropdownMenuItem asChild>
-                                    <Link href={`/shipments/${shipment.id}/label`}>
-                                      <Tag className="mr-2 h-4 w-4" />
-                                      Hub label
-                                    </Link>
-                                  </DropdownMenuItem>
-                                  {shipmentSupportsPartnerLabels(shipment) ? (
-                                    <>
-                                      <DropdownMenuSeparator />
-                                      {carrierTabKey(shipment) === "world_first" ? (
-                                        <>
-                                          {(
-                                            [
-                                              ["authority", "Authority Letter"],
-                                              ["printAwb", "Print AWB"],
-                                              ["box", "Label"],
-                                              ["invoice", "Invoice"],
-                                              ["vendor", "Vendor AWB"],
-                                              ["vendorInvoice", "Vendor Invoice"],
-                                            ] as const
-                                          ).map(([kind, label]) => (
-                                            <DropdownMenuItem
-                                              key={kind}
-                                              onSelect={() => void handlePartnerLabel(shipment, kind)}
-                                            >
-                                              <Printer className="mr-2 h-4 w-4" />
-                                              {label}
-                                            </DropdownMenuItem>
-                                          ))}
-                                        </>
-                                      ) : (
-                                        <DropdownMenuItem
-                                          onSelect={() => void handlePartnerLabel(shipment, "shipping")}
-                                        >
-                                          <Printer className="mr-2 h-4 w-4" />
-                                          Courier packing slip
-                                        </DropdownMenuItem>
-                                      )}
-                                    </>
-                                  ) : null}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                              {renderLabelsMenu(shipment, `action-labels-${shipment.id}`)}
                               <ActionButton
                                 href={`/shipments/${shipment.id}/bill`}
                                 label="Customer Bill"
@@ -983,7 +1096,7 @@ export default function ShipmentsPage() {
                     </span>{" "}
                     shipments
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 sm:justify-start">
                     <Button
                       type="button"
                       variant="outline"
@@ -1042,36 +1155,28 @@ export default function ShipmentsPage() {
               </div>
             </>
           ) : (
-            <div className="py-16 text-center">
-              <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" />
-              <h3 className="text-lg font-medium mb-1">No shipments found</h3>
-              <p className="text-muted-foreground mb-4">
-                {search ||
-                statusFilter !== "all" ||
-                sourceFilter !== "all" ||
-                partnerFilter !== "all" ||
-                carrierTab !== "all" ||
-                dateRange !== "all"
-                  ? "Try adjusting your filters"
-                  : "Create your first booking to get started"}
-              </p>
-              {!search &&
-                statusFilter === "all" &&
-                sourceFilter === "all" &&
-                partnerFilter === "all" &&
-                carrierTab === "all" &&
-                dateRange === "all" && (
-                <Button asChild>
-                  <Link href="/bookings/new">
-                    <Plus className="mr-2 h-4 w-4" />
-                    New Booking
-                  </Link>
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              icon={Package}
+              title="No shipments found"
+              description={hasActiveFilters ? "Try adjusting your filters" : "Create your first booking to get started"}
+              action={
+                hasActiveFilters ? (
+                  <Button type="button" variant="outline" onClick={clearFilters}>
+                    Clear filters
+                  </Button>
+                ) : (
+                  <Button asChild>
+                    <Link href="/bookings/new">
+                      <Plus className="mr-2 h-4 w-4" />
+                      New Booking
+                    </Link>
+                  </Button>
+                )
+              }
+            />
           )}
         </CardContent>
       </Card>
-    </div>
+    </PageShell>
   );
 }
