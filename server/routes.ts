@@ -346,6 +346,8 @@ const customerCreateSchema = z.object({
 
 const shipmentCustomerSchema = z
   .object({
+    /** shipper = From (who asked for service); consignee = To (who receives). */
+    role: z.enum(["shipper", "consignee"]).default("shipper"),
     customerId: z.string().min(1).nullable().optional(),
     customer: z
       .object({
@@ -821,9 +823,18 @@ const HUB_CUSTOMER_BOOKING_SOURCES = new Set([
   "in_store",
   "staff_portal",
   "hub_qr",
+  "hub_counter_drop",
   "hub_kiosk",
   "website",
 ]);
+
+/** Counter QR / kiosk drop-in at the store — do not create a doorstep pickup job. */
+function isStoreCounterDropIn(body: unknown, source?: string | null): boolean {
+  if (source === "hub_counter_drop") return true;
+  if (!body || typeof body !== "object") return false;
+  const mode = String((body as { collectionMode?: string }).collectionMode || "").trim();
+  return mode === "store_drop" || mode === "drop_in" || mode === "in_store_drop";
+}
 
 type HubSearchHit = {
   kind: "shipment" | "request";
@@ -845,6 +856,7 @@ function hubRequestFunnelLabel(source?: string | null): string {
     case "in_store":
     case "staff_portal":
     case "hub_qr":
+    case "hub_counter_drop":
     case "hub_kiosk":
       return "In Store";
     case "website":
@@ -3247,7 +3259,7 @@ export async function registerRoutes(
     }
   });
 
-  // Shipment counts per customer, by who brought the parcel in (shipments.booked_by_customer_id).
+  // Shipment counts per customer across From (shipper) and To (consignee) links.
   app.get("/api/customers/shipment-counts", isAuthenticated, async (req: any, res) => {
     try {
       const scope = await resolveHubDataScope(req);
@@ -4301,7 +4313,39 @@ export async function registerRoutes(
         });
       }
 
-      res.json(shipment);
+      // Persist From (shipper) and To (consignee) as separate customers for later tracking.
+      // XGoo is the courier service provider — not the sender.
+      const withParties = await storage.linkShipmentPartyCustomers(
+        shipment.id,
+        officeId,
+        branchId,
+        {
+          shipper: {
+            name: shipment.senderName,
+            phone: shipment.senderPhone,
+            email: shipment.senderEmail,
+            address: shipment.senderAddress,
+            city: shipment.senderCity,
+            state: shipment.senderState,
+            pincode: shipment.senderPincode,
+            gstNumber: shipment.gstin,
+          },
+          consignee: {
+            name: shipment.receiverName,
+            phone: shipment.receiverPhone,
+            email: shipment.receiverEmail,
+            address: shipment.receiverAddress,
+            city: shipment.receiverCity,
+            state: shipment.receiverState,
+            pincode: shipment.receiverPincode,
+          },
+        },
+      ).catch((error) => {
+        console.warn("[shipments] could not link party customers", error);
+        return null;
+      });
+
+      res.json(withParties ?? shipment);
     } catch (error) {
       if (error instanceof z.ZodError) {
         const parseErrors = error.errors.map((issue) => {
@@ -4368,8 +4412,7 @@ export async function registerRoutes(
     }
   });
 
-  // Set or clear the customer who brought this parcel in (walk-in or business).
-  // Only shipments.booked_by_customer_id changes: sender, carrier booking and amounts are left alone.
+  // Set or clear shipper (From) or consignee (To) customer. Address fields on the shipment stay as-is.
   app.patch("/api/shipments/:id/customer", isAuthenticated, async (req: any, res) => {
     try {
       const { id } = req.params;
@@ -4428,7 +4471,10 @@ export async function registerRoutes(
         }
       }
 
-      const updated = await storage.setShipmentBookedByCustomer(id, customerId);
+      const updated =
+        body.role === "consignee"
+          ? await storage.setShipmentReceiverCustomer(id, customerId)
+          : await storage.setShipmentBookedByCustomer(id, customerId);
       if (!updated) return res.status(404).json({ message: "Shipment not found" });
       const full = await storage.getShipment(id);
       res.json(full ?? updated);
@@ -6007,7 +6053,17 @@ export async function registerRoutes(
         return res.status(404).json({ message: "Office not found" });
       }
       const hubQuery = typeof req.query.hub === "string" ? req.query.hub.trim() : "";
-      let hub: { id: string; name: string; city: string | null; address: string | null } | null = null;
+      let hub: {
+        id: string;
+        name: string;
+        city: string | null;
+        state: string | null;
+        address: string | null;
+        pincode: string | null;
+        phone: string | null;
+        lat: string | null;
+        lng: string | null;
+      } | null = null;
       if (hubQuery) {
         const branch = await storage.getBranch(hubQuery);
         if (branch && branch.officeId === office.id && branch.isActive !== false) {
@@ -6015,7 +6071,12 @@ export async function registerRoutes(
             id: branch.id,
             name: branch.name,
             city: branch.city ?? null,
+            state: branch.state ?? null,
             address: branch.address ?? null,
+            pincode: branch.pincode ?? null,
+            phone: branch.phone ?? null,
+            lat: branch.lat != null ? String(branch.lat) : null,
+            lng: branch.lng != null ? String(branch.lng) : null,
           };
         }
       }
@@ -6169,6 +6230,17 @@ export async function registerRoutes(
         senderPhone: phone,
         referralCode: typeof req.body?.referralCode === "string" ? req.body.referralCode : null,
       });
+      const clientSource = String((req.body as { source?: string })?.source || "");
+      const storeDrop = lockedHub && isStoreCounterDropIn(req.body, clientSource);
+      const source = lockedHub
+        ? clientSource === "hub_kiosk"
+          ? "hub_kiosk"
+          : storeDrop
+            ? "hub_counter_drop"
+            : "hub_qr"
+        : clientSource === "hub_kiosk"
+          ? "hub_kiosk"
+          : "website";
       const request = await storage.createBookingRequest({
         ...validated,
         officeId: office.id,
@@ -6176,13 +6248,7 @@ export async function registerRoutes(
         customerUserId: customerUser?.id,
         referralCode: referral.referralCode,
         referredByPartnerId: referral.referredByPartnerId,
-        source: lockedHub
-          ? String((req.body as { source?: string })?.source || "") === "hub_kiosk"
-            ? "hub_kiosk"
-            : "hub_qr"
-          : String((req.body as { source?: string })?.source || "") === "hub_kiosk"
-            ? "hub_kiosk"
-            : "website",
+        source,
         status: "pending",
       });
 
@@ -6190,9 +6256,11 @@ export async function registerRoutes(
         (office as { whatsappSettings?: unknown }).whatsappSettings,
         request,
       );
-      void assignPickupJob(request).catch((error) => {
-        console.error("Pickup assign failed:", error);
-      });
+      if (!storeDrop) {
+        void assignPickupJob(request).catch((error) => {
+          console.error("Pickup assign failed:", error);
+        });
+      }
 
       res.json({
         success: true,
@@ -6202,10 +6270,16 @@ export async function registerRoutes(
         accountExists: Boolean(existingCustomer),
         message:
           existingCustomer?.accountType === "business"
-            ? "Your pickup request is in. Sign in to XGoo Pro to track it."
+            ? storeDrop
+              ? "Your drop-in request is in. Sign in to XGoo Pro to track it."
+              : "Your pickup request is in. Sign in to XGoo Pro to track it."
             : existingCustomer
-              ? "Your pickup request is in. Sign in with this mobile number and OTP to track it."
-              : "Your pickup request is in. We created your XGoo Go account — sign in with this mobile number and OTP.",
+              ? storeDrop
+                ? "Your drop-in request is in. Sign in with this mobile number and OTP to track it."
+                : "Your pickup request is in. Sign in with this mobile number and OTP to track it."
+              : storeDrop
+                ? "Your drop-in request is in. We created your XGoo Go account — sign in with this mobile number and OTP."
+                : "Your pickup request is in. We created your XGoo Go account — sign in with this mobile number and OTP.",
         ...bookingWhatsAppExtras(
           (office as { whatsappSettings?: unknown }).whatsappSettings,
           request.requestNumber,
@@ -7092,8 +7166,12 @@ export async function registerRoutes(
         ...pickupData,
       });
       const clientSource = String(req.headers["x-xgoo-client"] || "");
+      const bodySource = String((req.body as { source?: string })?.source || "");
+      const storeDrop = lockedHub && isStoreCounterDropIn(req.body, bodySource);
       const source = lockedHub
-        ? "hub_qr"
+        ? storeDrop
+          ? "hub_counter_drop"
+          : "hub_qr"
         : clientSource === "mobile_android" || clientSource === "mobile_ios"
           ? clientSource
           : "customer_portal";
@@ -7134,9 +7212,11 @@ export async function registerRoutes(
           request,
         );
       }
-      void assignPickupJob(request).catch((error) => {
-        console.error("Pickup assign failed:", error);
-      });
+      if (!storeDrop) {
+        void assignPickupJob(request).catch((error) => {
+          console.error("Pickup assign failed:", error);
+        });
+      }
 
       res.json({
         success: true,

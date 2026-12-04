@@ -96,7 +96,7 @@ export default function CustomersPage() {
     queryKey: ["/api/customers"],
     staleTime: 0,
   });
-  // Shipments each customer brought in (set from the shipment page, shipments.booked_by_customer_id).
+  // Shipments linked as From (shipper) and/or To (consignee) on Hub bookings.
   const { data: shipmentCounts } = useQuery<Record<string, number>>({
     queryKey: ["/api/customers/shipment-counts"],
     staleTime: 0,
@@ -595,7 +595,7 @@ export default function CustomersPage() {
                     <TableHead>Contact</TableHead>
                     <TableHead>Location</TableHead>
                     <TableHead>Type</TableHead>
-                    <TableHead title="Shipments this customer brought in">Shipments</TableHead>
+                    <TableHead title="Shipments linked as From (shipper) or To (consignee)">Shipments</TableHead>
                     <TableHead>Lead / Request</TableHead>
                     <TableHead>Payment</TableHead>
                     <TableHead className="w-10"></TableHead>

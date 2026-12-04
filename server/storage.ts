@@ -323,6 +323,8 @@ export function ensureHubBookingColumns() {
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS is_demo boolean DEFAULT false;
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS booked_by_customer_id varchar REFERENCES customers(id) ON DELETE SET NULL;
         CREATE INDEX IF NOT EXISTS idx_shipments_booked_by_customer ON shipments (booked_by_customer_id);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_customer_id varchar REFERENCES customers(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_shipments_receiver_customer ON shipments (receiver_customer_id);
       `);
     })().catch((error) => {
       hubBookingColumnsReady = null;
@@ -656,11 +658,43 @@ export interface IStorage {
     channel?: string | null,
   ): Promise<Shipment>;
   updateShipmentStatus(id: string, status: string): Promise<Shipment | undefined>;
-  /** Sets or clears only the walk-in/business customer link; sender, carrier and amounts stay as they are. */
+  /** Sets or clears the shipper (From) customer link; address fields and amounts stay as they are. */
   setShipmentBookedByCustomer(id: string, customerId: string | null): Promise<Shipment | undefined>;
+  /** Sets or clears the consignee (To) customer link. */
+  setShipmentReceiverCustomer(id: string, customerId: string | null): Promise<Shipment | undefined>;
   findOfficeCustomerByPhone(officeId: string, branchId: string | null | undefined, phone: string): Promise<Customer | undefined>;
-  /** Shipment counts per customer, by the "brought in by" link. */
+  /** Shipment counts per customer across shipper + consignee links. */
   getBookedByCustomerShipmentCounts(officeId: string, branchId?: string | null): Promise<Record<string, number>>;
+  /** Upsert shipper + consignee from shipment party fields and link both IDs. */
+  linkShipmentPartyCustomers(
+    shipmentId: string,
+    officeId: string,
+    branchId: string | null | undefined,
+    parties: {
+      shipper?: {
+        name: string;
+        phone: string;
+        email?: string | null;
+        address?: string | null;
+        city?: string | null;
+        state?: string | null;
+        pincode?: string | null;
+        gstNumber?: string | null;
+        customerType?: "walk_in" | "business";
+      } | null;
+      consignee?: {
+        name: string;
+        phone: string;
+        email?: string | null;
+        address?: string | null;
+        city?: string | null;
+        state?: string | null;
+        pincode?: string | null;
+        gstNumber?: string | null;
+        customerType?: "walk_in" | "business";
+      } | null;
+    },
+  ): Promise<ShipmentWithRelations | undefined>;
   updateShipmentPartnerSync(
     id: string,
     data: {
@@ -1065,7 +1099,11 @@ export class DatabaseStorage implements IStorage {
       .selectDistinct({ customerId: shipments.bookedByCustomerId })
       .from(shipments)
       .where(and(eq(shipments.officeId, officeId), eq(shipments.branchId, branchId), isNotNull(shipments.bookedByCustomerId)));
-    const extraIds = Array.from(new Set([...linked, ...linkedBookedBy]
+    const linkedReceiver = await db
+      .selectDistinct({ customerId: shipments.receiverCustomerId })
+      .from(shipments)
+      .where(and(eq(shipments.officeId, officeId), eq(shipments.branchId, branchId), isNotNull(shipments.receiverCustomerId)));
+    const extraIds = Array.from(new Set([...linked, ...linkedBookedBy, ...linkedReceiver]
       .map((row) => row.customerId)))
       .filter((id): id is string => Boolean(id) && !byBranch.some((row) => row.id === id));
     if (extraIds.length === 0) return byBranch;
@@ -1088,6 +1126,7 @@ export class DatabaseStorage implements IStorage {
       state?: string | null;
       pincode?: string | null;
       gstNumber?: string | null;
+      customerType?: "walk_in" | "business";
     },
   ): Promise<Customer> {
     await ensureCustomerIntakeColumns();
@@ -1099,6 +1138,7 @@ export class DatabaseStorage implements IStorage {
     const existing = branchId
       ? matches.find((row) => row.branchId === branchId) || matches.find((row) => !row.branchId)
       : matches[0];
+    const customerType = data.customerType === "business" ? "business" : "walk_in";
     const patch = {
       name,
       phone,
@@ -1111,12 +1151,16 @@ export class DatabaseStorage implements IStorage {
       ...(branchId ? { branchId } : {}),
     };
     if (existing) {
-      const updated = await this.updateCustomer(existing.id, patch);
+      const typePatch =
+        customerType === "business" && existing.customerType !== "business"
+          ? { customerType: "business" as const }
+          : {};
+      const updated = await this.updateCustomer(existing.id, { ...patch, ...typePatch });
       return updated ?? existing;
     }
     return this.createCustomer({
       officeId,
-      customerType: "walk_in",
+      customerType,
       paymentType: "prepaid",
       ...patch,
     });
@@ -1509,13 +1553,11 @@ export class DatabaseStorage implements IStorage {
       .where(officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId))
       .orderBy(desc(shipments.bookedAt));
 
-    const bookedBy = await this.loadBookedByCustomers(results.map((row) => row.shipments.bookedByCustomerId));
-    return results.map((row) => ({
-      ...row.shipments,
-      customer: row.customers,
-      bookedByCustomer: row.shipments.bookedByCustomerId ? bookedBy.get(row.shipments.bookedByCustomerId) ?? null : null,
-      courierPartner: row.courier_partners,
-    }));
+    const partyMap = await this.loadPartyCustomers(
+      results.map((row) => row.shipments.bookedByCustomerId),
+      results.map((row) => row.shipments.receiverCustomerId),
+    );
+    return results.map((row) => this.mapShipmentWithParties(row, partyMap));
   }
 
   async searchShipments(officeId: string, query: string, branchId?: string | null): Promise<ShipmentWithRelations[]> {
@@ -1542,13 +1584,11 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(shipments.bookedAt))
       .limit(8);
 
-    const bookedBy = await this.loadBookedByCustomers(results.map((row) => row.shipments.bookedByCustomerId));
-    return results.map((row) => ({
-      ...row.shipments,
-      customer: row.customers,
-      bookedByCustomer: row.shipments.bookedByCustomerId ? bookedBy.get(row.shipments.bookedByCustomerId) ?? null : null,
-      courierPartner: row.courier_partners,
-    }));
+    const partyMap = await this.loadPartyCustomers(
+      results.map((row) => row.shipments.bookedByCustomerId),
+      results.map((row) => row.shipments.receiverCustomerId),
+    );
+    return results.map((row) => this.mapShipmentWithParties(row, partyMap));
   }
 
   async searchBookingRequests(officeId: string, query: string, branchId?: string | null): Promise<BookingRequest[]> {
@@ -1585,18 +1625,44 @@ export class DatabaseStorage implements IStorage {
     if (results.length === 0) return undefined;
 
     const row = results[0];
-    const bookedBy = await this.loadBookedByCustomers([row.shipments.bookedByCustomerId]);
+    const partyMap = await this.loadPartyCustomers(
+      [row.shipments.bookedByCustomerId],
+      [row.shipments.receiverCustomerId],
+    );
+    return this.mapShipmentWithParties(row, partyMap);
+  }
+
+  private mapShipmentWithParties(
+    row: {
+      shipments: Shipment;
+      customers: Customer | null;
+      courier_partners: CourierPartner | null;
+    },
+    partyMap: Map<string, Customer>,
+  ): ShipmentWithRelations {
     return {
       ...row.shipments,
       customer: row.customers,
-      bookedByCustomer: row.shipments.bookedByCustomerId ? bookedBy.get(row.shipments.bookedByCustomerId) ?? null : null,
+      bookedByCustomer: row.shipments.bookedByCustomerId
+        ? partyMap.get(row.shipments.bookedByCustomerId) ?? null
+        : null,
+      receiverCustomer: row.shipments.receiverCustomerId
+        ? partyMap.get(row.shipments.receiverCustomerId) ?? null
+        : null,
       courierPartner: row.courier_partners,
     };
   }
 
-  /** Batch-load the "brought in by" customers for a set of shipments. */
-  private async loadBookedByCustomers(ids: Array<string | null | undefined>): Promise<Map<string, Customer>> {
-    const unique = Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
+  /** Batch-load shipper + consignee customer rows. */
+  private async loadPartyCustomers(
+    shipperIds: Array<string | null | undefined>,
+    consigneeIds: Array<string | null | undefined>,
+  ): Promise<Map<string, Customer>> {
+    const unique = Array.from(
+      new Set(
+        [...shipperIds, ...consigneeIds].filter((id): id is string => Boolean(id)),
+      ),
+    );
     const map = new Map<string, Customer>();
     if (unique.length === 0) return map;
     const rows = await db.select().from(customers).where(inArray(customers.id, unique));
@@ -1614,22 +1680,82 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
+  async setShipmentReceiverCustomer(id: string, customerId: string | null): Promise<Shipment | undefined> {
+    await ensureHubBookingColumns();
+    const [updated] = await db
+      .update(shipments)
+      .set({ receiverCustomerId: customerId, updatedAt: new Date() })
+      .where(eq(shipments.id, id))
+      .returning();
+    return updated;
+  }
+
+  async linkShipmentPartyCustomers(
+    shipmentId: string,
+    officeId: string,
+    branchId: string | null | undefined,
+    parties: {
+      shipper?: {
+        name: string;
+        phone: string;
+        email?: string | null;
+        address?: string | null;
+        city?: string | null;
+        state?: string | null;
+        pincode?: string | null;
+        gstNumber?: string | null;
+        customerType?: "walk_in" | "business";
+      } | null;
+      consignee?: {
+        name: string;
+        phone: string;
+        email?: string | null;
+        address?: string | null;
+        city?: string | null;
+        state?: string | null;
+        pincode?: string | null;
+        gstNumber?: string | null;
+        customerType?: "walk_in" | "business";
+      } | null;
+    },
+  ): Promise<ShipmentWithRelations | undefined> {
+    await ensureHubBookingColumns();
+    const patch: Partial<InsertShipment> = { updatedAt: new Date() };
+    if (parties.shipper?.name?.trim() && parties.shipper.phone) {
+      const shipper = await this.upsertOfficeCustomer(officeId, branchId, parties.shipper);
+      patch.bookedByCustomerId = shipper.id;
+      patch.customerId = shipper.id;
+    }
+    if (parties.consignee?.name?.trim() && parties.consignee.phone) {
+      const consignee = await this.upsertOfficeCustomer(officeId, branchId, parties.consignee);
+      patch.receiverCustomerId = consignee.id;
+    }
+    if (Object.keys(patch).length > 1) {
+      await db.update(shipments).set(patch).where(eq(shipments.id, shipmentId));
+    }
+    return this.getShipment(shipmentId);
+  }
+
   async getBookedByCustomerShipmentCounts(officeId: string, branchId?: string | null): Promise<Record<string, number>> {
     await ensureHubBookingColumns();
     if (branchId === null) return {};
-    const rows = await db
-      .select({ customerId: shipments.bookedByCustomerId, total: count() })
-      .from(shipments)
-      .where(
-        and(
-          officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId),
-          isNotNull(shipments.bookedByCustomerId),
-        ),
-      )
-      .groupBy(shipments.bookedByCustomerId);
+    const scope = officeAndStore(shipments.officeId, officeId, shipments.branchId, branchId);
+    const [shipperRows, consigneeRows] = await Promise.all([
+      db
+        .select({ customerId: shipments.bookedByCustomerId, total: count() })
+        .from(shipments)
+        .where(and(scope, isNotNull(shipments.bookedByCustomerId)))
+        .groupBy(shipments.bookedByCustomerId),
+      db
+        .select({ customerId: shipments.receiverCustomerId, total: count() })
+        .from(shipments)
+        .where(and(scope, isNotNull(shipments.receiverCustomerId)))
+        .groupBy(shipments.receiverCustomerId),
+    ]);
     const out: Record<string, number> = {};
-    for (const row of rows) {
-      if (row.customerId) out[row.customerId] = Number(row.total) || 0;
+    for (const row of [...shipperRows, ...consigneeRows]) {
+      if (!row.customerId) continue;
+      out[row.customerId] = (out[row.customerId] || 0) + (Number(row.total) || 0);
     }
     return out;
   }

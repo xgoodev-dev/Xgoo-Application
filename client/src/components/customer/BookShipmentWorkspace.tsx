@@ -30,9 +30,17 @@ export type SavedMapAddress = {
   isDefault?: boolean;
 };
 
-const STEPS: { id: BookFlowStep; label: string }[] = [
-  { id: "pickup", label: "Pickup" },
-  { id: "destination", label: "Drop" },
+export const DEFAULT_BOOK_FLOW_STEPS: { id: BookFlowStep; label: string }[] = [
+  { id: "pickup", label: "From" },
+  { id: "destination", label: "To" },
+  { id: "details", label: "Details" },
+  { id: "package", label: "Package" },
+  { id: "review", label: "Confirm" },
+];
+
+/** In-store counter drop-in: skip doorstep pickup map. */
+export const STORE_DROP_BOOK_FLOW_STEPS: { id: BookFlowStep; label: string }[] = [
+  { id: "destination", label: "To" },
   { id: "details", label: "Details" },
   { id: "package", label: "Package" },
   { id: "review", label: "Confirm" },
@@ -64,6 +72,8 @@ type BookShipmentWorkspaceProps = {
   savedPickup?: SavedMapAddress[];
   savedDestination?: SavedMapAddress[];
   onSelectSaved?: (item: SavedMapAddress, pin: ActivePin) => void;
+  /** Override step rail (e.g. store drop-in omits pickup). */
+  flowSteps?: { id: BookFlowStep; label: string }[];
 };
 
 function useIsDesktopLayout() {
@@ -110,6 +120,7 @@ export function BookShipmentWorkspace({
   savedPickup = [],
   savedDestination = [],
   onSelectSaved,
+  flowSteps = DEFAULT_BOOK_FLOW_STEPS,
 }: BookShipmentWorkspaceProps) {
   const activePin: ActivePin = step === "destination" ? "destination" : "pickup";
   const [query, setQuery] = useState("");
@@ -120,7 +131,7 @@ export function BookShipmentWorkspace({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mapStep = step === "pickup" || step === "destination";
-  const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const stepIndex = Math.max(0, flowSteps.findIndex((s) => s.id === step));
 
   useEffect(() => {
     setQuery("");
@@ -226,10 +237,10 @@ export function BookShipmentWorkspace({
       />
       <div className="pointer-events-none absolute left-2 top-2 z-[500] flex gap-1.5">
         <span className="rounded-md bg-white/95 px-2 py-1 text-[10px] font-medium text-zinc-700 shadow-sm ring-1 ring-zinc-200">
-          <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#FF4907]" /> Pickup
+          <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#FF4907]" /> From
         </span>
         <span className="rounded-md bg-white/95 px-2 py-1 text-[10px] font-medium text-zinc-700 shadow-sm ring-1 ring-zinc-200">
-          <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-green-600" /> Drop
+          <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-green-600" /> To
         </span>
       </div>
     </div>
@@ -261,15 +272,15 @@ export function BookShipmentWorkspace({
                 </p>
               ) : null}
               <p className="mt-0.5 text-xs text-zinc-500">
-                Step {stepIndex + 1} of {STEPS.length} — {STEPS[stepIndex]?.label}
+                Step {stepIndex + 1} of {flowSteps.length} — {flowSteps[stepIndex]?.label}
               </p>
             </div>
 
             <ol
-              className={cn("grid gap-1", STEPS.length <= 4 ? "grid-cols-4" : "grid-cols-5")}
+              className={cn("grid gap-1", flowSteps.length <= 4 ? "grid-cols-4" : "grid-cols-5")}
               aria-label="Booking steps"
             >
-              {STEPS.map((s, i) => {
+              {flowSteps.map((s, i) => {
                 const done = i < stepIndex;
                 const active = s.id === step;
                 return (
@@ -333,10 +344,10 @@ export function BookShipmentWorkspace({
                         onFocus={() => setShowSuggestions(true)}
                         placeholder={
                           step === "pickup"
-                            ? "Search pickup address…"
+                            ? "Search From / pickup address…"
                             : scope === "international"
-                              ? "Search destination worldwide…"
-                              : "Search destination…"
+                              ? "Search To address worldwide…"
+                              : "Search To / destination address…"
                         }
                         className="h-10 rounded-xl border-zinc-200 bg-zinc-50 pl-9"
                         data-testid="input-map-address-search"
@@ -413,10 +424,10 @@ export function BookShipmentWorkspace({
             {!mapStep && (
               <div className="flex items-center gap-2 rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#FF4907]" />
-                <span className="min-w-0 truncate font-medium text-zinc-800">{shortLabel(pickup, "Pickup")}</span>
+                <span className="min-w-0 truncate font-medium text-zinc-800">{shortLabel(pickup, "From")}</span>
                 <span className="text-zinc-300">→</span>
                 <span className="min-w-0 truncate font-medium text-zinc-800">
-                  {shortLabel(destination, "Destination")}
+                  {shortLabel(destination, "To")}
                 </span>
               </div>
             )}
@@ -432,7 +443,7 @@ export function BookShipmentWorkspace({
                   )}
                 >
                   <p className="font-semibold text-zinc-900">
-                    {step === "pickup" ? "Pickup set" : "Drop set"}
+                    {step === "pickup" ? "From address set" : "To address set"}
                   </p>
                   <p className="mt-0.5 line-clamp-2">{activePoint.label}</p>
                   <p className="mt-1 text-[11px] text-zinc-400">Confirm the address details below.</p>
@@ -440,8 +451,8 @@ export function BookShipmentWorkspace({
               ) : (
                 <p className="mb-3 text-xs text-zinc-500">
                   {step === "pickup"
-                    ? "Search an address or use current location to set pickup."
-                    : "Search an address to set drop."}
+                    ? "Search an address or use current location for the From / pickup address."
+                    : "Search an address for where this parcel is going (To)."}
                 </p>
               )
             ) : null}

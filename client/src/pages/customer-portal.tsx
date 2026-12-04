@@ -109,6 +109,8 @@ import {
 } from "@/components/customer/TrackingLoadsWorkspace";
 import {
   BookShipmentWorkspace,
+  DEFAULT_BOOK_FLOW_STEPS,
+  STORE_DROP_BOOK_FLOW_STEPS,
   type SavedMapAddress,
   type AddressScope,
   type BookFlowStep,
@@ -127,6 +129,18 @@ import { triggerGoogleSignIn } from "@/lib/google-auth";
 import { CUSTOMER_GOOGLE_OAUTH_KEY } from "@/lib/customer-google-oauth";
 import { cn } from "@/lib/utils";
 
+type HubCounterInfo = {
+  id: string;
+  name: string;
+  city?: string | null;
+  state?: string | null;
+  address?: string | null;
+  pincode?: string | null;
+  phone?: string | null;
+  lat?: string | null;
+  lng?: string | null;
+};
+
 interface OfficeInfo {
   id: string;
   name: string;
@@ -134,12 +148,265 @@ interface OfficeInfo {
   state?: string;
   phone?: string;
   email?: string;
-  hub?: {
-    id: string;
-    name: string;
-    city?: string | null;
-    address?: string | null;
-  } | null;
+  hub?: HubCounterInfo | null;
+}
+
+type HubCollectionMode = "doorstep_pickup" | "store_drop";
+
+/** Counter QR: verify the sender’s phone with WhatsApp OTP before booking continues. */
+function HubCounterSenderGate({
+  slug,
+  hubLabel,
+  onVerified,
+  onBack,
+}: {
+  slug: string;
+  hubLabel: string;
+  onVerified: (user: CustomerUserInfo, token: string, meta: { accountKind: "individual" | "business"; displayName: string }) => void;
+  onBack?: () => void;
+}) {
+  const { toast } = useToast();
+  const [accountKind, setAccountKind] = useState<"individual" | "business">("individual");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpPurpose, setOtpPurpose] = useState<"login" | "register" | null>(null);
+  const [otpSending, setOtpSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+
+  const phoneDigits = phone.replace(/\D/g, "").slice(-10);
+  const phoneOk = phoneDigits.length === 10;
+  const nameOk = name.trim().length > 0;
+
+  async function handleSendOtp() {
+    if (!nameOk) {
+      toast({ title: "Name needed", description: "Enter who is sending this parcel.", variant: "destructive" });
+      return;
+    }
+    if (!phoneOk) {
+      toast({ title: "Valid phone needed", description: "Enter a 10-digit mobile number.", variant: "destructive" });
+      return;
+    }
+    setOtpSending(true);
+    try {
+      try {
+        const loginResult = await sendCustomerOtpRequest(slug, phoneDigits, "login");
+        setOtpPurpose("login");
+        toast({
+          title: "OTP sent on WhatsApp",
+          description: loginResult.debugOtp
+            ? `Use ${loginResult.debugOtp} (test mode).`
+            : "Enter the code we sent to continue.",
+        });
+      } catch {
+        const registerResult = await sendCustomerOtpRequest(slug, phoneDigits, "register");
+        setOtpPurpose("register");
+        toast({
+          title: "OTP sent on WhatsApp",
+          description: registerResult.debugOtp
+            ? `Use ${registerResult.debugOtp} to create your account (test mode).`
+            : "Enter the code we sent to create your account.",
+        });
+      }
+    } catch (err: unknown) {
+      toast({
+        title: "Could not send OTP",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setOtpSending(false);
+    }
+  }
+
+  async function handleVerify() {
+    if (!otpPurpose) {
+      toast({ title: "Send OTP first", description: "We’ll WhatsApp a code to this number.", variant: "destructive" });
+      return;
+    }
+    if (!otp.trim()) {
+      toast({ title: "OTP required", description: "Enter the code from WhatsApp.", variant: "destructive" });
+      return;
+    }
+    setVerifying(true);
+    try {
+      const displayName = name.trim();
+      if (otpPurpose === "login") {
+        const res = await fetch(`/api/public/office/${slug}/customer/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: phoneDigits,
+            otp: otp.trim(),
+            // Counter OTP uses Go login. Business vs individual is captured for the booking only.
+            accountType: "individual",
+          }),
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.message || "Could not verify OTP");
+        // Counter QR always keeps Go session params — Pro `account=pro` would force-logout OTP users.
+        persistCustomerModule("individual");
+        onVerified(result.user, result.token, { accountKind, displayName });
+        toast({ title: "Number verified", description: `Welcome back, ${result.user.name}.` });
+        return;
+      }
+
+      const res = await fetch(`/api/public/office/${slug}/customer/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: displayName,
+          phone: phoneDigits,
+          otp: otp.trim(),
+          accountType: "individual",
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.message || "Could not create account");
+      persistCustomerModule("individual");
+      onVerified(result.user, result.token, { accountKind, displayName });
+      toast({
+        title: "Account created",
+        description:
+          accountKind === "business"
+            ? "Your number is verified. Continue booking — Hub can link you as a business customer."
+            : `Welcome, ${result.user.name}. Continue your booking.`,
+      });
+    } catch (err: unknown) {
+      toast({
+        title: "Verification failed",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  return (
+    <div
+      className="mx-auto w-full max-w-lg space-y-5 px-4 py-6"
+      data-testid="hub-sender-verify-gate"
+    >
+      <div>
+        {onBack ? (
+          <button
+            type="button"
+            onClick={onBack}
+            className="mb-2 inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-800"
+            data-testid="button-sender-gate-back"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" /> Back
+          </button>
+        ) : null}
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#FF4907]">Who is sending</p>
+        <h1 className="mt-1 text-xl font-bold tracking-tight text-zinc-900">
+          Verify your number at {hubLabel}
+        </h1>
+        <p className="mt-1.5 text-sm text-zinc-600">
+          We’ll create or open your XGoo account with a WhatsApp OTP so this booking stays with you.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1">
+        {([
+          { id: "individual" as const, label: "Individual", icon: User },
+          { id: "business" as const, label: "Business", icon: Building2 },
+        ]).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setAccountKind(tab.id)}
+            className={cn(
+              "flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold",
+              accountKind === tab.id ? "bg-white text-[#FF4907] shadow-sm" : "text-zinc-500",
+            )}
+            data-testid={`button-sender-kind-${tab.id}`}
+          >
+            <tab.icon className="h-3.5 w-3.5" />
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium text-zinc-800" htmlFor="hub-sender-name">
+            {accountKind === "business" ? "Business / contact name" : "Your name"}
+          </label>
+          <Input
+            id="hub-sender-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={accountKind === "business" ? "Business or contact name" : "Full name"}
+            className="rounded-xl"
+            data-testid="input-hub-sender-name"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium text-zinc-800" htmlFor="hub-sender-phone">
+            Mobile number
+          </label>
+          <Input
+            id="hub-sender-phone"
+            inputMode="tel"
+            value={phone}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              setOtpPurpose(null);
+              setOtp("");
+            }}
+            placeholder="10-digit mobile"
+            className="rounded-xl"
+            data-testid="input-hub-sender-phone"
+          />
+        </div>
+
+        {otpPurpose ? (
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium text-zinc-800" htmlFor="hub-sender-otp">
+              WhatsApp OTP
+            </label>
+            <Input
+              id="hub-sender-otp"
+              inputMode="numeric"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="6-digit code"
+              className="rounded-xl tracking-widest"
+              data-testid="input-hub-sender-otp"
+            />
+          </div>
+        ) : null}
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button
+            type="button"
+            variant={otpPurpose ? "outline" : "default"}
+            className="rounded-xl"
+            disabled={otpSending || verifying || !nameOk || !phoneOk}
+            onClick={() => void handleSendOtp()}
+            data-testid="button-hub-sender-send-otp"
+          >
+            {otpSending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            {otpPurpose ? "Resend OTP" : "Send WhatsApp OTP"}
+          </Button>
+          {otpPurpose ? (
+            <Button
+              type="button"
+              className="rounded-xl bg-[#FF4907] hover:bg-[#FF4907]/90"
+              disabled={verifying || otp.trim().length < 4}
+              onClick={() => void handleVerify()}
+              data-testid="button-hub-sender-verify-otp"
+            >
+              {verifying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Verify & continue
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 interface PartnerInfo {
@@ -1370,6 +1637,8 @@ function BookingTab({
   user,
   hubName,
   hubBranchId,
+  hub,
+  onAuthenticated,
   onGuestBookingSaved,
   fillViewport = true,
 }: {
@@ -1380,10 +1649,13 @@ function BookingTab({
   user?: CustomerUserInfo;
   hubName?: string | null;
   hubBranchId?: string | null;
+  hub?: HubCounterInfo | null;
+  onAuthenticated?: (user: CustomerUserInfo, token: string) => void;
   onGuestBookingSaved?: () => void;
   fillViewport?: boolean;
 }) {
-  const isGuest = !!(guestMode && !token);
+  const isGuest = !token;
+  const lockedHub = Boolean(hubBranchId);
   const { toast } = useToast();
   const { data: savedAddresses = [] } = useSavedAddresses(token);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1395,6 +1667,14 @@ function BookingTab({
     if (typeof window === "undefined") return false;
     return new URLSearchParams(window.location.search).get("from") === "whatsapp";
   });
+  const [collectionMode, setCollectionMode] = useState<HubCollectionMode | null>(() =>
+    lockedHub ? null : "doorstep_pickup",
+  );
+  const [senderAccountKind, setSenderAccountKind] = useState<"individual" | "business">(
+    user?.accountType === "business" ? "business" : "individual",
+  );
+  const needsSenderVerify = lockedHub && !token;
+  const isStoreDrop = collectionMode === "store_drop";
   const [pickupPoint, setPickupPoint] = useState<ShipmentMapPoint | null>(() => {
     if (user?.defaultPickupLat && user?.defaultPickupLng) {
       const lat = parseFloat(user.defaultPickupLat);
@@ -1529,6 +1809,57 @@ function BookingTab({
     form.setValue("senderCity", point.city || "", { shouldValidate: true });
     form.setValue("senderState", point.state || "", { shouldValidate: true });
     form.setValue("senderPincode", point.pincode || "", { shouldValidate: true });
+  }
+
+  function applyStoreAsPickup(store: HubCounterInfo) {
+    const lat = store.lat != null && store.lat !== "" ? parseFloat(String(store.lat)) : NaN;
+    const lng = store.lng != null && store.lng !== "" ? parseFloat(String(store.lng)) : NaN;
+    const address = (store.address || "").trim() || store.name;
+    applyPickupPoint({
+      lat: Number.isFinite(lat) ? lat : 0,
+      lng: Number.isFinite(lng) ? lng : 0,
+      label: `${store.name} (in-store drop-in)`,
+      address,
+      city: store.city || undefined,
+      state: store.state || undefined,
+      pincode: store.pincode || undefined,
+    });
+  }
+
+  function chooseCollectionMode(mode: HubCollectionMode) {
+    setCollectionMode(mode);
+    setReturnToReview(false);
+    setDestinationPoint(null);
+    if (mode === "store_drop") {
+      const store: HubCounterInfo = hub || {
+        id: hubBranchId || "",
+        name: hubName || "This store",
+      };
+      applyStoreAsPickup(store);
+      setBookStep("destination");
+      return;
+    }
+    setPickupPoint(null);
+    form.setValue("senderAddress", user?.address || "");
+    form.setValue("senderCity", user?.city || "");
+    form.setValue("senderState", user?.state || "");
+    form.setValue("senderPincode", user?.pincode || "");
+    if (user?.defaultPickupLat && user?.defaultPickupLng) {
+      const lat = parseFloat(user.defaultPickupLat);
+      const lng = parseFloat(user.defaultPickupLng);
+      if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+        applyPickupPoint({
+          lat,
+          lng,
+          label: user.address || "Saved pickup location",
+          address: user.address || undefined,
+          city: user.city || undefined,
+          state: user.state || undefined,
+          pincode: user.pincode || undefined,
+        });
+      }
+    }
+    setBookStep("pickup");
   }
 
   function applyDestinationPoint(point: ShipmentMapPoint) {
@@ -1956,7 +2287,7 @@ function BookingTab({
 
     const data = form.getValues();
 
-    if (!pickupPoint) {
+    if (!isStoreDrop && !pickupPoint) {
       toast({
         title: "Pickup location needed",
         description: "Search or drop a pickup pin on the map.",
@@ -1965,10 +2296,10 @@ function BookingTab({
       setBookStep("pickup");
       return;
     }
-    if (!destinationPoint) {
+      if (!destinationPoint) {
       toast({
-        title: "Destination needed",
-        description: "Search or drop a destination pin on the map.",
+        title: "To address needed",
+        description: "Search or place a pin for where this parcel is going.",
         variant: "destructive",
       });
       setBookStep("destination");
@@ -1976,6 +2307,9 @@ function BookingTab({
     }
     setIsSubmitting(true);
     try {
+      const storePickupName = isStoreDrop
+        ? `${hub?.name || hubName || "Store"} (in-store drop-in)`
+        : pickupLocation?.name || null;
       const payload = {
         ...data,
         shipmentType: addressScope,
@@ -1988,16 +2322,28 @@ function BookingTab({
             ? null
             : data.courierPreference,
         packagePhotoUrls: packagePhotos.length > 0 ? packagePhotos : undefined,
-        pickupLat: pickupLocation?.lat?.toString() || null,
-        pickupLng: pickupLocation?.lng?.toString() || null,
-        pickupLocationName: pickupLocation?.name || null,
-        pickupDate: data.pickupDate,
-        pickupTimeSlot: data.pickupTimeSlot,
+        pickupLat:
+          isStoreDrop && pickupLocation && (pickupLocation.lat !== 0 || pickupLocation.lng !== 0)
+            ? pickupLocation.lat.toString()
+            : isStoreDrop
+              ? null
+              : pickupLocation?.lat?.toString() || null,
+        pickupLng:
+          isStoreDrop && pickupLocation && (pickupLocation.lat !== 0 || pickupLocation.lng !== 0)
+            ? pickupLocation.lng.toString()
+            : isStoreDrop
+              ? null
+              : pickupLocation?.lng?.toString() || null,
+        pickupLocationName: storePickupName,
+        pickupDate: isStoreDrop ? todayStr : data.pickupDate,
+        pickupTimeSlot: isStoreDrop ? null : data.pickupTimeSlot,
         referralCode: getStoredReferralCode(),
         hubBranchId:
           hubBranchId ||
           resolveHubId(typeof window === "undefined" ? "" : window.location.search) ||
           undefined,
+        collectionMode: isStoreDrop ? "store_drop" : lockedHub ? "doorstep_pickup" : undefined,
+        source: isStoreDrop ? "hub_counter_drop" : undefined,
       };
       if (isGuest) {
         const res = await fetch(`/api/public/office/${slug}/booking-request`, {
@@ -2033,7 +2379,7 @@ function BookingTab({
       const result = await res.json();
       if (!res.ok) throw new Error(formatApiError(result));
       if (!isGuest && token) {
-        if (pickupLocation) {
+        if (!isStoreDrop && pickupLocation && (pickupLocation.lat !== 0 || pickupLocation.lng !== 0)) {
           await fetch("/api/customer/me", {
             method: "PATCH",
             headers: { "Content-Type": "application/json", "x-customer-token": token },
@@ -2043,7 +2389,7 @@ function BookingTab({
             }),
           });
         }
-        if (saveSenderAddress) {
+        if (!isStoreDrop && saveSenderAddress) {
           await saveAddressFromBooking(token, {
             label: suggestAddressLabel({
               city: data.senderCity,
@@ -2176,9 +2522,11 @@ function BookingTab({
   }
 
 
-  const STEP_ORDER: BookFlowStep[] = ["pickup", "destination", "details", "package", "review"];
+  const flowSteps = isStoreDrop ? STORE_DROP_BOOK_FLOW_STEPS : DEFAULT_BOOK_FLOW_STEPS;
+  const STEP_ORDER = flowSteps.map((s) => s.id);
 
   function editFromReview(step: BookFlowStep) {
+    if (isStoreDrop && step === "pickup") return;
     setReturnToReview(true);
     setBookStep(step);
   }
@@ -2213,8 +2561,8 @@ function BookingTab({
     if (bookStep === "destination") {
       if (!destinationPoint) {
         toast({
-          title: "Set destination",
-          description: "Search or tap the map to place the drop pin.",
+          title: "Set To address",
+          description: "Search or tap the map for where this parcel is going.",
           variant: "destructive",
         });
         return;
@@ -2222,7 +2570,7 @@ function BookingTab({
       const ok = await form.trigger(["receiverAddress", "receiverCity", "receiverState", "receiverPincode"]);
       if (!ok) {
         toast({
-          title: "Complete delivery address",
+          title: "Complete To address",
           description: "Fill in the destination address details below.",
           variant: "destructive",
         });
@@ -2237,16 +2585,18 @@ function BookingTab({
       return;
     }
     if (bookStep === "details") {
-      const ok = await form.trigger([
-        "pickupDate",
-        "pickupTimeSlot",
+      const fields: Array<keyof z.infer<typeof bookingSchema>> = [
         "senderName",
         "senderPhone",
         "senderAddress",
         "receiverName",
         "receiverPhone",
         "receiverAddress",
-      ]);
+      ];
+      if (!isStoreDrop) {
+        fields.unshift("pickupDate", "pickupTimeSlot");
+      }
+      const ok = await form.trigger(fields);
       if (!ok) return;
       if (returnToReview) {
         setReturnToReview(false);
@@ -2285,7 +2635,84 @@ function BookingTab({
       return;
     }
     const i = STEP_ORDER.indexOf(bookStep);
-    if (i > 0) setBookStep(STEP_ORDER[i - 1]);
+    if (i > 0) {
+      setBookStep(STEP_ORDER[i - 1]);
+      return;
+    }
+    if (lockedHub) {
+      setCollectionMode(null);
+    }
+  }
+
+  if (lockedHub && !collectionMode) {
+    const storeLabel = hub?.name || hubName || "this store";
+    return (
+      <div
+        className={cn("mx-auto w-full max-w-lg space-y-5 px-4 py-6", fillViewport && "h-full")}
+        data-testid="hub-collection-mode-choice"
+      >
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#FF4907]">Counter QR</p>
+          <h1 className="mt-1 text-xl font-bold tracking-tight text-zinc-900">
+            How are you sending from {storeLabel}?
+          </h1>
+          <p className="mt-1.5 text-sm text-zinc-600">
+            You scanned this store’s QR, so you’re here with us. Choose drop-in at the counter or a doorstep pickup.
+          </p>
+        </div>
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => chooseCollectionMode("store_drop")}
+            className="flex w-full items-start gap-3 rounded-2xl border border-[#FF4907]/30 bg-[#FFF7F3] px-4 py-4 text-left transition-colors hover:border-[#FF4907]/50 hover:bg-[#FF4907]/10"
+            data-testid="button-collection-store-drop"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF4907] text-white">
+              <Building2 className="h-5 w-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-zinc-900">In-store drop-in</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-zinc-600">
+                Hand the parcel to staff here. Skip the pickup map — verify your number, then set the To address and package details.
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => chooseCollectionMode("doorstep_pickup")}
+            className="flex w-full items-start gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-4 text-left transition-colors hover:border-zinc-300 hover:bg-zinc-50"
+            data-testid="button-collection-doorstep-pickup"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white">
+              <Truck className="h-5 w-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-zinc-900">Doorstep pickup</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-zinc-600">
+                We’ll collect from your address. You’ll set the From address on the map and choose a time slot.
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (needsSenderVerify && collectionMode) {
+    return (
+      <HubCounterSenderGate
+        slug={slug}
+        hubLabel={hub?.name || hubName || "this store"}
+        onBack={() => setCollectionMode(null)}
+        onVerified={(verifiedUser, verifiedToken, meta) => {
+          setSenderAccountKind(meta.accountKind);
+          form.setValue("senderName", meta.displayName || verifiedUser.name || "");
+          form.setValue("senderPhone", verifiedUser.phone || "");
+          if (verifiedUser.email) form.setValue("senderEmail", verifiedUser.email);
+          onAuthenticated?.(verifiedUser, verifiedToken);
+        }}
+      />
+    );
   }
 
   return (
@@ -2306,16 +2733,20 @@ function BookingTab({
 
         <BookShipmentWorkspace
           fillViewport={fillViewport}
+          flowSteps={flowSteps}
           title={hubName ? `Book at ${hubName}` : hubBranchId ? "Book at this Hub" : "Book a shipment"}
           subtitle={
-            hubName
-              ? `This booking stays with ${hubName}.`
-              : hubBranchId
-                ? "This booking stays with the Hub you scanned."
-                : undefined
+            isStoreDrop
+              ? `In-store drop-in at ${hubName || hub?.name || "this store"}`
+              : hubName
+                ? `This booking stays with ${hubName}.`
+                : hubBranchId
+                  ? "This booking stays with the Hub you scanned."
+                  : undefined
           }
           step={bookStep}
           onStepChange={(s) => {
+            if (isStoreDrop && s === "pickup") return;
             if (bookStep === "review" && s !== "review") setReturnToReview(true);
             if (s === "review") setReturnToReview(false);
             setBookStep(s);
@@ -2339,7 +2770,7 @@ function BookingTab({
           continueDisabled={
             (bookStep === "pickup" && !pickupPoint) || (bookStep === "destination" && !destinationPoint)
           }
-          savedPickup={toSavedMapAddresses(savedAddresses, "sender")}
+          savedPickup={isStoreDrop ? [] : toSavedMapAddresses(savedAddresses, "sender")}
           savedDestination={toSavedMapAddresses(savedAddresses, "receiver")}
           onSelectSaved={(item, pin) =>
             applySavedAddress(pin === "pickup" ? "sender" : "receiver", {
@@ -2354,6 +2785,21 @@ function BookingTab({
             })
           }
         >
+          {lockedHub ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+              <span>
+                {isStoreDrop ? "Dropping in at the counter" : "Doorstep pickup"}
+              </span>
+              <button
+                type="button"
+                className="font-medium text-[#FF4907] underline-offset-2 hover:underline"
+                onClick={() => setCollectionMode(null)}
+                data-testid="button-change-collection-mode"
+              >
+                Change
+              </button>
+            </div>
+          ) : null}
           {bookStep === "pickup" && pickupPoint && (
             <div className="space-y-3">
               <FormField control={form.control} name="senderAddress" render={({ field }) => (
@@ -2529,41 +2975,48 @@ function BookingTab({
 
           {bookStep === "details" && (
             <div className="space-y-5">
-              <section className="space-y-3">
-                <h3 className="text-sm font-semibold text-zinc-900">When to pick up</h3>
-                <div className="grid gap-3 grid-cols-2">
-                  <FormField control={form.control} name="pickupDate" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Date *</FormLabel>
-                      <FormControl>
-                        <Input {...field} type="date" min={new Date().toISOString().split("T")[0]} className="rounded-xl" data-testid="input-pickup-date" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                  <FormField control={form.control} name="pickupTimeSlot" render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Slot *</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value || pickupSlots[0]?.value}>
+              {!isStoreDrop ? (
+                <section className="space-y-3">
+                  <h3 className="text-sm font-semibold text-zinc-900">When to pick up</h3>
+                  <div className="grid gap-3 grid-cols-2">
+                    <FormField control={form.control} name="pickupDate" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Date *</FormLabel>
                         <FormControl>
-                          <SelectTrigger className="rounded-xl" data-testid="select-pickup-time"><SelectValue /></SelectTrigger>
+                          <Input {...field} type="date" min={new Date().toISOString().split("T")[0]} className="rounded-xl" data-testid="input-pickup-date" />
                         </FormControl>
-                        <SelectContent>
-                          {(pickupSlots.length ? pickupSlots : FALLBACK_PICKUP_SLOTS).map((slot) => (
-                            <SelectItem key={slot.value} value={slot.value}>{slot.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )} />
-                </div>
-                {pickupSettings.cutoffNote ? (
-                  <div className="rounded-xl border border-[#FF4907]/20 bg-[#FFF7F3] px-3.5 py-3 text-sm text-zinc-700 leading-relaxed">
-                    {pickupSettings.cutoffNote}
+                        <FormMessage />
+                      </FormItem>
+                    )} />
+                    <FormField control={form.control} name="pickupTimeSlot" render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Slot *</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || pickupSlots[0]?.value}>
+                          <FormControl>
+                            <SelectTrigger className="rounded-xl" data-testid="select-pickup-time"><SelectValue /></SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {(pickupSlots.length ? pickupSlots : FALLBACK_PICKUP_SLOTS).map((slot) => (
+                              <SelectItem key={slot.value} value={slot.value}>{slot.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )} />
                   </div>
-                ) : null}
-              </section>
+                  {pickupSettings.cutoffNote ? (
+                    <div className="rounded-xl border border-[#FF4907]/20 bg-[#FFF7F3] px-3.5 py-3 text-sm text-zinc-700 leading-relaxed">
+                      {pickupSettings.cutoffNote}
+                    </div>
+                  ) : null}
+                </section>
+              ) : (
+                <div className="rounded-xl border border-[#FF4907]/20 bg-[#FFF7F3] px-3.5 py-3 text-sm text-zinc-700">
+                  In-store drop-in at <span className="font-semibold text-zinc-900">{hub?.name || hubName || "this store"}</span>
+                  — no doorstep pickup slot needed. Hand the parcel to staff when you’re ready.
+                </div>
+              )}
 
               <section
                 className="overflow-hidden rounded-2xl border border-[#FF4907]/25 bg-[#FFF7F3]"
@@ -2575,10 +3028,28 @@ function BookingTab({
                   </span>
                   <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-semibold text-zinc-900">Sender</h3>
-                    <p className="text-[11px] text-zinc-500">Who is sending the parcel</p>
+                    <p className="text-[11px] text-zinc-500">
+                      Who is sending the parcel
+                      {lockedHub
+                        ? ` · ${senderAccountKind === "business" ? "Business" : "Individual"}`
+                        : ""}
+                    </p>
                   </div>
                 </div>
                 <div className="space-y-3 px-3.5 py-3.5">
+                  {isStoreDrop ? (
+                    <div
+                      className="w-full rounded-xl border border-[#FF4907]/20 bg-white px-3 py-2.5 text-left"
+                      data-testid="store-drop-address"
+                    >
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-[#FF4907]/80">
+                        Drop-in store
+                      </p>
+                      <p className="mt-0.5 text-sm text-zinc-800 whitespace-pre-wrap break-words">
+                        {[form.watch("senderAddress"), [form.watch("senderCity"), form.watch("senderState"), form.watch("senderPincode")].filter(Boolean).join(", ")].filter(Boolean).join("\n") || hub?.name || "This store"}
+                      </p>
+                    </div>
+                  ) : (
                   <button
                     type="button"
                     onClick={() => setBookStep("pickup")}
@@ -2595,6 +3066,7 @@ function BookingTab({
                       <span className="shrink-0 text-xs font-medium text-[#FF4907]">Edit</span>
                     </div>
                   </button>
+                  )}
                   <div className="grid gap-3 grid-cols-2">
                     <FormField control={form.control} name="senderName" render={({ field }) => (
                       <FormItem>
@@ -2618,7 +3090,7 @@ function BookingTab({
                       <FormMessage />
                     </FormItem>
                   )} />
-                  {!isGuest && token && (
+                  {!isGuest && token && !isStoreDrop && (
                     <label className="flex items-center gap-2 text-sm cursor-pointer">
                       <Checkbox checked={saveSenderAddress} onCheckedChange={(v) => setSaveSenderAddress(!!v)} />
                       Save sender for next time
@@ -2852,7 +3324,7 @@ function BookingTab({
               title: string;
               badge: string;
               badgeClass: string;
-              onEdit: () => void;
+              onEdit?: () => void;
               children: ReactNode;
               testId: string;
             }) => (
@@ -2870,14 +3342,16 @@ function BookingTab({
                     {badge}
                   </span>
                   <h3 className="min-w-0 flex-1 text-sm font-semibold text-zinc-900">{title}</h3>
-                  <button
-                    type="button"
-                    onClick={onEdit}
-                    className="shrink-0 text-xs font-semibold text-[#FF4907] hover:underline"
-                    data-testid={`${testId}-edit`}
-                  >
-                    Edit
-                  </button>
+                  {onEdit ? (
+                    <button
+                      type="button"
+                      onClick={onEdit}
+                      className="shrink-0 text-xs font-semibold text-[#FF4907] hover:underline"
+                      data-testid={`${testId}-edit`}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
                 </div>
                 <div className="space-y-2 px-3.5 py-3 text-sm text-zinc-700">{children}</div>
               </section>
@@ -2901,18 +3375,19 @@ function BookingTab({
                 </div>
 
                 <ReviewBlock
-                  title="Pickup"
+                  title={isStoreDrop ? "Drop-in store" : "Pickup"}
                   badge="P"
                   badgeClass="bg-[#FF4907]"
-                  onEdit={() => editFromReview("pickup")}
+                  onEdit={isStoreDrop ? undefined : () => editFromReview("pickup")}
                   testId="review-pickup"
                 >
                   <Row label="Address" value={pickupAddress} />
+                  {isStoreDrop ? <Row label="Collection" value="In-store drop-in (no doorstep pickup)" /> : null}
                 </ReviewBlock>
 
                 <ReviewBlock
-                  title="Delivery"
-                  badge="D"
+                  title="To"
+                  badge="T"
                   badgeClass="bg-emerald-600"
                   onEdit={() => editFromReview("destination")}
                   testId="review-delivery"
@@ -2934,7 +3409,9 @@ function BookingTab({
                     />
                     <Row label="Receiver" value={[v.receiverName, v.receiverPhone].filter(Boolean).join("\n")} />
                   </div>
-                  <Row label="Pickup schedule" value={[v.pickupDate, slotLabel].filter(Boolean).join(" · ")} />
+                  {!isStoreDrop ? (
+                    <Row label="Pickup schedule" value={[v.pickupDate, slotLabel].filter(Boolean).join(" · ")} />
+                  ) : null}
                 </ReviewBlock>
 
                 <ReviewBlock
@@ -4234,26 +4711,21 @@ export default function CustomerPortalPage() {
           {activeTab === "book" && (
             <div className={guestMode && !auth.isAuthenticated ? "min-h-0" : "h-full min-h-0"}>
               <BookFlowErrorBoundary>
-              {guestMode && !auth.isAuthenticated ? (
-                <BookingTab
-                  slug={slug}
-                  partners={partners}
-                  guestMode
-                  fillViewport={false}
-                  hubName={office.hub?.name}
-                  hubBranchId={office.hub?.id || resolveHubId(search)}
-                  onGuestBookingSaved={() => setGuestBookingsTick((t) => t + 1)}
-                />
-              ) : (
-                <BookingTab
-                  slug={slug}
-                  partners={partners}
-                  token={auth.token!}
-                  user={auth.user!}
-                  hubName={office.hub?.name}
-                  hubBranchId={office.hub?.id || resolveHubId(search)}
-                />
-              )}
+              <BookingTab
+                slug={slug}
+                partners={partners}
+                guestMode={guestMode && !auth.isAuthenticated}
+                fillViewport={!(guestMode && !auth.isAuthenticated)}
+                token={auth.token ?? undefined}
+                user={auth.user ?? undefined}
+                hubName={office.hub?.name}
+                hubBranchId={office.hub?.id || resolveHubId(search)}
+                hub={office.hub}
+                onAuthenticated={(verifiedUser, verifiedToken) => {
+                  auth.login(verifiedUser, verifiedToken);
+                }}
+                onGuestBookingSaved={() => setGuestBookingsTick((t) => t + 1)}
+              />
               </BookFlowErrorBoundary>
             </div>
           )}

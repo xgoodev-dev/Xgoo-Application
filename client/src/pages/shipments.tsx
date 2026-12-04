@@ -880,22 +880,17 @@ export default function ShipmentsPage() {
                         </>
                       }
                     >
-                      <MobileField label="Customer" full>
-                        <ShipmentCustomerCell shipment={shipment} />
+                      <MobileField label="From" full>
+                        <ShipmentCustomerCell shipment={shipment} role="shipper" />
+                      </MobileField>
+                      <MobileField label="To" full>
+                        <ShipmentCustomerCell shipment={shipment} role="consignee" />
                       </MobileField>
                       <MobileField label="AWB">
                         <span className="font-mono text-xs">{shipment.externalAwb || shipment.awbNumber || "—"}</span>
                       </MobileField>
                       <MobileField label="Order ID">
                         <span className="font-mono text-xs">{shipment.channelOrderId || shipment.xgooOrderId || "—"}</span>
-                      </MobileField>
-                      <MobileField label="From">
-                        {shipment.senderName}
-                        <span className="block text-xs text-muted-foreground">{shipment.senderCity || "—"}</span>
-                      </MobileField>
-                      <MobileField label="To">
-                        {shipment.receiverName}
-                        <span className="block text-xs text-muted-foreground">{shipment.receiverCity || "—"}</span>
                       </MobileField>
                       <MobileField label="Partner">
                         {shipment.courierPartner?.name || "—"}
@@ -914,7 +909,7 @@ export default function ShipmentsPage() {
                 })}
               </div>
               <div className="hidden min-h-0 flex-1 overflow-auto overscroll-contain md:block md:max-h-[calc(100dvh-9rem)] [@media(min-width:1024px)_and_(min-height:900px)]:max-h-none">
-                <Table className="min-w-[1740px]" containerClassName="overflow-visible">
+                <Table className="min-w-[1680px]" containerClassName="overflow-visible">
                   <TableHeader className="sticky top-0 z-30 bg-background shadow-[0_1px_0_0_hsl(var(--border))]">
                     <TableRow>
                       <TableHead className="w-10 sticky left-0 z-40 bg-background">
@@ -928,9 +923,8 @@ export default function ShipmentsPage() {
                       <TableHead className="w-[150px] bg-background">Booking #</TableHead>
                       <TableHead className="w-[120px] bg-background">Order ID</TableHead>
                       <TableHead className="w-[130px] bg-background">AWB</TableHead>
-                      <TableHead className="w-[160px] bg-background">Customer</TableHead>
-                      <TableHead className="w-[150px] bg-background">Sender</TableHead>
-                      <TableHead className="w-[160px] bg-background">Receiver</TableHead>
+                      <TableHead className="w-[170px] bg-background">From</TableHead>
+                      <TableHead className="w-[170px] bg-background">To</TableHead>
                       <TableHead className="w-[140px] bg-background">Courier Partner</TableHead>
                       <TableHead className="w-[110px] bg-background">Source</TableHead>
                       <TableHead className="w-[100px] bg-background">Total</TableHead>
@@ -987,23 +981,10 @@ export default function ShipmentsPage() {
                             {shipment.externalAwb || shipment.awbNumber || "-"}
                           </TableCell>
                           <TableCell className="text-sm">
-                            <ShipmentCustomerCell shipment={shipment} />
+                            <ShipmentCustomerCell shipment={shipment} role="shipper" />
                           </TableCell>
-                          <TableCell>
-                            <div>
-                              <div className="font-medium text-sm">{shipment.senderName}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {shipment.senderCity || "-"}
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div>
-                              <div className="font-medium text-sm">{shipment.receiverName}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {shipment.receiverCity || "-"}
-                              </div>
-                            </div>
+                          <TableCell className="text-sm">
+                            <ShipmentCustomerCell shipment={shipment} role="consignee" />
                           </TableCell>
                           <TableCell>{shipment.courierPartner?.name || "—"}</TableCell>
                           <TableCell>

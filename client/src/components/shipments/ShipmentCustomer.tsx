@@ -21,14 +21,36 @@ import { cn } from "@/lib/utils";
 import type { Customer, ShipmentWithRelations } from "@shared/schema";
 
 /**
- * "Customer" on a shipment = the person or business who brought the parcel to the store.
- * It is separate from the Sender (always the XGoo store doing the courier pickup) and is
- * stored in shipments.booked_by_customer_id. Setting it never touches sender, carrier or amounts.
+ * Two Hub customers on a shipment (XGoo is the courier service provider, not a party):
+ * - shipper (From) → shipments.booked_by_customer_id — who asked us to move the parcel
+ * - consignee (To) → shipments.receiver_customer_id — who receives it
+ * Individual vs business is customers.customer_type. Linking never rewrites pickup/AWB amounts.
  */
+
+export type ShipmentPartyRole = "shipper" | "consignee";
 
 type CustomerType = "walk_in" | "business";
 
 const digitsOnly = (value: string) => value.replace(/\D/g, "");
+
+const PARTY_COPY: Record<
+  ShipmentPartyRole,
+  { noun: string; column: string; emptyHint: string; dialogHint: string }
+> = {
+  shipper: {
+    noun: "From",
+    column: "From",
+    emptyHint: "Add who is sending",
+    dialogHint:
+      "Who asked XGoo to move this parcel (the shipper). XGoo is the courier — not the sender.",
+  },
+  consignee: {
+    noun: "To",
+    column: "To",
+    emptyHint: "Add who receives",
+    dialogHint: "Who receives this parcel (the consignee). Saved separately from the shipper.",
+  },
+};
 
 export function CustomerTypeBadge({ type, className }: { type?: string | null; className?: string }) {
   const business = type === "business";
@@ -55,29 +77,49 @@ function invalidateAfterChange(shipmentId: string) {
   queryClient.invalidateQueries({ queryKey: ["/api/customers/shipment-counts"] });
 }
 
-export function useSetShipmentCustomer(shipmentId: string, onDone?: () => void) {
+export function useSetShipmentCustomer(
+  shipmentId: string,
+  role: ShipmentPartyRole = "shipper",
+  onDone?: () => void,
+) {
   const { toast } = useToast();
+  const label = PARTY_COPY[role].noun;
   return useMutation({
     mutationFn: async (
-      body: { customerId: string | null } | {
-        customer: { name: string; phone: string; customerType: CustomerType; gstNumber?: string };
-      },
+      body:
+        | { customerId: string | null }
+        | {
+            customer: {
+              name: string;
+              phone: string;
+              customerType: CustomerType;
+              gstNumber?: string;
+              address?: string;
+              city?: string;
+              state?: string;
+              pincode?: string;
+            };
+          },
     ) => {
-      const res = await apiRequest("PATCH", `/api/shipments/${shipmentId}/customer`, body);
+      const res = await apiRequest("PATCH", `/api/shipments/${shipmentId}/customer`, {
+        role,
+        ...body,
+      });
       return (await res.json()) as ShipmentWithRelations;
     },
     onSuccess: (updated) => {
       invalidateAfterChange(shipmentId);
+      const party = role === "consignee" ? updated.receiverCustomer : updated.bookedByCustomer;
       toast({
-        title: updated.bookedByCustomer ? "Customer saved" : "Customer removed",
-        description: updated.bookedByCustomer
-          ? `${updated.bookedByCustomer.name} is now the customer on ${updated.bookingNumber}.`
-          : `${updated.bookingNumber} has no customer now.`,
+        title: party ? `${label} saved` : `${label} removed`,
+        description: party
+          ? `${party.name} is the ${label.toLowerCase()} on ${updated.bookingNumber}.`
+          : `${updated.bookingNumber} has no ${label.toLowerCase()} customer now.`,
       });
       onDone?.();
     },
     onError: (error: Error) => {
-      toast({ title: "Couldn't save customer", description: error.message, variant: "destructive" });
+      toast({ title: `Couldn't save ${label.toLowerCase()}`, description: error.message, variant: "destructive" });
     },
   });
 }
@@ -92,19 +134,63 @@ export function customerAddressLine(c: Pick<Customer, "address" | "city" | "stat
 
 type DialogMode = "search" | "create" | "edit";
 
+type ShipmentPartyFields = Pick<
+  ShipmentWithRelations,
+  | "id"
+  | "bookingNumber"
+  | "bookedByCustomer"
+  | "receiverCustomer"
+  | "senderName"
+  | "senderPhone"
+  | "senderAddress"
+  | "senderCity"
+  | "senderState"
+  | "senderPincode"
+  | "receiverName"
+  | "receiverPhone"
+  | "receiverAddress"
+  | "receiverCity"
+  | "receiverState"
+  | "receiverPincode"
+>;
+
+function bookingPartyFromShipment(shipment: ShipmentPartyFields, role: ShipmentPartyRole) {
+  if (role === "consignee") {
+    return {
+      name: shipment.receiverName?.trim() || "",
+      phone: shipment.receiverPhone || "",
+      address: shipment.receiverAddress || "",
+      city: shipment.receiverCity || "",
+      state: shipment.receiverState || "",
+      pincode: shipment.receiverPincode || "",
+    };
+  }
+  return {
+    name: shipment.senderName?.trim() || "",
+    phone: shipment.senderPhone || "",
+    address: shipment.senderAddress || "",
+    city: shipment.senderCity || "",
+    state: shipment.senderState || "",
+    pincode: shipment.senderPincode || "",
+  };
+}
+
 export function ShipmentCustomerDialog({
   shipment,
   open,
   onOpenChange,
   initialMode = "search",
+  role = "shipper",
 }: {
-  shipment: Pick<ShipmentWithRelations, "id" | "bookingNumber" | "bookedByCustomer">;
+  shipment: ShipmentPartyFields;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** "edit" opens straight into editing the assigned customer's details. */
   initialMode?: "search" | "edit";
+  role?: ShipmentPartyRole;
 }) {
   const { toast } = useToast();
+  const copy = PARTY_COPY[role];
   const [mode, setMode] = useState<DialogMode>("search");
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
@@ -115,6 +201,12 @@ export function ShipmentCustomerDialog({
   const [city, setCity] = useState("");
   const [stateName, setStateName] = useState("");
   const [pincode, setPincode] = useState("");
+
+  const current =
+    role === "consignee" ? shipment.receiverCustomer ?? null : shipment.bookedByCustomer ?? null;
+  const bookingParty = bookingPartyFromShipment(shipment, role);
+  const bookingPhone = digitsOnly(bookingParty.phone).slice(-10);
+  const bookingPhoneOk = bookingPhone.length === 10 && !/^0+$/.test(bookingPhone);
 
   const fillForm = (c?: Customer | null) => {
     setName(c?.name ?? "");
@@ -128,27 +220,27 @@ export function ShipmentCustomerDialog({
   };
 
   const startEdit = () => {
-    fillForm(shipment.bookedByCustomer);
+    fillForm(current);
     setMode("edit");
   };
 
   useEffect(() => {
     if (!open) return;
     setQuery("");
-    if (initialMode === "edit" && shipment.bookedByCustomer) {
+    if (initialMode === "edit" && current) {
       startEdit();
     } else {
       fillForm(null);
       setMode("search");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, role]);
 
   // Edit the assigned customer's own record (name, phone, type, GST, address).
   const updateCustomer = useMutation({
     mutationFn: async () => {
-      const id = shipment.bookedByCustomer?.id;
-      if (!id) throw new Error("No customer on this shipment");
+      const id = current?.id;
+      if (!id) throw new Error(`No ${copy.noun.toLowerCase()} customer on this shipment`);
       const res = await apiRequest("PATCH", `/api/customers/${id}`, {
         name: name.trim(),
         phone: digitsOnly(phone).slice(-10),
@@ -163,11 +255,11 @@ export function ShipmentCustomerDialog({
     },
     onSuccess: (c) => {
       invalidateAfterChange(shipment.id);
-      toast({ title: "Customer updated", description: `${c.name}'s details are saved.` });
+      toast({ title: `${copy.noun} updated`, description: `${c.name}'s details are saved.` });
       onOpenChange(false);
     },
     onError: (error: Error) => {
-      toast({ title: "Couldn't update customer", description: error.message, variant: "destructive" });
+      toast({ title: `Couldn't update ${copy.noun.toLowerCase()}`, description: error.message, variant: "destructive" });
     },
   });
 
@@ -176,7 +268,7 @@ export function ShipmentCustomerDialog({
     enabled: open,
   });
 
-  const save = useSetShipmentCustomer(shipment.id, () => onOpenChange(false));
+  const save = useSetShipmentCustomer(shipment.id, role, () => onOpenChange(false));
 
   const matches = useMemo(() => {
     const list = customers ?? [];
@@ -202,9 +294,47 @@ export function ShipmentCustomerDialog({
     setMode("create");
   };
 
+  const fillFromBooking = () => {
+    setName(bookingParty.name);
+    setPhone(bookingPhoneOk ? bookingPhone : digitsOnly(bookingParty.phone));
+    setCustomerType("walk_in");
+    setGstNumber("");
+    setAddress(bookingParty.address);
+    setCity(bookingParty.city);
+    setStateName(bookingParty.state);
+    setPincode(bookingParty.pincode);
+  };
+
+  const matchedBookingCustomer = bookingPhoneOk
+    ? (customers ?? []).find((c) => digitsOnly(c.phone).slice(-10) === bookingPhone)
+    : undefined;
+
+  /** Most To (and From) links should reuse the name/phone already on the booking. */
+  const useBookingParty = () => {
+    if (matchedBookingCustomer) {
+      save.mutate({ customerId: matchedBookingCustomer.id });
+      return;
+    }
+    if (bookingParty.name && bookingPhoneOk) {
+      save.mutate({
+        customer: {
+          name: bookingParty.name,
+          phone: bookingPhone,
+          customerType: "walk_in",
+          ...(bookingParty.address.trim() ? { address: bookingParty.address.trim() } : {}),
+          ...(bookingParty.city.trim() ? { city: bookingParty.city.trim() } : {}),
+          ...(bookingParty.state.trim() ? { state: bookingParty.state.trim() } : {}),
+          ...(bookingParty.pincode.trim() ? { pincode: bookingParty.pincode.trim() } : {}),
+        },
+      });
+      return;
+    }
+    fillFromBooking();
+    setMode("create");
+  };
+
   const phoneDigits = digitsOnly(phone);
   const phoneValid = phoneDigits.length >= 10;
-  const current = shipment.bookedByCustomer;
   const existingByPhone = phoneValid
     ? (customers ?? []).find(
         (c) => digitsOnly(c.phone).slice(-10) === phoneDigits.slice(-10) && !(mode === "edit" && c.id === current?.id),
@@ -212,7 +342,13 @@ export function ShipmentCustomerDialog({
     : undefined;
   const busy = save.isPending || updateCustomer.isPending;
   const canSubmit = name.trim().length > 0 && phoneValid && !busy;
-  const title = mode === "edit" ? "Edit customer" : current ? "Change customer" : "Add customer";
+  const showBookingShortcut = !current && Boolean(bookingParty.name);
+  const title =
+    mode === "edit"
+      ? `Edit ${copy.noun.toLowerCase()}`
+      : current
+        ? `Change ${copy.noun.toLowerCase()}`
+        : `Add ${copy.noun.toLowerCase()}`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -222,12 +358,36 @@ export function ShipmentCustomerDialog({
           <DialogDescription>
             {mode === "edit"
               ? "Changes are saved to this customer's record and show on all their shipments."
-              : `Who brought ${shipment.bookingNumber} to the store. This doesn't change the sender, the courier booking or the amounts.`}
+              : `${copy.dialogHint} Booking ${shipment.bookingNumber}.`}
           </DialogDescription>
         </DialogHeader>
 
         {mode === "search" ? (
           <div className="space-y-3">
+            {showBookingShortcut ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={useBookingParty}
+                className="w-full rounded-md border border-primary/30 bg-primary/5 px-3 py-3 text-left hover:bg-primary/10 disabled:opacity-60"
+                data-testid="button-use-booking-party"
+              >
+                <span className="text-xs font-medium text-primary">On this booking</span>
+                <span className="mt-0.5 block truncate font-medium text-foreground">{bookingParty.name}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {[bookingPhoneOk ? bookingPhone : bookingParty.phone || null, bookingParty.city || null]
+                    .filter(Boolean)
+                    .join(" · ") || "No phone on booking"}
+                  {matchedBookingCustomer ? ` · already in customers` : ""}
+                </span>
+                <span className="mt-1.5 inline-flex items-center text-xs font-medium text-primary">
+                  {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                  {bookingPhoneOk
+                    ? `Use as ${copy.noun.toLowerCase()}`
+                    : `Continue with this ${copy.noun.toLowerCase()}…`}
+                </span>
+              </button>
+            ) : null}
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -287,7 +447,8 @@ export function ShipmentCustomerDialog({
               data-testid="button-new-customer"
             >
               <UserPlus className="mr-2 h-4 w-4" />
-              New customer{query.trim() ? ` “${query.trim()}”` : ""}
+              New {copy.noun.toLowerCase()}
+              {query.trim() ? ` “${query.trim()}”` : ""}
             </Button>
           </div>
         ) : (
@@ -444,7 +605,7 @@ export function ShipmentCustomerDialog({
               )}
               <Button type="submit" disabled={!canSubmit} data-testid="button-save-customer">
                 {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                {mode === "edit" ? "Save changes" : "Save customer"}
+                {mode === "edit" ? "Save changes" : `Save ${copy.noun.toLowerCase()}`}
               </Button>
             </DialogFooter>
           </form>
@@ -471,7 +632,7 @@ export function ShipmentCustomerDialog({
               onClick={() => save.mutate({ customerId: null })}
               data-testid="button-remove-customer"
             >
-              <X className="mr-1.5 h-4 w-4" /> Remove customer
+              <X className="mr-1.5 h-4 w-4" /> Remove {copy.noun.toLowerCase()}
             </Button>
           </div>
         ) : null}
@@ -480,16 +641,21 @@ export function ShipmentCustomerDialog({
   );
 }
 
-/** Compact cell for tables and mobile cards: the customer, or an "Add customer" action. */
+/** Compact cell for tables and mobile cards: From (shipper) or To (consignee). */
 export function ShipmentCustomerCell({
   shipment,
   className,
+  role = "shipper",
 }: {
-  shipment: Pick<ShipmentWithRelations, "id" | "bookingNumber" | "bookedByCustomer">;
+  shipment: ShipmentPartyFields;
   className?: string;
+  role?: ShipmentPartyRole;
 }) {
   const [open, setOpen] = useState(false);
-  const c = shipment.bookedByCustomer;
+  const copy = PARTY_COPY[role];
+  const c = role === "consignee" ? shipment.receiverCustomer : shipment.bookedByCustomer;
+  const fallbackName = role === "consignee" ? shipment.receiverName : shipment.senderName;
+  const fallbackCity = role === "consignee" ? shipment.receiverCity : shipment.senderCity;
   return (
     <div className={className} onClick={(e) => e.stopPropagation()}>
       {c ? (
@@ -497,8 +663,8 @@ export function ShipmentCustomerCell({
           type="button"
           onClick={() => setOpen(true)}
           className="group block max-w-[11rem] text-left"
-          title="Change customer"
-          data-testid={`button-customer-${shipment.id}`}
+          title={`Change ${copy.noun.toLowerCase()}`}
+          data-testid={`button-${role}-${shipment.id}`}
         >
           <span className="block truncate font-medium group-hover:text-primary">{c.name}</span>
           <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -507,18 +673,26 @@ export function ShipmentCustomerCell({
           </span>
         </button>
       ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
-          onClick={() => setOpen(true)}
-          data-testid={`button-add-customer-${shipment.id}`}
-        >
-          <UserPlus className="mr-1 h-3.5 w-3.5" /> Add customer
-        </Button>
+        <div className="space-y-1">
+          {fallbackName ? (
+            <div>
+              <div className="truncate text-sm font-medium">{fallbackName}</div>
+              <div className="text-xs text-muted-foreground">{fallbackCity || "—"}</div>
+            </div>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs text-primary hover:bg-primary/10 hover:text-primary"
+            onClick={() => setOpen(true)}
+            data-testid={`button-add-${role}-${shipment.id}`}
+          >
+            <UserPlus className="mr-1 h-3.5 w-3.5" /> {copy.emptyHint}
+          </Button>
+        </div>
       )}
-      <ShipmentCustomerDialog shipment={shipment} open={open} onOpenChange={setOpen} />
+      <ShipmentCustomerDialog shipment={shipment} open={open} onOpenChange={setOpen} role={role} />
     </div>
   );
 }
