@@ -4,7 +4,8 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import { PartnerMark } from "@/components/bookings/booking-ui";
 import { buildHubBookingPartnerTabs } from "@shared/hub-booking-couriers";
 import { isDelhiveryPartner } from "@shared/delhivery";
 import { isWorldFirstPartner } from "@shared/world-first";
@@ -90,25 +91,40 @@ export function HubBookingPartnerTabs({
           Loading courier partners…
         </div>
       ) : null}
-      <Tabs value={selectedKey || rows[0]?.key} onValueChange={onSelect}>
-        <TabsList className="flex h-auto min-h-10 w-full flex-wrap justify-start gap-1" data-testid="tabs-booking-partners">
-          {rows.map((row) => (
-            <TabsTrigger
+      <div
+        role="tablist"
+        aria-label="Courier partner"
+        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] xl:flex-wrap xl:overflow-visible"
+        data-testid="tabs-booking-partners"
+      >
+        {rows.map((row) => {
+          const active = (selectedKey || rows[0]?.key) === row.key;
+          return (
+            <button
               key={row.key}
-              value={row.key}
-              className="gap-1.5"
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onSelect(row.key)}
+              className={cn(
+                "inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors",
+                active
+                  ? "border-primary bg-orange-50 text-primary shadow-sm dark:bg-orange-500/15"
+                  : "border-border/80 bg-card text-foreground/85 hover:border-primary/40 hover:bg-muted/50",
+              )}
               data-testid={`tab-booking-partner-${row.codes[0]}`}
             >
+              <PartnerMark courierKey={row.key} />
               {row.name}
               {row.status === "coming-soon" ? (
-                <span className="rounded bg-muted-foreground/15 px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <span className="rounded bg-muted px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Soon
                 </span>
               ) : null}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -25,10 +25,6 @@ type ShipmentNotify = Pick<
   externalAwb?: string | null;
 };
 
-function partnerAwb(shipment: ShipmentNotify): string {
-  return (shipment.awbNumber || shipment.externalAwb || "").trim();
-}
-
 function shipmentRoute(shipment: ShipmentNotify): string {
   return [shipment.senderCity, shipment.receiverCity].filter(Boolean).join(" → ") || "your route";
 }
@@ -90,7 +86,6 @@ function trackingEmailHtml(input: {
   name: string;
   intro: string;
   bookingNumber: string;
-  awb: string;
   route: string;
   statusLabel: string;
   amountLine?: string | null;
@@ -107,7 +102,6 @@ function trackingEmailHtml(input: {
     <p style="margin:0 0 20px;line-height:1.5;">Hi ${escapeHtml(input.name)}, ${escapeHtml(input.intro)}</p>
     <table style="width:100%;border-collapse:collapse;font-size:14px;">
       <tr><td style="padding:6px 0;color:#71717a;">Booking</td><td style="padding:6px 0;font-weight:600;">${escapeHtml(input.bookingNumber)}</td></tr>
-      <tr><td style="padding:6px 0;color:#71717a;">AWB</td><td style="padding:6px 0;font-weight:600;">${escapeHtml(input.awb)}</td></tr>
       <tr><td style="padding:6px 0;color:#71717a;">Route</td><td style="padding:6px 0;font-weight:600;">${escapeHtml(input.route)}</td></tr>
       <tr><td style="padding:6px 0;color:#71717a;">Status</td><td style="padding:6px 0;font-weight:600;">${escapeHtml(input.statusLabel)}</td></tr>
       ${amountRow}
@@ -134,7 +128,6 @@ function sendPartyEmail(input: {
   subject: string;
   intro: string;
   bookingNumber: string;
-  awb: string;
   route: string;
   statusLabel: string;
   amountLine?: string | null;
@@ -144,7 +137,6 @@ function sendPartyEmail(input: {
   const text = [
     `Hi ${input.name}, ${input.intro}`,
     `Booking: ${input.bookingNumber}`,
-    `AWB: ${input.awb}`,
     `Route: ${input.route}`,
     `Status: ${input.statusLabel}`,
     input.amountLine ? `Amount: ${input.amountLine}` : null,
@@ -160,7 +152,6 @@ function sendPartyEmail(input: {
       name: input.name,
       intro: input.intro,
       bookingNumber: input.bookingNumber,
-      awb: input.awb,
       route: input.route,
       statusLabel: input.statusLabel,
       amountLine: input.amountLine,
@@ -174,8 +165,10 @@ export function notifyShipmentTrackingChannels(
   shipment: ShipmentNotify,
   trackUrl: string,
   storeName?: string | null,
+  options?: { skipWhatsApp?: boolean },
 ): void {
-  const awb = partnerAwb(shipment) || shipment.bookingNumber;
+  // Customers only see the XGoo booking ID, never the partner AWB / order ID.
+  const ref = shipment.bookingNumber;
   const route = shipmentRoute(shipment);
   const statusLabel = formatShipmentStatus(shipment.status || "booked");
   const amount = formatAmount(shipment.totalAmount);
@@ -189,10 +182,9 @@ export function notifyShipmentTrackingChannels(
   sendPartyEmail({
     to: senderEmail || null,
     name: shipment.senderName,
-    subject: `XGoo tracking ${awb} — ${shipment.bookingNumber}`,
-    intro: `your shipment ${shipment.bookingNumber} is booked with AWB ${awb} (${route}).`,
+    subject: `XGoo booking ${ref} confirmed`,
+    intro: `your shipment ${ref} is booked (${route}).`,
     bookingNumber: shipment.bookingNumber,
-    awb,
     route,
     statusLabel,
     amountLine: amount,
@@ -203,12 +195,11 @@ export function notifyShipmentTrackingChannels(
     sendPartyEmail({
       to: receiverEmail || null,
       name: shipment.receiverName,
-      subject: `XGoo shipment ${awb} is on the way`,
+      subject: `XGoo shipment ${ref} is on the way`,
       intro: storeName
-        ? `your order from ${storeName} is booked with XGoo Courier (AWB ${awb}).`
-        : `a shipment is on the way to you (booking ${shipment.bookingNumber}, AWB ${awb}).`,
+        ? `your order from ${storeName} is booked with XGoo Courier (booking ${ref}).`
+        : `a shipment is on the way to you (booking ${ref}).`,
       bookingNumber: shipment.bookingNumber,
-      awb,
       route,
       statusLabel,
       amountLine: null,
@@ -216,12 +207,11 @@ export function notifyShipmentTrackingChannels(
     });
   }
 
-  if (!samePhone && shipment.receiverPhone) {
+  if (!options?.skipWhatsApp && !samePhone && shipment.receiverPhone) {
     triggerReceiverTrackingWhatsApp(whatsappSettings, {
       receiverName: shipment.receiverName,
       receiverPhone: shipment.receiverPhone,
       bookingNumber: shipment.bookingNumber,
-      awb,
       trackUrl,
       storeName,
     });
@@ -233,7 +223,6 @@ export function notifyShipmentStatusChannels(
   shipment: ShipmentNotify,
   trackUrl: string,
 ): void {
-  const awb = partnerAwb(shipment) || shipment.bookingNumber;
   const route = shipmentRoute(shipment);
   const statusLabel = formatShipmentStatus(shipment.status);
   const sentence = statusSentence(shipment.status);
@@ -251,7 +240,6 @@ export function notifyShipmentStatusChannels(
     receiverName: shipment.receiverName,
     receiverPhone: samePhone ? "" : shipment.receiverPhone,
     bookingNumber: shipment.bookingNumber,
-    awb,
     route,
     statusLabel,
     trackUrl,
@@ -261,9 +249,8 @@ export function notifyShipmentStatusChannels(
     to: senderEmail || null,
     name: shipment.senderName,
     subject: `XGoo update: ${shipment.bookingNumber} ${statusLabel.toLowerCase()}`,
-    intro: `your shipment ${shipment.bookingNumber} ${sentence} (AWB ${awb}, ${route}).`,
+    intro: `your shipment ${shipment.bookingNumber} ${sentence} (${route}).`,
     bookingNumber: shipment.bookingNumber,
-    awb,
     route,
     statusLabel,
     amountLine: amount,
@@ -274,10 +261,9 @@ export function notifyShipmentStatusChannels(
     sendPartyEmail({
       to: receiverEmail || null,
       name: shipment.receiverName,
-      subject: `XGoo update: shipment ${awb} ${statusLabel.toLowerCase()}`,
+      subject: `XGoo update: shipment ${shipment.bookingNumber} ${statusLabel.toLowerCase()}`,
       intro: `shipment ${shipment.bookingNumber} ${sentence}.`,
       bookingNumber: shipment.bookingNumber,
-      awb,
       route,
       statusLabel,
       amountLine: null,

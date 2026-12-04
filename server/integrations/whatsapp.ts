@@ -732,3 +732,50 @@ export async function sendWhatsAppTemplateMessage(
     template,
   });
 }
+
+/** Upload a file (e.g. an invoice PDF) to Meta; returns a media id usable for ~30 days. */
+export async function uploadWhatsAppMedia(
+  config: WhatsAppApiConfig,
+  input: { bytes: Uint8Array; mimeType: string; filename: string },
+): Promise<string> {
+  const graphBase = resolveWhatsAppGraphBase(config.apiVersion);
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", input.mimeType);
+  form.append("file", new Blob([input.bytes], { type: input.mimeType }), input.filename);
+  const res = await fetch(`${graphBase}/${config.phoneNumberId}/media`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.accessToken}` },
+    body: form,
+  });
+  const text = await res.text();
+  let parsed: { id?: string; error?: { message?: string; code?: number; fbtrace_id?: string } } = {};
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    /* handled below */
+  }
+  if (!res.ok || !parsed.id) {
+    throw new MetaGraphApiError({
+      message: `Failed to upload WhatsApp media (${res.status}): ${parsed.error?.message || text.slice(0, 200)}`,
+      code: parsed.error?.code,
+      fbtrace_id: parsed.error?.fbtrace_id,
+      httpStatus: res.status,
+      raw: parsed,
+    });
+  }
+  return parsed.id;
+}
+
+/** Free-form document message (only delivered inside the 24-hour customer-service window). */
+export async function sendWhatsAppDocumentMessage(
+  config: WhatsAppApiConfig,
+  input: { to: string; mediaId: string; filename: string; caption?: string },
+): Promise<{ messageId: string; raw: unknown }> {
+  return postWhatsAppMessage(config, {
+    messaging_product: "whatsapp",
+    to: normalizeWhatsAppPhone(input.to),
+    type: "document",
+    document: { id: input.mediaId, filename: input.filename, ...(input.caption ? { caption: input.caption } : {}) },
+  });
+}

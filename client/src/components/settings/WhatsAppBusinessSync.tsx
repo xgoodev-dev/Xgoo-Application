@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -89,6 +90,7 @@ export function WhatsAppBusinessSync() {
   const queryClient = useQueryClient();
   const [connectionResult, setConnectionResult] = useState<ConnectionTestResult | null>(null);
   const [testPhone, setTestPhone] = useState("");
+  const [testInvoiceBookingNumber, setTestInvoiceBookingNumber] = useState("");
   const [testTemplate, setTestTemplate] = useState("");
   const [testLanguage, setTestLanguage] = useState("en");
   const [testMessageType, setTestMessageType] = useState<"template" | "text">("template");
@@ -418,9 +420,13 @@ export function WhatsAppBusinessSync() {
     [allTemplates, effectiveTestTemplate, effectiveTestLanguage, watched],
   );
 
+  const isDocumentHeaderTemplate =
+    (selectedTestTemplateMeta?.headerFormat || "").toUpperCase() === "DOCUMENT";
+
   const showHeaderMediaField =
-    templateNeedsHeaderMedia(selectedTestTemplateMeta) ||
-    KNOWN_IMAGE_HEADER_TEMPLATES.has(effectiveTestTemplate.trim().toLowerCase());
+    !isDocumentHeaderTemplate &&
+    (templateNeedsHeaderMedia(selectedTestTemplateMeta) ||
+      KNOWN_IMAGE_HEADER_TEMPLATES.has(effectiveTestTemplate.trim().toLowerCase()));
 
   const publicAppBaseUrl =
     watched.publicAppBaseUrl?.trim() ||
@@ -522,7 +528,9 @@ export function WhatsAppBusinessSync() {
       bodyParams: testBodyParams,
       headerParams: testHeaderParams,
       buttonParams: testButtonParams,
-      headerMediaUrl: effectiveHeaderMediaUrl,
+      headerMediaUrl: isDocumentHeaderTemplate
+        ? testInvoiceBookingNumber.trim()
+        : effectiveHeaderMediaUrl,
     });
 
   const isConfigured = Boolean(watched.phoneNumberId?.trim() && watched.accessToken?.trim());
@@ -557,6 +565,10 @@ export function WhatsAppBusinessSync() {
         headerMediaUrl:
           testMessageType === "template" && showHeaderMediaField
             ? effectiveHeaderMediaUrl || undefined
+            : undefined,
+        invoiceBookingNumber:
+          testMessageType === "template" && isDocumentHeaderTemplate
+            ? testInvoiceBookingNumber.trim() || undefined
             : undefined,
         defaultHeaderMediaUrl: effectiveHeaderMediaUrl || undefined,
         defaultHeaderMediaPath: values.defaultHeaderMediaPath?.trim() || undefined,
@@ -1533,7 +1545,25 @@ export function WhatsAppBusinessSync() {
                               )}
                             </div>
                           )}
-                          {!showHeaderMediaField && (
+                          {isDocumentHeaderTemplate && (
+                            <div className="space-y-1.5">
+                              <Label htmlFor="test-invoice-booking-number">
+                                Invoice to attach (booking ID)
+                              </Label>
+                              <Input
+                                id="test-invoice-booking-number"
+                                value={testInvoiceBookingNumber}
+                                onChange={(e) => setTestInvoiceBookingNumber(e.target.value)}
+                                placeholder="e.g. XGSRDDL12260168"
+                                data-testid="input-test-whatsapp-invoice-booking"
+                              />
+                              <p className="text-xs text-muted-foreground">
+                                This template has a document header. XGoo builds that shipment&apos;s
+                                invoice PDF and attaches it to this test message.
+                              </p>
+                            </div>
+                          )}
+                          {!showHeaderMediaField && !isDocumentHeaderTemplate && (
                             <TemplateParameterFields
                               label="Header"
                               params={testHeaderParams}

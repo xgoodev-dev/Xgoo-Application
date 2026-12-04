@@ -11,10 +11,11 @@ import {
   FileSpreadsheet,
   FileText,
   Settings,
-  LogOut,
   Receipt,
   Inbox,
-  Link2,
+  ExternalLink,
+  Crown,
+  ArrowRight,
   Copy,
   Check,
   Calculator,
@@ -26,11 +27,6 @@ import {
 import xgooLogo from "@assets/XGoo-Logo-Build_20251130_080529_0001_1770959369961.png";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
-import { useAuth } from "@/hooks/use-auth";
-import { workspaceLoginPath } from "@/lib/ops-workspace";
-import { clearCommandStore } from "@/lib/command-store";
-import { queryClient } from "@/lib/queryClient";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Sidebar,
   SidebarContent,
@@ -43,7 +39,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
-  SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
 import type { Office, BookingRequest } from "@shared/schema";
@@ -108,18 +103,18 @@ function NavItem({
         asChild
         tooltip={item.title}
         isActive={navIsActive(item.url, location)}
-        className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:[&>svg]:text-primary"
+        className="h-11 gap-3.5 rounded-lg px-3.5 text-[15px] font-medium text-foreground/85 hover:bg-muted/70 data-[active=true]:bg-orange-50 data-[active=true]:font-semibold data-[active=true]:text-primary dark:data-[active=true]:bg-orange-500/15 group-data-[collapsible=icon]:!h-10 [&>svg]:size-5"
       >
         <Link
           href={item.url}
           data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, "-")}`}
           className="relative"
         >
-          <item.icon className="size-4 shrink-0" />
+          <item.icon className="size-5 shrink-0" strokeWidth={1.75} />
           <span>{item.title}</span>
           {item.url === "/bookings" && pendingRequestCount > 0 && (
             <span
-              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground"
+              className="ml-auto inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-primary px-1.5 text-xs font-bold tabular-nums text-primary-foreground"
               data-testid="badge-pending-booking-requests"
             >
               {pendingRequestCount > 99 ? "99+" : pendingRequestCount}
@@ -127,7 +122,7 @@ function NavItem({
           )}
           {item.url === "/enquiries" && pendingEnquiryCount > 0 && (
             <span
-              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground"
+              className="ml-auto inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-primary px-1.5 text-xs font-bold tabular-nums text-primary-foreground"
               data-testid="badge-pending-enquiries"
             >
               {pendingEnquiryCount > 99 ? "99+" : pendingEnquiryCount}
@@ -135,7 +130,7 @@ function NavItem({
           )}
           {item.url === "/pro-accounts" && pendingProCount > 0 && (
             <span
-              className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground"
+              className="ml-auto inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-primary px-1.5 text-xs font-bold tabular-nums text-primary-foreground"
               data-testid="badge-pending-pro-accounts"
             >
               {pendingProCount > 99 ? "99+" : pendingProCount}
@@ -160,8 +155,7 @@ const commandOpsItems: NavDef[] = [
 ];
 
 export function AppSidebar() {
-  const [location, setLocation] = useLocation();
-  const { user, logout } = useAuth();
+  const [location] = useLocation();
   const [portalCopied, setPortalCopied] = useState(false);
   const { isMobile, setOpenMobile } = useSidebar();
 
@@ -200,20 +194,6 @@ export function AppSidebar() {
   const pendingProCount =
     proAccounts?.accounts.filter((account) => account.verificationStatus === "pending").length ?? 0;
 
-  const getInitials = (name?: string | null) => {
-    if (!name) return "U";
-    return name
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2);
-  };
-
-  const displayName = user?.user_metadata?.firstName
-    ? `${user.user_metadata.firstName}${user.user_metadata.lastName ? ` ${user.user_metadata.lastName}` : ""}`
-    : user?.email || "User";
-
   // Always point customers at this staff office so bookings land in Booking Requests here.
   const portalUrl = office?.publicSlug
     ? `${window.location.origin}/book/${office.publicSlug}`
@@ -235,32 +215,28 @@ export function AppSidebar() {
     setTimeout(() => setPortalCopied(false), 2000);
   };
 
-  const handleLogout = async () => {
-    const loginPath = workspaceLoginPath(isCommandWorkspace ? "command" : "hub");
-    clearCommandStore();
-    queryClient.clear();
-    await logout();
-    setLocation(loginPath);
-  };
-
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader>
+    <Sidebar
+      collapsible="icon"
+      className="border-r border-border/70 [&_[data-sidebar=sidebar]]:bg-card"
+    >
+      <SidebarHeader className="border-b border-border/60 px-3 py-4">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
               asChild
               tooltip={isCommandWorkspace ? XGOO_MODULES.command.name : XGOO_MODULES.hub.name}
+              className="h-12 rounded-lg hover:bg-transparent"
             >
               <Link href="/" data-testid="link-home">
-                <img src={xgooLogo} alt="XGoo" className="size-8 shrink-0 object-contain" />
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">
+                <img src={xgooLogo} alt="XGoo" className="size-10 shrink-0 object-contain" />
+                <div className="grid flex-1 text-left leading-tight">
+                  <span className="truncate text-lg font-bold text-foreground">
                     {isCommandWorkspace ? XGOO_MODULES.command.name : XGOO_MODULES.hub.name}
                   </span>
                   <span className="truncate text-xs text-muted-foreground">
-                    {isCommandWorkspace ? XGOO_MODULES.command.meaning : XGOO_MODULES.hub.meaning}
+                    {isCommandWorkspace ? XGOO_MODULES.command.meaning : "Ship • Manage • Grow"}
                   </span>
                 </div>
               </Link>
@@ -269,13 +245,13 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarSeparator />
-
-      <SidebarContent>
+      <SidebarContent className="gap-0 px-1.5 py-2">
         {isCommandWorkspace ? (
           <>
             <SidebarGroup>
-              <SidebarGroupLabel>Command</SidebarGroupLabel>
+              <SidebarGroupLabel className="px-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Command
+              </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   {commandControlItems.map((item) => (
@@ -292,7 +268,9 @@ export function AppSidebar() {
               </SidebarGroupContent>
             </SidebarGroup>
             <SidebarGroup>
-              <SidebarGroupLabel>Store operations</SidebarGroupLabel>
+              <SidebarGroupLabel className="px-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Store operations
+              </SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
                   {commandOpsItems.map((item) => (
@@ -311,7 +289,6 @@ export function AppSidebar() {
           </>
         ) : (
           <SidebarGroup>
-            <SidebarGroupLabel>Store</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {hubNavItems.map((item) => (
@@ -341,7 +318,9 @@ export function AppSidebar() {
         )}
 
         <SidebarGroup>
-          <SidebarGroupLabel>{XGOO_MODULES.go.name} / {XGOO_MODULES.pro.shortName}</SidebarGroupLabel>
+          <SidebarGroupLabel className="mt-1 border-t border-border/60 px-3 pt-4 text-sm font-medium text-foreground/80">
+            {XGOO_MODULES.go.name} / {XGOO_MODULES.pro.shortName}
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
@@ -349,20 +328,21 @@ export function AppSidebar() {
                   onClick={copyPortalLink}
                   tooltip={portalCopied ? "Link Copied!" : `Copy ${XGOO_MODULES.go.name} / ${XGOO_MODULES.pro.shortName} link`}
                   data-testid="button-sidebar-copy-portal"
+                  className="h-11 gap-3.5 rounded-lg px-3.5 text-[15px] font-medium text-foreground/85 hover:bg-muted/70 group-data-[collapsible=icon]:!h-10 [&>svg]:size-5"
                 >
-                  {portalCopied ? <Check className="size-4 shrink-0" /> : <Copy className="size-4 shrink-0" />}
+                  {portalCopied ? <Check className="size-5 shrink-0" strokeWidth={1.75} /> : <Copy className="size-5 shrink-0" strokeWidth={1.75} />}
                   <span>{portalCopied ? "Link Copied!" : `Copy ${XGOO_MODULES.go.shortName} / ${XGOO_MODULES.pro.shortName} link`}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild tooltip={`Open ${XGOO_MODULES.go.name}`}>
+                <SidebarMenuButton asChild tooltip={`Open ${XGOO_MODULES.go.name}`} className="h-11 gap-3.5 rounded-lg px-3.5 text-[15px] font-medium text-foreground/85 hover:bg-muted/70 group-data-[collapsible=icon]:!h-10 [&>svg]:size-5">
                   <a
                     href={portalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid="link-open-portal"
                   >
-                    <Link2 className="size-4 shrink-0" />
+                    <ExternalLink className="size-5 shrink-0" strokeWidth={1.75} />
                     <span>Open {XGOO_MODULES.go.name}</span>
                   </a>
                 </SidebarMenuButton>
@@ -373,29 +353,29 @@ export function AppSidebar() {
 
       </SidebarContent>
 
-      <SidebarFooter>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" tooltip={displayName} className="cursor-default">
-              <Avatar className="size-8 shrink-0">
-                <AvatarFallback className="bg-muted text-primary text-xs">
-                  {getInitials(displayName)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{displayName}</span>
-                <span className="truncate text-xs text-muted-foreground">{user?.email || ""}</span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Log out" onClick={handleLogout} data-testid="button-logout">
-              <LogOut className="size-4 shrink-0" />
-              <span>Log out</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
+      {!isCommandWorkspace ? (
+        <SidebarFooter className="p-3 group-data-[collapsible=icon]:hidden">
+          <div className="rounded-xl border border-orange-100 bg-orange-50/70 p-4 dark:border-orange-500/20 dark:bg-orange-500/10">
+            <p className="flex items-center gap-2 text-base font-bold text-foreground">
+              <Crown className="h-5 w-5 fill-amber-400 text-amber-500" />
+              XGoo Pro
+            </p>
+            <p className="mt-1 text-xs leading-snug text-muted-foreground">
+              Unlock advanced features and multi-store management.
+            </p>
+            <a
+              href={portalUrl.includes("?") ? `${portalUrl}&account=pro` : `${portalUrl}?account=pro`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-primary bg-card text-sm font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
+              data-testid="button-sidebar-upgrade-pro"
+            >
+              Upgrade Now
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </SidebarFooter>
+      ) : null}
       <SidebarRail />
     </Sidebar>
   );

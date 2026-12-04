@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  BookingSectionTitle,
+  OrderSummaryCard,
+  SummarySubmitButton,
+  bookingSectionClass,
+  bookingTriggerClass,
+} from "@/components/bookings/booking-ui";
 import type { UseFormReturn } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Boxes, ClipboardList, FileText, Globe2, IndianRupee, Loader2, MapPinned, Plus, Trash2, Truck, UserRound, type LucideIcon } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -86,12 +93,23 @@ type ChargeRow = {
 
 const CHARGE_DESCRIPTIONS = ["Freight", "Fuel Surcharge", "Handling", "ODA", "Other"];
 
+const SECTION_META: Record<string, { icon: LucideIcon; subtitle?: string }> = {
+  "Account Details": { icon: Globe2, subtitle: "Shipment type, account and booking date." },
+  "Shipper Details": { icon: UserRound, subtitle: "Sender (shipper) contact and address." },
+  "Consignee Details": { icon: MapPinned, subtitle: "Receiver (consignee) contact and address." },
+  "Services Details": { icon: Truck, subtitle: "Destination, product, vendor and service." },
+  "Shipment Details": { icon: ClipboardList, subtitle: "Payment, invoice and instructions." },
+  "Pieces Details": { icon: Boxes, subtitle: "Package count, dimensions and weight." },
+  "Product & Customs Details": { icon: FileText, subtitle: "Performa items, HSN and declared value." },
+  "Charge Details": { icon: IndianRupee, subtitle: "Contract and other charges." },
+};
+
 function navyPill(label: string) {
-  return (
-    <span className="inline-flex rounded-full bg-slate-800 px-3 py-1 text-xs font-semibold text-white">
-      {label}
-    </span>
-  );
+  const meta = SECTION_META[label];
+  if (!meta) {
+    return <span className="text-sm font-semibold text-foreground">{label}</span>;
+  }
+  return <BookingSectionTitle icon={meta.icon} title={label} subtitle={meta.subtitle} />;
 }
 
 function CompactField({
@@ -580,12 +598,13 @@ export function WorldFirstAwbForm({
   const inputClass = "h-9";
 
   return (
-    <div>
-      <WorldFirstWalletBar className="mb-2" />
-      <div className="pb-24">
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="min-w-0">
+      <WorldFirstWalletBar className="mb-3" />
+      <div className="pb-24 xl:pb-0">
       <Accordion type="multiple" value={openSections} onValueChange={setOpenSections} className="grid gap-3 lg:grid-cols-3">
-        <AccordionItem value="account" className="overflow-hidden rounded-xl border bg-card lg:col-span-3">
-          <AccordionTrigger className="px-4 py-3 hover:no-underline">{navyPill("Account Details")}</AccordionTrigger>
+        <AccordionItem value="account" className={cn(bookingSectionClass, "lg:col-span-3")}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Account Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4">
             <div className="mb-4">
               <HubBookingScopeToggle
@@ -625,8 +644,8 @@ export function WorldFirstAwbForm({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="shipper" className="overflow-hidden rounded-xl border bg-card">
-          <AccordionTrigger className="px-4 py-3 hover:no-underline">{navyPill("Shipper Details")}</AccordionTrigger>
+        <AccordionItem value="shipper" className={bookingSectionClass}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Shipper Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <CompactField label="Origin *" className="sm:col-span-2">
@@ -860,8 +879,8 @@ export function WorldFirstAwbForm({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="consignee" className="overflow-hidden rounded-xl border bg-card">
-          <AccordionTrigger className="px-4 py-3 hover:no-underline">{navyPill("Consignee Details")}</AccordionTrigger>
+        <AccordionItem value="consignee" className={bookingSectionClass}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Consignee Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <CompactField label="Destination *" className="sm:col-span-2">
@@ -1101,8 +1120,8 @@ export function WorldFirstAwbForm({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="services" className="overflow-hidden rounded-xl border bg-card">
-          <AccordionTrigger className="px-4 py-3 hover:no-underline">{navyPill("Services Details")}</AccordionTrigger>
+        <AccordionItem value="services" className={bookingSectionClass}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Services Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4">
             <div className="grid gap-3">
               <CompactField label="Product *">
@@ -1270,10 +1289,8 @@ export function WorldFirstAwbForm({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="pieces" className="overflow-hidden rounded-xl border bg-card lg:col-span-3">
-          <AccordionTrigger className="bg-zinc-200 px-4 py-2.5 text-sm font-medium hover:no-underline hover:bg-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700">
-            Click here to enter Pieces details
-          </AccordionTrigger>
+        <AccordionItem value="pieces" className={cn(bookingSectionClass, "lg:col-span-3")}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Pieces Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4 pt-3">
             <div className="mb-3 flex flex-wrap items-end gap-2">
               <CompactField label="Measurement Unit">
@@ -1401,13 +1418,11 @@ export function WorldFirstAwbForm({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="performa" className="overflow-hidden rounded-xl border bg-card lg:col-span-3">
-          <AccordionTrigger className="bg-zinc-200 px-4 py-2.5 text-sm font-medium hover:no-underline hover:bg-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700">
-            Click here to enter performa details
-          </AccordionTrigger>
+        <AccordionItem value="performa" className={cn(bookingSectionClass, "lg:col-span-3")}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Product & Customs Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4 pt-3">
             <div className="mb-4 rounded-lg border p-3">
-              <div className="mb-3">{navyPill("Manifest GST Detail")}</div>
+              <p className="mb-3 text-sm font-semibold">Manifest GST Detail</p>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <FormField
                   control={form.control}
@@ -1733,10 +1748,8 @@ export function WorldFirstAwbForm({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="charges" className="overflow-hidden rounded-xl border bg-card lg:col-span-3">
-          <AccordionTrigger className="bg-zinc-200 px-4 py-2.5 text-sm font-medium hover:no-underline hover:bg-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700">
-            Click here to enter Charge details
-          </AccordionTrigger>
+        <AccordionItem value="charges" className={cn(bookingSectionClass, "lg:col-span-3")}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Charge Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4 pt-3">
             <div className="mb-3 grid gap-2 sm:grid-cols-4 lg:grid-cols-8">
               <FormField
@@ -1882,8 +1895,8 @@ export function WorldFirstAwbForm({
           </AccordionContent>
         </AccordionItem>
 
-        <AccordionItem value="shipment" className="overflow-hidden rounded-xl border bg-card lg:col-span-3">
-          <AccordionTrigger className="px-4 py-3 hover:no-underline">{navyPill("Shipment Details")}</AccordionTrigger>
+        <AccordionItem value="shipment" className={cn(bookingSectionClass, "lg:col-span-3")}>
+          <AccordionTrigger className={bookingTriggerClass}>{navyPill("Shipment Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <FormField
@@ -1963,8 +1976,41 @@ export function WorldFirstAwbForm({
       </Accordion>
       </div>
 
+      </div>
+
+      <OrderSummaryCard
+        className="hidden xl:block"
+        partnerKey="world-first"
+        partnerName="World First"
+        rows={[
+          { label: "Shipment Type", value: form.watch("shipmentType") === "domestic" ? "Domestic" : "International" },
+          { label: "Service", value: partnerService || "—" },
+          { label: "Product", value: partnerProduct || "—" },
+          { label: "Destination", value: destinationCountry || destinationCode || "—" },
+          { label: "Packages", value: numberOfPieces || 1 },
+          { label: "Actual Weight", value: `${totalActual.toFixed(3)} kg` },
+          { label: "Volumetric Weight", value: `${totalVol.toFixed(3)} kg` },
+          { label: "Chargeable Weight", value: `${chargeWeight.toFixed(3)} kg`, strong: true },
+        ]}
+        amount={`₹${Math.round(selectedRate?.grandTotal ?? chargeTotal).toLocaleString("en-IN")}`}
+        submit={
+          <>
+            <SummarySubmitButton
+              disabled={!canSubmit}
+              submitting={submitting}
+              label={submitLabel}
+              pendingLabel={submitPendingLabel}
+              testId="button-create-booking-summary"
+            />
+            {!canSubmit ? (
+              <p className="text-center text-xs text-muted-foreground">Fill every required field to enable booking.</p>
+            ) : null}
+          </>
+        }
+      />
+
       <div
-        className="fixed bottom-0 right-0 z-40 border-t bg-background px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] md:px-6"
+        className="fixed bottom-0 right-0 z-40 border-t bg-background px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] md:px-6 xl:hidden"
         style={{ left: footerLeft }}
       >
         <div className="flex flex-wrap items-center justify-end gap-3">

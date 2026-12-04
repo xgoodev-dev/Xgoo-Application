@@ -1,4 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BookingSectionTitle,
+  OrderSummaryCard,
+  SummarySubmitButton,
+  VolumetricFormulaNote,
+  bookingContentClass,
+  bookingSectionClass,
+  bookingTriggerClass,
+  formatKg,
+  volumetricKg,
+} from "@/components/bookings/booking-ui";
 import { useQuery } from "@tanstack/react-query";
 import type { UseFormReturn } from "react-hook-form";
 import {
@@ -302,19 +313,22 @@ export function DelhiveryOrderForm({
     : "";
   const boxCount = boxRows.reduce((sum, row) => sum + Math.max(1, parseInt(row.numberOfPieces || "1", 10) || 1), 0);
   const chargeableKg = boxRows.reduce((sum, row) => sum + (parseFloat(row.weight || "0") || 0), 0);
+  const actualKg = chargeableKg > 0 ? chargeableKg : parseFloat(weight || "0") || 0;
+  const volumeKg = volumetricKg(boxRows);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_21rem]">
       <div className="space-y-4">
         <Accordion type="multiple" value={openSections} onValueChange={setOpenSections} className="space-y-3">
-          <AccordionItem value="pickup" className="overflow-hidden rounded-xl border bg-card">
-            <AccordionTrigger className="px-4 hover:no-underline data-[state=open]:bg-amber-50 dark:data-[state=open]:bg-amber-950/20">
-              <span className="flex items-center gap-2 text-base font-semibold">
-                <MapPin className="h-4 w-4 text-[#FF4907]" />
-                Pickup &amp; delivery details
-              </span>
+          <AccordionItem value="pickup" className={bookingSectionClass}>
+            <AccordionTrigger className={bookingTriggerClass}>
+              <BookingSectionTitle
+                icon={MapPin}
+                title="Pickup & Delivery Details"
+                subtitle="Choose the pickup location and enter the consignee."
+              />
             </AccordionTrigger>
-            <AccordionContent className="px-4 pb-4">
+            <AccordionContent className={bookingContentClass}>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Pickup</Label>
@@ -426,14 +440,15 @@ export function DelhiveryOrderForm({
             </AccordionContent>
           </AccordionItem>
 
-          <AccordionItem value="order" className="overflow-hidden rounded-xl border bg-card">
-            <AccordionTrigger className="px-4 hover:no-underline data-[state=open]:bg-amber-50 dark:data-[state=open]:bg-amber-950/20">
-              <span className="flex items-center gap-2 text-base font-semibold">
-                <Package className="h-4 w-4" />
-                Order details
-              </span>
+          <AccordionItem value="order" className={bookingSectionClass}>
+            <AccordionTrigger className={bookingTriggerClass}>
+              <BookingSectionTitle
+                icon={Package}
+                title="Order Details"
+                subtitle="Delivery account, seller and order reference."
+              />
             </AccordionTrigger>
-            <AccordionContent className="px-4 pb-4">
+            <AccordionContent className={bookingContentClass}>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField
                   control={form.control}
@@ -527,14 +542,15 @@ export function DelhiveryOrderForm({
             </AccordionContent>
           </AccordionItem>
 
-          <AccordionItem value="product" className="overflow-hidden rounded-xl border bg-card">
-            <AccordionTrigger className="px-4 hover:no-underline data-[state=open]:bg-amber-50 dark:data-[state=open]:bg-amber-950/20">
-              <span className="flex items-center gap-2 text-base font-semibold">
-                <Box className="h-4 w-4" />
-                Product &amp; box details
-              </span>
+          <AccordionItem value="product" className={bookingSectionClass}>
+            <AccordionTrigger className={bookingTriggerClass}>
+              <BookingSectionTitle
+                icon={Box}
+                title="Product & Package Details"
+                subtitle="Item, payment mode, and box dimensions."
+              />
             </AccordionTrigger>
-            <AccordionContent className="px-4 pb-4 space-y-5">
+            <AccordionContent className={cn(bookingContentClass, "space-y-5")}>
               <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem]">
                 <div className="space-y-2">
                   <Label>Product details</Label>
@@ -627,7 +643,7 @@ export function DelhiveryOrderForm({
               <div className="space-y-3">
                 <p className="text-sm font-medium">Box details</p>
                 {boxRows.map((row, index) => (
-                  <div key={row.id} className="grid items-end gap-2 rounded-md border p-3 sm:grid-cols-[7.5rem_4.5rem_repeat(3,4.5rem)_7rem_auto]">
+                  <div key={row.id} className="grid items-end gap-2 rounded-lg border bg-muted/20 p-3 sm:grid-cols-[7.5rem_4.5rem_repeat(3,4.5rem)_7rem_auto]">
                     {index === 0 ? (
                       <FormField
                         control={form.control}
@@ -733,6 +749,7 @@ export function DelhiveryOrderForm({
                   Add another box size +
                 </Button>
                 <p className="text-xs text-muted-foreground">A maximum of 5 boxes can be added.</p>
+                <VolumetricFormulaNote />
                 <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
                   Provide accurate shipment weight and dimensions. Quoted shipping charges are based on this information and can change if the shipment is verified after pickup.
                 </p>
@@ -742,82 +759,76 @@ export function DelhiveryOrderForm({
         </Accordion>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-4 h-fit">
-        <div className="rounded-xl border bg-card p-4">
-          <h3 className="mb-3 flex items-center gap-2 font-semibold">
-            <Truck className="h-4 w-4 text-[#FF4907]" />
-            Order Summary
-          </h3>
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Pickup from</dt>
-              <dd className="max-w-[10rem] truncate text-right font-medium">{pickupName || "—"}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Deliver to</dt>
-              <dd className="max-w-[10rem] truncate text-right font-medium">{receiverCity || receiverName || "—"}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Box / item count</dt>
-              <dd className="font-medium">{boxCount || numberOfPieces || 1}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Payment type</dt>
-              <dd className="font-medium capitalize">{paymentType}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Chargeable Weight</dt>
-              <dd className="font-medium">{chargeableKg > 0 ? `${(chargeableKg * 1000).toFixed(0)} gm` : weight ? `${kgToGm(weight) || "—"} gm` : "—"}</dd>
-            </div>
-          </dl>
-          <div className="mt-4 space-y-2">
-            <p className="text-sm font-medium">Shipping method</p>
-            <FormField
-              control={form.control}
-              name="serviceType"
-              render={({ field }) => (
-                <div className="grid grid-cols-2 gap-2">
-                  {([
-                    { value: "surface", label: "Surface", hint: "Standard" },
-                    { value: "air", label: "Express", hint: "Air" },
-                  ] as const).map((option) => (
+      <OrderSummaryCard
+        partnerKey="delhivery"
+        partnerName="Delhivery"
+        rows={[
+          { label: "Shipment Type", value: "Domestic" },
+          { label: "Service", value: serviceType === "air" ? "Express (Air)" : "Surface (Standard)" },
+          { label: "Pickup from", value: pickupName || "—" },
+          { label: "Deliver to", value: receiverCity || receiverName || "—" },
+          { label: "Packages", value: boxCount || numberOfPieces || 1 },
+          { label: "Payment Type", value: <span className="capitalize">{paymentType}</span> },
+          { label: "Actual Weight", value: formatKg(actualKg) },
+          { label: "Volumetric Weight", value: formatKg(volumeKg) },
+          { label: "Chargeable Weight", value: formatKg(Math.max(actualKg, volumeKg)), strong: true },
+        ]}
+        amount={isPricing ? "…" : `₹${chargedAmount}`}
+        amountLoading={isPricing}
+        onRateCalculator={onRefreshRate}
+        rateTestId="button-delhivery-rate"
+        submit={
+          <SummarySubmitButton
+            disabled={!destinationReady}
+            submitting={submitting}
+            label={submitLabel}
+            pendingLabel={submitPendingLabel}
+          />
+        }
+      >
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Shipping Method</p>
+          <FormField
+            control={form.control}
+            name="serviceType"
+            render={({ field }) => (
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { value: "surface", label: "Surface", hint: "Standard" },
+                  { value: "air", label: "Express", hint: "Air" },
+                ] as const).map((option) => {
+                  const selected = serviceType === option.value;
+                  return (
                     <button
                       key={option.value}
                       type="button"
                       onClick={() => field.onChange(option.value)}
                       className={cn(
-                        "rounded-lg border px-3 py-3 text-left text-sm",
-                        (serviceType === option.value)
-                          ? "border-[#FF4907] ring-1 ring-[#FF4907]"
-                          : "border-border",
+                        "flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors",
+                        selected ? "border-primary bg-orange-50 dark:bg-orange-500/15" : "border-border hover:bg-muted/50",
                       )}
                       data-testid={`button-delhivery-method-${option.value}`}
                     >
-                      <span className="block font-medium">{option.label}</span>
-                      <span className="text-xs text-muted-foreground">{option.hint}</span>
+                      <span
+                        className={cn(
+                          "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2",
+                          selected ? "border-primary" : "border-muted-foreground/40",
+                        )}
+                      >
+                        {selected ? <span className="h-1.5 w-1.5 rounded-full bg-primary" /> : null}
+                      </span>
+                      <span className="leading-tight">
+                        <span className={cn("block font-medium", selected && "text-primary")}>{option.label}</span>
+                        <span className="text-xs text-muted-foreground">{option.hint}</span>
+                      </span>
                     </button>
-                  ))}
-                </div>
-              )}
-            />
-          </div>
-          <div className="mt-4 border-t pt-3">
-            <p className="text-xs text-muted-foreground">Estimated amount</p>
-            <p className="text-xl font-bold text-[#FF4907]">
-              {isPricing ? "…" : `Rs. ${chargedAmount}`}
-            </p>
-          </div>
+                  );
+                })}
+              </div>
+            )}
+          />
         </div>
-        <div className="flex flex-col gap-2">
-          <Button type="button" variant="outline" onClick={onRefreshRate} data-testid="button-delhivery-rate">
-            <Calculator className="mr-2 h-4 w-4" />
-            Rate calculator
-          </Button>
-          <Button type="submit" disabled={submitting || !destinationReady} data-testid="button-create-booking">
-            {submitting ? submitPendingLabel : submitLabel}
-          </Button>
-        </div>
-      </aside>
+      </OrderSummaryCard>
 
       <Sheet open={customerOpen} onOpenChange={setCustomerOpen}>
         <SheetContent side="right" className="sm:max-w-lg overflow-y-auto">

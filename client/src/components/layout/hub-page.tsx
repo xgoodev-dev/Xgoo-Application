@@ -3,7 +3,7 @@
  *
  * Every Hub page should render inside <PageShell> and start with <PageHeader>.
  * The goal is one consistent rhythm across pages:
- *   - Page:     max-w-7xl, vertical gap of 1.5rem (2rem on lg)
+ *   - Page:     full width by default; `narrow` for forms/settings
  *   - Header:   title 20px → 24px, muted description, actions wrap under the
  *               title on phones and sit to the right from `sm` up
  *   - Sections: card-like blocks with an optional title/description/actions row
@@ -31,14 +31,14 @@ export function PageShell({
   children,
   ...props
 }: React.HTMLAttributes<HTMLDivElement> & {
-  /** `default` = max-w-7xl, `narrow` = max-w-4xl (forms/settings), `full` = no cap (wide grids). */
+  /** `default` / `full` use the full Hub canvas; `narrow` for forms/settings. */
   width?: "default" | "narrow" | "full";
 }) {
   return (
     <div
       className={cn(
-        "mx-auto flex w-full min-w-0 flex-col gap-5 sm:gap-6",
-        width === "default" && "max-w-7xl",
+        "mx-auto flex w-full min-w-0 flex-col gap-3 sm:gap-4",
+        width === "default" && "max-w-none",
         width === "narrow" && "max-w-4xl",
         width === "full" && "max-w-none",
         className,
@@ -76,7 +76,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        "flex min-w-0 flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:pb-5",
+        "flex min-w-0 flex-col gap-3 border-b border-zinc-200/80 pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:pb-5",
         className,
       )}
     >
@@ -92,14 +92,14 @@ export function PageHeader({
           </Link>
         ) : null}
         {eyebrow ? (
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{eyebrow}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#FF4907]">{eyebrow}</p>
         ) : null}
         <h1
-          className="flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight text-foreground sm:text-2xl"
+          className="flex min-w-0 items-center gap-2 text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl"
           data-testid={titleTestId}
         >
           {Icon ? (
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center bg-primary/10 text-primary">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FFF0E8] text-[#FF4907]">
               <Icon className="h-4 w-4" />
             </span>
           ) : null}
@@ -165,7 +165,8 @@ export function PageSection({
       id={id}
       className={cn(
         "min-w-0",
-        !bare && "border border-card-border bg-card text-card-foreground shadow-sm",
+        !bare &&
+          "rounded-2xl border border-zinc-200/80 bg-white text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]",
         className,
       )}
     >
@@ -173,7 +174,7 @@ export function PageSection({
         <div
           className={cn(
             "flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4",
-            bare ? "mb-3" : "border-b border-border px-4 py-3 sm:px-5",
+            bare ? "mb-3" : "border-b border-zinc-100 px-4 py-3 sm:px-5",
           )}
         >
           <div className="min-w-0">
@@ -262,7 +263,7 @@ export function StatTile({
       onClick={onClick}
       data-testid={testId}
       className={cn(
-        "flex min-w-0 flex-col gap-2 border border-card-border bg-card p-3 text-left shadow-sm sm:p-4",
+        "flex min-w-0 flex-col gap-2 rounded-2xl border border-zinc-200/80 bg-white p-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)] sm:p-4",
         onClick && "transition-colors hover:border-primary/50",
         active && "border-primary ring-1 ring-primary",
         className,
@@ -271,7 +272,12 @@ export function StatTile({
       <div className="flex items-start justify-between gap-2">
         <span className="min-w-0 text-xs font-medium text-muted-foreground sm:text-sm">{label}</span>
         {Icon ? (
-          <span className={cn("hidden h-8 w-8 shrink-0 items-center justify-center sm:inline-flex", toneClass)}>
+          <span
+            className={cn(
+              "hidden h-8 w-8 shrink-0 items-center justify-center rounded-full sm:inline-flex",
+              toneClass,
+            )}
+          >
             <Icon className="h-4 w-4" />
           </span>
         ) : null}
@@ -444,7 +450,7 @@ export function MobileCard({
       }
       data-testid={testId}
       className={cn(
-        "min-w-0 border border-card-border bg-card p-3 text-card-foreground shadow-sm",
+        "min-w-0 rounded-2xl border border-zinc-200/80 bg-white p-3 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]",
         onClick && "cursor-pointer transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         selected && "border-primary ring-1 ring-primary",
         className,
@@ -460,7 +466,7 @@ export function MobileCard({
       {children ? <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">{children}</dl> : null}
       {footer ? (
         <div
-          className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3"
+          className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3"
           onClick={(e) => e.stopPropagation()}
         >
           {footer}
@@ -492,7 +498,12 @@ export function MobileField({
 /** Bordered surface for tables on md+ so they look the same everywhere. */
 export function TableSurface({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn("min-w-0 overflow-hidden border border-card-border bg-card shadow-sm", className)}>
+    <div
+      className={cn(
+        "min-w-0 overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]",
+        className,
+      )}
+    >
       {children}
     </div>
   );

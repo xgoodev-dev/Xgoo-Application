@@ -6,7 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { NotificationsMenu, UserMenu } from "@/components/hub-header-actions";
 import { useAuth } from "@/hooks/use-auth";
 import {
   customerGoogleOAuthBookPath,
@@ -120,27 +120,37 @@ function AuthenticatedApp() {
   const sidebarStyle = {
     "--sidebar-width": "16rem",
     "--sidebar-width-icon": "3.5rem",
+    /* Soft SaaS Hub look (matches dashboard reference); marketing/Go keep sharp brand radius. */
+    "--radius": "0.75rem",
+    "--shadow-sm": "0 1px 2px rgba(15,23,42,0.04), 0 4px 16px rgba(15,23,42,0.04)",
+    "--shadow": "0 1px 2px rgba(15,23,42,0.04), 0 8px 24px rgba(15,23,42,0.06)",
+    "--shadow-md": "0 1px 2px rgba(15,23,42,0.05), 0 12px 28px rgba(15,23,42,0.08)",
   };
 
   if (isLoading) return <LoadingScreen />;
 
   return (
     <SidebarProvider style={sidebarStyle as React.CSSProperties}>
-      <div className="flex h-screen w-full">
+      <div className="flex h-screen w-full bg-[#F6F7F9] dark:bg-background">
         <AppSidebar />
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:h-14 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-0">
-            <SidebarTrigger className="h-9 w-9 shrink-0" data-testid="button-sidebar-toggle" />
-            <div className="min-w-0 flex-1 sm:max-w-md">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-border/70 bg-card px-3 py-2 sm:h-16 sm:flex-nowrap sm:gap-3 sm:py-0 lg:px-5">
+            <SidebarTrigger
+              className="h-10 w-10 shrink-0 rounded-lg text-muted-foreground md:hidden"
+              data-testid="button-sidebar-toggle"
+            />
+            <div className="min-w-0 flex-1 lg:max-w-[42rem]">
               <HubHeaderSearch />
             </div>
-            <div className="flex shrink-0 items-center gap-2 sm:order-none sm:ml-auto">
+            <div className="flex shrink-0 items-center gap-1 sm:ml-auto sm:gap-2">
               <StoreLocationChip className="hidden sm:inline-flex" />
-              <ThemeToggle />
+              <NotificationsMenu />
+              <span className="mx-1 hidden h-7 w-px bg-border sm:block" aria-hidden />
+              <UserMenu />
             </div>
-            <StoreLocationChip className="order-last h-9 w-full max-w-none sm:hidden" />
+            <StoreLocationChip className="order-last w-full max-w-none sm:hidden" />
           </header>
-          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4 sm:py-5 md:px-6 md:py-6 lg:px-8">
+          <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4 sm:py-5 lg:px-6 lg:py-6">
             <CommandOnlyRedirect />
             <Switch>
               <Route path="/dashboard" component={DashboardPage} />

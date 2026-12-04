@@ -47,6 +47,18 @@ export const WHATSAPP_MESSAGE_TYPES = [
     description: "Confirmation after a shipment is booked successfully.",
   },
   {
+    key: "shipment_booked",
+    label: "Shipment Booked + invoice (sender)",
+    description:
+      "Sent once to the sender when a shipment is created in Hub or pulled from a courier portal. Body: {{1}} name, {{2}} booking ID, {{3}} invoice link. Button: Track shipment, URL https://www.xgoo.in/t/{{1}} (booking ID). Booking ID only — no AWB.",
+  },
+  {
+    key: "shipment_booked_no_invoice",
+    label: "Shipment Booked — no invoice (receiver)",
+    description:
+      "Sent to the receiver, and to the sender when there is no invoice amount. Body: {{1}} name, {{2}} booking ID. Button: Track shipment, URL https://www.xgoo.in/t/{{1}} (booking ID).",
+  },
+  {
     key: "tracking",
     label: "Shipment Tracking",
     description: "Tracking link and AWB details for in-transit shipments.",
@@ -174,7 +186,11 @@ const defaultAutomation = (): WhatsAppSettings["automation"] =>
       whatsAppAutomationRuleSchema.parse(
         key === "welcome"
           ? { enabled: false, templateName: "", languageCode: "en" }
-          : key === "receiver_ack" || key === "tracking" || key === "shipment_status"
+          : key === "receiver_ack" ||
+          key === "tracking" ||
+          key === "shipment_status" ||
+          key === "shipment_booked" ||
+          key === "shipment_booked_no_invoice"
             ? { enabled: true, templateName: "", languageCode: "en" }
             : {},
       ),

@@ -1,58 +1,44 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { format } from "date-fns";
 import {
-  Package,
-  IndianRupee,
-  Clock,
-  TrendingUp,
+  AlertTriangle,
+  ArrowDown,
   ArrowRight,
-  Truck,
-  Users,
-  Inbox,
+  ArrowUp,
+  Box,
   Calculator,
-  Receipt,
-  BarChart3,
-  Bot,
-  Calendar,
+  CalendarClock,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Download,
+  FileText,
+  Inbox,
+  Info,
+  Package,
+  ReceiptText,
+  SlidersHorizontal,
+  Truck,
+  XCircle,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Area, Bar, CartesianGrid, Cell, ComposedChart, Pie, PieChart, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  ChartLegend,
-  ChartLegendContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { EmptyState, PageHeader, PageSection, PageShell, StatGrid, StatTile, Toolbar } from "@/components/layout/hub-page";
+import { EmptyState, PageShell } from "@/components/layout/hub-page";
 import { CommandStoreOverview } from "@/components/command/CommandStoreOverview";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
@@ -61,6 +47,7 @@ import { scopeHubRecords } from "@/lib/hub-store-scope";
 import { apiRequest } from "@/lib/queryClient";
 import { quotationForEnquiry, type EnquiryWithQuote } from "@/lib/enquiry-quote";
 import { isCustomerBookingOrder } from "@/lib/booking-orders";
+import { cn } from "@/lib/utils";
 import type { CourierPartner, ShipmentWithRelations, Quotation } from "@shared/schema";
 import {
   ANALYTICS_DATE_PRESET_LABELS,
@@ -90,43 +77,71 @@ interface ReportData {
   };
 }
 
-const statusColors: Record<string, string> = {
-  booked:
-    "bg-amber-100 text-amber-700 dark:bg-zinc-800 dark:text-zinc-200 dark:border dark:border-zinc-700",
-  picked_up:
-    "bg-blue-100 text-blue-700 dark:bg-zinc-800 dark:text-blue-400 dark:border dark:border-zinc-700",
-  in_transit:
-    "bg-purple-100 text-purple-700 dark:bg-zinc-800 dark:text-purple-300 dark:border dark:border-zinc-700",
-  delivered:
-    "bg-green-100 text-green-700 dark:bg-zinc-800 dark:text-green-400 dark:border dark:border-zinc-700",
-  cancelled:
-    "bg-red-100 text-red-700 dark:bg-zinc-800 dark:text-red-400 dark:border dark:border-zinc-700",
+/** Card surface for this page: soft rounded panels that work in light and dark. */
+const panel = "rounded-xl border border-border/70 bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]";
+
+const STATUS_META: Record<string, { label: string; color: string; badge: string; icon: LucideIcon }> = {
+  booked: {
+    label: "Booked",
+    color: "#FF6A1A",
+    badge: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+    icon: Package,
+  },
+  picked_up: {
+    label: "Picked Up",
+    color: "#0EA5E9",
+    badge: "bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
+    icon: Truck,
+  },
+  in_transit: {
+    label: "In Transit",
+    color: "#8B5CF6",
+    badge: "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
+    icon: Truck,
+  },
+  delivered: {
+    label: "Delivered",
+    color: "#22C55E",
+    badge: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+    icon: CheckCircle2,
+  },
+  cancelled: {
+    label: "Cancelled",
+    color: "#D4D4D8",
+    badge: "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+    icon: XCircle,
+  },
 };
 
-const statusLabels: Record<string, string> = {
-  booked: "Booked",
-  picked_up: "Picked Up",
-  in_transit: "In Transit",
-  delivered: "Delivered",
-  cancelled: "Cancelled",
-};
+const KPI_TONES = {
+  orange: {
+    card: "bg-orange-50/70 border-orange-100 dark:bg-orange-500/10 dark:border-orange-500/20",
+    icon: "bg-orange-100 text-[#FF4907] dark:bg-orange-500/20",
+  },
+  blue: {
+    card: "bg-blue-50/70 border-blue-100 dark:bg-blue-500/10 dark:border-blue-500/20",
+    icon: "bg-blue-100 text-blue-600 dark:bg-blue-500/20 dark:text-blue-300",
+  },
+  green: {
+    card: "bg-emerald-50/70 border-emerald-100 dark:bg-emerald-500/10 dark:border-emerald-500/20",
+    icon: "bg-emerald-100 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300",
+  },
+  amber: {
+    card: "bg-amber-50/70 border-amber-100 dark:bg-amber-500/10 dark:border-amber-500/20",
+    icon: "bg-amber-100 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300",
+  },
+  rose: {
+    card: "bg-rose-50/70 border-rose-100 dark:bg-rose-500/10 dark:border-rose-500/20",
+    icon: "bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300",
+  },
+} as const;
 
-const revenueChartConfig = {
-  revenue: { label: "Revenue", color: "hsl(var(--primary))" },
-  bookings: { label: "Bookings", color: "hsl(142 76% 36%)" },
+const trendChartConfig = {
+  bookings: { label: "Bookings", color: "#FF6A1A" },
+  revenue: { label: "Revenue", color: "#22C55E" },
 } satisfies ChartConfig;
 
-const statusChartConfig = {
-  booked: { label: "Booked", color: "hsl(38 92% 50%)" },
-  picked_up: { label: "Picked Up", color: "hsl(217 91% 60%)" },
-  in_transit: { label: "In Transit", color: "hsl(271 81% 56%)" },
-  delivered: { label: "Delivered", color: "hsl(142 76% 36%)" },
-  cancelled: { label: "Cancelled", color: "hsl(0 72% 51%)" },
-} satisfies ChartConfig;
-
-const partnerChartConfig = {
-  bookings: { label: "Bookings", color: "hsl(var(--primary))" },
-} satisfies ChartConfig;
+const TYPE_COLORS = ["#FF6A1A", "#8B5CF6", "#0EA5E9"];
 
 function formatCurrency(amount: string | number) {
   const num = typeof amount === "string" ? parseFloat(amount) : amount;
@@ -143,91 +158,182 @@ function formatCurrencyShort(amount: number) {
   return `₹${Math.round(amount)}`;
 }
 
-function percentDelta(current: number, previous: number): string | null {
-  if (!Number.isFinite(current) || !Number.isFinite(previous)) return null;
-  if (previous === 0) return current > 0 ? "+100%" : null;
-  const pct = ((current - previous) / previous) * 100;
-  const rounded = Math.round(pct);
-  if (rounded === 0) return "0% vs prior";
-  return `${rounded > 0 ? "+" : ""}${rounded}% vs prior`;
+/** Signed whole-number percentage change, or null when there is nothing to compare against. */
+function percentChange(current: number, previous: number): number | null {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
 }
 
-function QuickActionIcon({
-  href,
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function KpiCard({
+  title,
+  value,
   icon: Icon,
-  label,
-  badge,
-  testId,
-  iconClassName = "text-primary",
-  bgClassName = "from-primary/25 to-primary/5 border-primary/20",
+  tone,
+  change,
+  changeHint,
+  loading,
 }: {
-  href: string;
+  title: string;
+  value: number;
   icon: LucideIcon;
-  label: string;
-  badge?: number;
-  testId?: string;
-  iconClassName?: string;
-  bgClassName?: string;
+  tone: keyof typeof KPI_TONES;
+  change?: number | null;
+  changeHint?: string;
+  loading?: boolean;
 }) {
+  const t = KPI_TONES[tone];
+  return (
+    <div className={cn("flex min-w-0 items-center gap-3 rounded-xl border p-3.5 sm:gap-4 sm:p-4", t.card)}>
+      <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full sm:h-14 sm:w-14", t.icon)}>
+        <Icon className="h-5 w-5 sm:h-7 sm:w-7" strokeWidth={1.75} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium text-foreground/80 sm:text-sm">{title}</p>
+        <div className="mt-1 flex flex-wrap items-end justify-between gap-x-2 gap-y-0.5">
+          {loading ? (
+            <Skeleton className="h-8 w-14" />
+          ) : (
+            <span className="text-2xl font-bold leading-none tabular-nums text-foreground sm:text-[1.75rem]">
+              {value.toLocaleString("en-IN")}
+            </span>
+          )}
+          {!loading && change != null ? (
+            <span className="flex flex-col items-end leading-tight">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums",
+                  change >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400",
+                )}
+              >
+                {change >= 0 ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />}
+                {change >= 0 ? "+" : ""}
+                {change}%
+              </span>
+              {changeHint ? <span className="hidden text-[10px] text-muted-foreground sm:block">{changeHint}</span> : null}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Panel({
+  title,
+  icon,
+  info,
+  action,
+  className,
+  children,
+}: {
+  title: string;
+  icon?: ReactNode;
+  info?: string;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={cn(panel, "flex min-w-0 flex-col p-4 sm:p-5", className)}>
+      <header className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold text-foreground">
+          {icon}
+          <span className="truncate">{title}</span>
+          {info ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Info className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </TooltipTrigger>
+              <TooltipContent>{info}</TooltipContent>
+            </Tooltip>
+          ) : null}
+        </h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function ViewLink({ href, label = "View All", testId }: { href: string; label?: string; testId?: string }) {
   return (
     <Link
       href={href}
       data-testid={testId}
-      className="group flex min-w-0 flex-col items-center gap-2 border border-transparent p-2 text-center transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary hover:underline"
     >
-      <div className="relative">
-        <div
-          className={`flex h-11 w-11 items-center justify-center border bg-gradient-to-br transition-transform group-hover:-translate-y-0.5 sm:h-12 sm:w-12 ${bgClassName}`}
-        >
-          <Icon className={`h-5 w-5 ${iconClassName}`} />
-        </div>
-        {badge != null && badge > 0 && (
-          <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold tabular-nums text-primary-foreground">
-            {badge > 99 ? "99+" : badge}
-          </span>
-        )}
-      </div>
-      <span className="line-clamp-2 text-[11px] font-medium leading-tight sm:text-xs">{label}</span>
+      {label}
+      <ArrowRight className="h-4 w-4" />
     </Link>
   );
 }
 
-function StatsCard({
-  title,
-  value,
-  subtitle,
-  icon: Icon,
+function Donut({
+  data,
+  total,
+  centerLabel,
 }: {
-  title: string;
-  value: string;
-  subtitle?: string;
-  icon: LucideIcon;
+  data: Array<{ key: string; label: string; value: number; color: string }>;
+  total: number;
+  centerLabel: string;
 }) {
-  return <StatTile label={title} value={value} hint={subtitle} icon={Icon} tone="primary" />;
+  const config = Object.fromEntries(data.map((d) => [d.key, { label: d.label, color: d.color }])) as ChartConfig;
+  return (
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+      <div className="relative h-[168px] w-[168px] shrink-0">
+        <ChartContainer config={config} className="aspect-square h-full w-full">
+          <PieChart>
+            <ChartTooltip content={<ChartTooltipContent hideLabel nameKey="key" />} />
+            <Pie
+              data={data}
+              dataKey="value"
+              nameKey="key"
+              innerRadius={58}
+              outerRadius={82}
+              paddingAngle={data.length > 1 ? 1.5 : 0}
+              stroke="none"
+              startAngle={90}
+              endAngle={-270}
+            >
+              {data.map((entry) => (
+                <Cell key={entry.key} fill={entry.color} />
+              ))}
+            </Pie>
+          </PieChart>
+        </ChartContainer>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-2xl font-bold tabular-nums text-foreground">{total.toLocaleString("en-IN")}</span>
+          <span className="text-xs text-muted-foreground">{centerLabel}</span>
+        </div>
+      </div>
+      <ul className="w-full min-w-0 flex-1 space-y-2.5">
+        {data.map((d) => (
+          <li key={d.key} className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2.5 text-sm">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} />
+            <span className="truncate text-foreground/80">{d.label}</span>
+            <span className="text-right font-semibold tabular-nums text-foreground">{d.value.toLocaleString("en-IN")}</span>
+            <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+              ({total > 0 ? ((d.value / total) * 100).toFixed(1) : "0.0"}%)
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
-function RecentShipmentRow({ shipment }: { shipment: ShipmentWithRelations }) {
+function RowIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3 border-b py-3 last:border-0">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="hidden h-9 w-9 shrink-0 items-center justify-center bg-muted sm:flex">
-          <Package className="h-4 w-4 text-muted-foreground" />
-        </div>
-        <div className="min-w-0">
-          <div className="truncate font-mono text-sm font-medium">{shipment.bookingNumber}</div>
-          <div className="truncate text-xs text-muted-foreground">To {shipment.receiverCity || "N/A"}</div>
-        </div>
-      </div>
-      <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
-        <div className="text-right">
-          <div className="text-sm font-medium">{formatCurrency(shipment.totalAmount)}</div>
-          <div className="text-xs text-muted-foreground">{shipment.courierPartner?.name || "N/A"}</div>
-        </div>
-        <Badge variant="secondary" className={statusColors[shipment.status]}>
-          {statusLabels[shipment.status] || shipment.status}
-        </Badge>
-      </div>
-    </div>
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border bg-muted/40 text-muted-foreground">
+      <Icon className="h-4 w-4" />
+    </span>
   );
 }
 
@@ -317,692 +423,491 @@ export default function DashboardPage() {
       .slice()
       .reverse()
       .map((row) => ({
-        date: format(new Date(`${row.date}T00:00:00`), "MMM d"),
+        date: format(new Date(`${row.date}T00:00:00`), "d MMM"),
         revenue: parseFloat(row.revenue) || 0,
         bookings: row.bookings,
       })) ?? [];
 
-  const statusPieData = hubStats
-    ? (
-        [
-          "booked",
-          "picked_up",
-          "in_transit",
-          "delivered",
-          "cancelled",
-        ] as const
-      )
-        .map((name) => ({
-          name,
-          value: hubStats.statusCounts[name] || 0,
-          fill: `var(--color-${name})`,
-        }))
-        .filter((d) => d.value > 0)
-    : [];
+  const statusCounts = hubStats?.statusCounts || {};
+  const statusData = (["booked", "picked_up", "in_transit", "delivered", "cancelled"] as const)
+    .map((key) => ({ key, label: STATUS_META[key].label, value: statusCounts[key] || 0, color: STATUS_META[key].color }))
+    .filter((d) => d.value > 0 || d.key !== "picked_up");
+  const totalStatus = statusData.reduce((s, d) => s + d.value, 0);
 
-  const partnerBarData = (hubStats?.byPartner.length ? hubStats.byPartner : reportData?.partnerWise || [])
-    .slice(0, 6)
-    .map((p) => ({
-      name: p.partnerName.length > 12 ? `${p.partnerName.slice(0, 12)}…` : p.partnerName,
-      bookings: p.bookings,
-      revenue: parseFloat(p.revenue) || 0,
-    }));
+  const partnerRows = (hubStats?.byPartner.length ? hubStats.byPartner : reportData?.partnerWise || [])
+    .slice()
+    .sort((a, b) => b.bookings - a.bookings)
+    .slice(0, 5);
+  const partnerMax = Math.max(1, ...partnerRows.map((p) => p.bookings));
 
-  const totalStatus = statusPieData.reduce((s, d) => s + d.value, 0);
-  const bookingDelta = percentDelta(
-    hubStats?.period.bookings || 0,
-    hubStats?.compare.bookings || 0,
-  );
-  const revenueDelta = percentDelta(
-    parseFloat(hubStats?.period.revenue || "0"),
-    parseFloat(hubStats?.compare.revenue || "0"),
-  );
+  const statusBooked = statusCounts.booked || 0;
+  const statusInTransit = statusCounts.in_transit || hubStats?.period.inTransit || 0;
+  const statusDelivered = statusCounts.delivered || hubStats?.period.delivered || 0;
+  const statusCancelled = statusCounts.cancelled || 0;
+  const statusPickedUp = statusCounts.picked_up || 0;
+  const pendingPickup = statusBooked + statusPickedUp;
+  const totalShipments = hubStats?.period.bookings || totalStatus;
+  const bookingChange = percentChange(hubStats?.period.bookings || 0, hubStats?.compare.bookings || 0);
   const pendingPayments = parseFloat(hubStats?.pendingPayments || "0");
-  const showAttention =
-    (hubStats?.pendingBookingRequests ?? 0) > 0 ||
-    (hubStats?.todayBookingRequests ?? 0) > 0 ||
-    pendingPayments > 0;
+  const failedSyncCount = hubShipments.filter((s) => s.partnerSyncStatus === "failed").length;
+
+  const attentionItems = [
+    hubStats?.pendingBookingRequests
+      ? {
+          lead: String(hubStats.pendingBookingRequests),
+          label: `Pending Booking${hubStats.pendingBookingRequests === 1 ? "" : "s"}`,
+          href: "/bookings",
+        }
+      : null,
+    pendingPayments > 0
+      ? { lead: "", icon: ReceiptText, label: `${formatCurrency(pendingPayments)} Unpaid Invoices`, href: "/invoices" }
+      : null,
+    failedSyncCount > 0
+      ? {
+          lead: String(failedSyncCount),
+          label: `Shipment${failedSyncCount === 1 ? "" : "s"} failed to sync`,
+          href: "/shipments",
+        }
+      : null,
+    pendingPickup > 0
+      ? {
+          lead: String(pendingPickup),
+          label: `Pending Pickup${pendingPickup === 1 ? "" : "s"}`,
+          href: "/shipments",
+        }
+      : null,
+  ].filter(Boolean) as Array<{ lead: string; icon?: LucideIcon; label: string; href: string }>;
+
+  const quickActionLinks = [
+    { href: "/bookings/new", label: "New Booking", icon: Box, testId: "button-quick-new-booking" },
+    {
+      href: "/rate-calculator",
+      label: isCommandWorkspace ? "Rate Calculator" : "Rate Estimator",
+      icon: Calculator,
+      testId: "button-quick-rate-calculator",
+    },
+    { href: "/shipments", label: "Track Shipment", icon: Truck, testId: "button-quick-track" },
+    { href: "/invoices", label: "Create Invoice", icon: FileText },
+    { href: "/reports", label: "Download Reports", icon: Download, testId: "button-quick-reports" },
+  ];
+
+  const typeData = (hubStats?.byShipmentType || []).map((row, i) => ({
+    key: row.label,
+    label: row.label,
+    value: row.bookings,
+    color: TYPE_COLORS[i % TYPE_COLORS.length],
+  }));
+  const typeTotal = typeData.reduce((s, d) => s + d.value, 0);
+
+  const activeFilterCount =
+    (partnerId !== "all" ? 1 : 0) + (shipmentType !== "all" ? 1 : 0) + (importSource !== "all" ? 1 : 0);
+
+  const heading = isCommandWorkspace
+    ? `${XGOO_MODULES.command.name} dashboard`
+    : `${greeting()}${operatingStore?.name ? `, ${operatingStore.name}` : ""}`;
 
   return (
-    <PageShell>
-      <PageHeader
-        title={
-          isCommandWorkspace
-            ? `${XGOO_MODULES.command.name} dashboard`
-            : `${XGOO_MODULES.hub.name} dashboard`
-        }
-        description={
-          isCommandWorkspace
-            ? `Control every XGoo app and ${XGOO_MODULES.hub.name} store from one place.`
-            : `Shipments and bookings for ${rangeLabel}.`
-        }
-        actions={
-          <Button asChild>
-            <Link href="/bookings/new">
-              <Package className="mr-2 h-4 w-4" />
-              New booking
-            </Link>
-          </Button>
-        }
-      />
-
-      {isCommandWorkspace ? <CommandStoreOverview compact /> : null}
-
-      <PageSection contentClassName="space-y-3">
-          <Toolbar>
-            <Select
-              value={preset}
-              onValueChange={(value) => setPreset(parseAnalyticsDatePreset(value))}
+    <PageShell width="full" className="mx-auto max-w-[1600px] gap-4 sm:gap-5">
+      {/* Header */}
+      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]">
+            {heading}
+            {!isCommandWorkspace ? <span className="ml-1.5" aria-hidden>👋</span> : null}
+          </h1>
+          <p className="mt-0.5 text-sm text-muted-foreground sm:text-base">
+            {isCommandWorkspace
+              ? `Control every XGoo app and ${XGOO_MODULES.hub.name} store from one place.`
+              : "Here’s what’s happening with your shipments."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={preset} onValueChange={(value) => setPreset(parseAnalyticsDatePreset(value))}>
+            <SelectTrigger
+              className="h-11 min-w-0 flex-1 gap-2 rounded-lg bg-card px-3.5 sm:w-auto sm:flex-none"
+              data-testid="select-dashboard-period"
             >
-              <SelectTrigger className="sm:w-[160px]" data-testid="select-dashboard-period">
-                <Calendar className="mr-2 h-4 w-4" />
+              <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="truncate text-sm font-medium">{rangeLabel}</span>
+              <span className="sr-only">
                 <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ANALYTICS_DATE_PRESETS.map((key) => (
-                  <SelectItem key={key} value={key}>
-                    {ANALYTICS_DATE_PRESET_LABELS[key]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {preset === "custom" ? (
-              <>
-                <Input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  className="w-full sm:w-[150px]"
-                  data-testid="input-dashboard-from"
-                />
-                <Input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  className="w-full sm:w-[150px]"
-                  data-testid="input-dashboard-to"
-                />
-              </>
-            ) : null}
-
-            <Select value={partnerId} onValueChange={setPartnerId}>
-              <SelectTrigger className="sm:w-[180px]" data-testid="select-dashboard-partner">
-                <SelectValue placeholder="All partners" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All partners</SelectItem>
-                {partners
-                  .filter((p) => p.isActive !== false)
-                  .map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
+              </span>
+            </SelectTrigger>
+            <SelectContent>
+              {ANALYTICS_DATE_PRESETS.map((key) => (
+                <SelectItem key={key} value={key}>
+                  {ANALYTICS_DATE_PRESET_LABELS[key]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="h-11 rounded-lg bg-card px-3.5" aria-label="Filters">
+                <SlidersHorizontal className="h-4 w-4" />
+                <span className="ml-2 hidden sm:inline">Filters</span>
+                {activeFilterCount > 0 ? (
+                  <span className="ml-2 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
+                    {activeFilterCount}
+                  </span>
+                ) : null}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72 space-y-3 rounded-xl">
+              <p className="text-sm font-semibold">Filter dashboard</p>
+              <Select value={partnerId} onValueChange={setPartnerId}>
+                <SelectTrigger className="w-full rounded-lg" data-testid="select-dashboard-partner">
+                  <SelectValue placeholder="All partners" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All partners</SelectItem>
+                  {partners
+                    .filter((p) => p.isActive !== false)
+                    .map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={shipmentType}
+                onValueChange={(value) => setShipmentType(value === "all" ? "all" : (value as AnalyticsShipmentType))}
+              >
+                <SelectTrigger className="w-full rounded-lg" data-testid="select-dashboard-type">
+                  <SelectValue placeholder="All types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All types</SelectItem>
+                  {ANALYTICS_SHIPMENT_TYPES.map((type) => (
+                    <SelectItem key={type} value={type}>
+                      {type === "domestic" ? "Domestic" : "International"}
                     </SelectItem>
                   ))}
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={shipmentType}
-              onValueChange={(value) =>
-                setShipmentType(value === "all" ? "all" : (value as AnalyticsShipmentType))
-              }
-            >
-              <SelectTrigger className="sm:w-[150px]" data-testid="select-dashboard-type">
-                <SelectValue placeholder="All types" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All types</SelectItem>
-                {ANALYTICS_SHIPMENT_TYPES.map((type) => (
-                  <SelectItem key={type} value={type}>
-                    {type === "domestic" ? "Domestic" : "International"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select
-              value={importSource}
-              onValueChange={(value) =>
-                setImportSource(value === "all" ? "all" : (value as AnalyticsImportSource))
-              }
-            >
-              <SelectTrigger className="sm:w-[160px]" data-testid="select-dashboard-source">
-                <SelectValue placeholder="All sources" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All sources</SelectItem>
-                {ANALYTICS_IMPORT_SOURCES.map((source) => (
-                  <SelectItem key={source} value={source}>
-                    {source === "hub"
-                      ? "Hub booked"
-                      : source === "delhivery"
-                        ? "Delhivery"
-                        : "World First"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Toolbar>
-          <p className="text-xs text-muted-foreground">Showing {rangeLabel} · cancelled excluded from revenue</p>
-      </PageSection>
-
-      <PageSection title="Quick actions" contentClassName="p-2 sm:p-3">
-          <div className="grid grid-cols-4 gap-1 sm:grid-cols-5 md:grid-cols-9">
-            <QuickActionIcon
-              href="/bookings/new"
-              icon={Package}
-              label="New Booking"
-              testId="button-quick-new-booking"
-              bgClassName="from-orange-500/25 to-orange-500/5 border-orange-500/25"
-              iconClassName="text-orange-500"
-            />
-            <QuickActionIcon
-              href="/shipments"
-              icon={BarChart3}
-              label="Shipments"
-              bgClassName="from-sky-500/25 to-sky-500/5 border-sky-500/25"
-              iconClassName="text-sky-500"
-            />
-            <QuickActionIcon
-              href="/customers"
-              icon={Users}
-              label="Customers"
-              testId="button-quick-customers"
-              bgClassName="from-violet-500/25 to-violet-500/5 border-violet-500/25"
-              iconClassName="text-violet-500"
-            />
-            {isCommandWorkspace ? (
-              <QuickActionIcon
-                href="/partners"
-                icon={Truck}
-                label="Partners"
-                testId="button-quick-partners"
-                bgClassName="from-emerald-500/25 to-emerald-500/5 border-emerald-500/25"
-                iconClassName="text-emerald-500"
-              />
-            ) : null}
-            <QuickActionIcon
-              href="/bookings"
-              icon={Inbox}
-              label="Bookings"
-              badge={hubStats?.pendingBookingRequests}
-              testId="button-quick-booking-requests"
-              bgClassName="from-amber-500/25 to-amber-500/5 border-amber-500/25"
-              iconClassName="text-amber-500"
-            />
-            <QuickActionIcon
-              href="/bot-assistant"
-              icon={Bot}
-              label="Bot Assistant"
-              testId="button-quick-bot-assistant"
-              bgClassName="from-orange-500/25 to-orange-500/5 border-orange-500/25"
-              iconClassName="text-[#FF4907]"
-            />
-            <QuickActionIcon
-              href="/rate-calculator"
-              icon={Calculator}
-              label={isCommandWorkspace ? "Rate calculator" : "Rate estimator"}
-              testId="button-quick-rate-calculator"
-              bgClassName="from-rose-500/25 to-rose-500/5 border-rose-500/25"
-              iconClassName="text-rose-500"
-            />
-            <QuickActionIcon
-              href="/invoices"
-              icon={Receipt}
-              label="Invoices"
-              bgClassName="from-indigo-500/25 to-indigo-500/5 border-indigo-500/25"
-              iconClassName="text-indigo-500"
-            />
-            <QuickActionIcon
-              href="/reports"
-              icon={TrendingUp}
-              label="Reports"
-              testId="button-quick-reports"
-              bgClassName="from-teal-500/25 to-teal-500/5 border-teal-500/25"
-              iconClassName="text-teal-500"
-            />
-          </div>
-      </PageSection>
-
-      {showAttention ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(hubStats?.pendingBookingRequests ?? 0) > 0 ||
-          (hubStats?.todayBookingRequests ?? 0) > 0 ? (
-            <Card className="border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/5">
-              <CardContent className="flex items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-amber-100 dark:bg-amber-500/10">
-                    <Inbox className="h-5 w-5 text-amber-700 dark:text-amber-400" />
-                  </div>
-                  <div>
-                    <p className="font-semibold">Needs attention — bookings</p>
-                    <p className="text-sm text-muted-foreground">
-                      {hubStats?.pendingBookingRequests || 0} pending
-                      {(hubStats?.todayBookingRequests ?? 0) > 0 &&
-                        ` · ${hubStats?.todayBookingRequests} created today`}
-                    </p>
-                  </div>
-                </div>
-                <Button asChild size="sm">
-                  <Link href="/bookings">Open</Link>
+                </SelectContent>
+              </Select>
+              <Select
+                value={importSource}
+                onValueChange={(value) => setImportSource(value === "all" ? "all" : (value as AnalyticsImportSource))}
+              >
+                <SelectTrigger className="w-full rounded-lg" data-testid="select-dashboard-source">
+                  <SelectValue placeholder="All sources" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All sources</SelectItem>
+                  {ANALYTICS_IMPORT_SOURCES.map((source) => (
+                    <SelectItem key={source} value={source}>
+                      {source === "hub" ? "Hub booked" : source === "delhivery" ? "Delhivery" : "World First"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {activeFilterCount > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => {
+                    setPartnerId("all");
+                    setShipmentType("all");
+                    setImportSource("all");
+                  }}
+                >
+                  Clear filters
                 </Button>
-              </CardContent>
-            </Card>
-          ) : null}
-          {pendingPayments > 0 ? (
-            <Card className="border-rose-200 bg-rose-50/50 dark:border-rose-500/30 dark:bg-rose-500/5">
-              <CardContent className="flex items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-rose-100 dark:bg-rose-500/10">
-                    <Clock className="h-5 w-5 text-rose-700 dark:text-rose-400" />
-                  </div>
-                  <div>
-                    <p className="font-semibold">Needs attention — payments</p>
-                    <p className="text-sm text-muted-foreground">
-                      {formatCurrency(pendingPayments)} unpaid / credit outstanding
-                    </p>
-                  </div>
-                </div>
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/invoices">Invoices</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : null}
+              ) : null}
+            </PopoverContent>
+          </Popover>
+          <Button asChild className="h-11 w-full rounded-lg px-5 text-base font-semibold shadow-sm sm:w-auto">
+            <Link href="/bookings/new">
+              <span className="mr-1.5 text-xl leading-none">+</span>
+              New Booking
+            </Link>
+          </Button>
+        </div>
+      </div>
+
+      {preset === "custom" ? (
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
+          <Input
+            type="date"
+            value={customFrom}
+            onChange={(e) => setCustomFrom(e.target.value)}
+            className="rounded-lg sm:w-[170px]"
+            data-testid="input-dashboard-from"
+          />
+          <Input
+            type="date"
+            value={customTo}
+            onChange={(e) => setCustomTo(e.target.value)}
+            className="rounded-lg sm:w-[170px]"
+            data-testid="input-dashboard-to"
+          />
         </div>
       ) : null}
 
-      <StatGrid>
-        {statsLoading ? (
-          [...Array(4)].map((_, i) => <StatTile key={i} label={<Skeleton className="h-4 w-20" />} value="" loading />)
-        ) : (
-          <>
-            <StatsCard
-              title="Bookings"
-              value={hubStats?.period.bookings?.toString() || "0"}
-              subtitle={bookingDelta || rangeLabel}
-              icon={Package}
-            />
-            <StatsCard
-              title="Revenue"
-              value={formatCurrency(hubStats?.period.revenue || "0")}
-              subtitle={revenueDelta || "Excludes cancelled"}
-              icon={IndianRupee}
-            />
-            <StatsCard
-              title="Avg booking value"
-              value={formatCurrency(hubStats?.period.avgBookingValue || "0")}
-              subtitle={rangeLabel}
-              icon={TrendingUp}
-            />
-            <StatsCard
-              title="Delivered / moving"
-              value={`${hubStats?.period.delivered || 0} / ${hubStats?.period.inTransit || 0}`}
-              subtitle="Delivered · picked up + in transit"
-              icon={Truck}
-            />
-          </>
-        )}
-      </StatGrid>
+      {isCommandWorkspace ? <CommandStoreOverview compact /> : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Revenue trend</CardTitle>
-            <CardDescription>{rangeLabel}</CardDescription>
-          </CardHeader>
-          <CardContent>
+      {/* KPIs */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
+        <div className="col-span-2 lg:col-span-1">
+          <KpiCard
+            title="Total Shipments"
+            value={totalShipments}
+            icon={Box}
+            tone="orange"
+            change={bookingChange}
+            changeHint="vs prior period"
+            loading={statsLoading}
+          />
+        </div>
+        <KpiCard title="In Transit" value={statusInTransit} icon={Truck} tone="blue" loading={statsLoading} />
+        <KpiCard title="Delivered" value={statusDelivered} icon={CheckCircle2} tone="green" loading={statsLoading} />
+        <KpiCard title="Pending Pickup" value={pendingPickup} icon={CalendarClock} tone="amber" loading={statsLoading} />
+        <KpiCard title="Cancelled" value={statusCancelled} icon={XCircle} tone="rose" loading={statsLoading} />
+      </div>
+
+      {/* Main grid */}
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid min-w-0 gap-4 md:grid-cols-2 2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <Panel
+            title="Bookings vs Revenue"
+            info={`Daily bookings and revenue for ${rangeLabel}`}
+            action={<ViewLink href="/reports" label="View Report" />}
+          >
+            <div className="mb-1 flex items-center justify-center gap-5 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#FF6A1A]" />
+                Bookings
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#22C55E]" />
+                Revenue
+              </span>
+            </div>
             {chartsLoading ? (
-              <Skeleton className="h-[220px] w-full" />
+              <Skeleton className="h-[220px] w-full rounded-lg" />
             ) : trendData.length > 0 ? (
-              <ChartContainer config={revenueChartConfig} className="h-[220px] w-full">
-                <AreaChart data={trendData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <ChartContainer config={trendChartConfig} className="aspect-auto h-[220px] w-full">
+                <ComposedChart data={trendData} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--color-revenue)" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="var(--color-revenue)" stopOpacity={0} />
+                    <linearGradient id="dash-revenue-fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#22C55E" stopOpacity={0.28} />
+                      <stop offset="100%" stopColor="#22C55E" stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="dash-bookings-fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#FF6A1A" stopOpacity={0.95} />
+                      <stop offset="100%" stopColor="#FF8A3D" stopOpacity={0.75} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border" />
                   <XAxis
                     dataKey="date"
                     tickLine={false}
                     axisLine={false}
                     tickMargin={8}
                     interval="preserveStartEnd"
+                    tick={{ fontSize: 11 }}
                   />
                   <YAxis
+                    yAxisId="left"
+                    tickLine={false}
+                    axisLine={false}
+                    allowDecimals={false}
+                    width={32}
+                    tick={{ fontSize: 11 }}
+                  />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={formatCurrencyShort}
-                    width={48}
-                  />
-                  <ChartTooltip
-                    content={
-                      <ChartTooltipContent
-                        formatter={(value, name) =>
-                          name === "revenue" ? formatCurrency(Number(value)) : value
-                        }
-                      />
-                    }
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="revenue"
-                    stroke="var(--color-revenue)"
-                    fill="url(#revenueFill)"
-                    strokeWidth={2}
-                  />
-                </AreaChart>
-              </ChartContainer>
-            ) : (
-              <div className="h-[220px] flex items-center justify-center text-sm text-muted-foreground">
-                No revenue data for this period
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Daily bookings</CardTitle>
-            <CardDescription>{rangeLabel}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {chartsLoading ? (
-              <Skeleton className="h-[220px] w-full" />
-            ) : trendData.length > 0 ? (
-              <ChartContainer config={revenueChartConfig} className="h-[220px] w-full">
-                <BarChart data={trendData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tickLine={false}
-                    axisLine={false}
-                    tickMargin={8}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={32} />
-                  <ChartTooltip content={<ChartTooltipContent />} />
-                  <Bar dataKey="bookings" fill="var(--color-bookings)" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ChartContainer>
-            ) : (
-              <div className="h-[220px] flex items-center justify-center text-sm text-muted-foreground">
-                No booking data for this period
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Shipment status</CardTitle>
-            <CardDescription>In {rangeLabel}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {statsLoading ? (
-              <Skeleton className="h-[220px] w-full" />
-            ) : totalStatus > 0 ? (
-              <ChartContainer config={statusChartConfig} className="h-[220px] w-full">
-                <PieChart>
-                  <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-                  <Pie
-                    data={statusPieData}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={2}
-                  >
-                    {statusPieData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.fill} />
-                    ))}
-                  </Pie>
-                  <ChartLegend content={<ChartLegendContent nameKey="name" />} />
-                </PieChart>
-              </ChartContainer>
-            ) : (
-              <div className="h-[220px] flex items-center justify-center text-sm text-muted-foreground">
-                No shipments in this period
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Courier partners</CardTitle>
-            <CardDescription>Bookings in {rangeLabel}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {chartsLoading || statsLoading ? (
-              <Skeleton className="h-[220px] w-full" />
-            ) : partnerBarData.length > 0 ? (
-              <ChartContainer config={partnerChartConfig} className="h-[220px] w-full">
-                <BarChart
-                  data={partnerBarData}
-                  layout="vertical"
-                  margin={{ top: 4, right: 16, left: 0, bottom: 4 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    tickLine={false}
-                    axisLine={false}
-                    width={72}
+                    width={52}
                     tick={{ fontSize: 11 }}
                   />
                   <ChartTooltip
                     content={
                       <ChartTooltipContent
-                        formatter={(value, name) =>
-                          name === "revenue" ? formatCurrency(Number(value)) : value
-                        }
+                        formatter={(value, name) => (
+                          <div className="flex w-full justify-between gap-4">
+                            <span className="text-muted-foreground">{name === "revenue" ? "Revenue" : "Bookings"}</span>
+                            <span className="font-semibold tabular-nums">
+                              {name === "revenue" ? formatCurrency(Number(value)) : String(value)}
+                            </span>
+                          </div>
+                        )}
                       />
                     }
                   />
-                  <Bar dataKey="bookings" fill="var(--color-bookings)" radius={[0, 4, 4, 0]} />
-                </BarChart>
+                  <Bar
+                    yAxisId="left"
+                    dataKey="bookings"
+                    fill="url(#dash-bookings-fill)"
+                    radius={[3, 3, 0, 0]}
+                    maxBarSize={44}
+                  />
+                  <Area
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey="revenue"
+                    stroke="#22C55E"
+                    strokeWidth={2.5}
+                    fill="url(#dash-revenue-fill)"
+                    dot={{ r: 4, fill: "hsl(var(--card))", stroke: "#22C55E", strokeWidth: 2 }}
+                    activeDot={{ r: 5 }}
+                  />
+                </ComposedChart>
               </ChartContainer>
             ) : (
-              <div className="h-[220px] flex items-center justify-center text-sm text-muted-foreground">
+              <div className="flex h-[220px] items-center justify-center text-sm text-muted-foreground">
+                No booking or revenue data for this period
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="Shipment Status" action={<ViewLink href="/shipments" />}>
+            {statsLoading ? (
+              <Skeleton className="h-[200px] w-full rounded-lg" />
+            ) : totalStatus > 0 ? (
+              <div className="flex flex-1 items-center">
+                <Donut data={statusData} total={totalStatus} centerLabel="Shipments" />
+              </div>
+            ) : (
+              <div className="flex h-[200px] items-center justify-center text-sm text-muted-foreground">
+                No shipments in this period
+              </div>
+            )}
+          </Panel>
+
+          <Panel
+            title="Courier Partner Performance"
+            info={`Bookings per courier partner for ${rangeLabel}`}
+            action={<ViewLink href="/partners" />}
+          >
+            {chartsLoading || statsLoading ? (
+              <Skeleton className="h-[180px] w-full rounded-lg" />
+            ) : partnerRows.length > 0 ? (
+              <ul className="space-y-3">
+                {partnerRows.map((p) => (
+                  <li key={p.partnerId} className="grid grid-cols-[auto_minmax(0,7rem)_1fr_auto] items-center gap-3">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-md border bg-muted/40 text-xs font-bold text-foreground">
+                      {p.partnerName.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="truncate text-sm text-foreground/80">{p.partnerName}</span>
+                    <span className="h-3 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className="block h-full rounded-full bg-gradient-to-r from-[#FF4907] to-[#FF8A3D]"
+                        style={{ width: `${Math.max(4, (p.bookings / partnerMax) * 100)}%` }}
+                      />
+                    </span>
+                    <span className="w-8 text-right text-sm font-semibold tabular-nums">{p.bookings}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="flex h-[160px] items-center justify-center text-sm text-muted-foreground">
                 No partner data for this period
               </div>
             )}
-          </CardContent>
-        </Card>
-      </div>
+          </Panel>
 
-      {(hubStats?.byShipmentType.length || 0) > 0 || (hubStats?.byImportSource.length || 0) > 0 ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Domestic vs international</CardTitle>
-              <CardDescription>{rangeLabel}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {(hubStats?.byShipmentType || []).map((row) => (
-                <div key={row.key} className="flex items-center justify-between border-b last:border-0 py-2">
-                  <div>
-                    <p className="text-sm font-medium">{row.label}</p>
-                    <p className="text-xs text-muted-foreground">{row.bookings} bookings</p>
-                  </div>
-                  <p className="text-sm font-semibold">{formatCurrency(row.revenue)}</p>
-                </div>
-              ))}
-              {!hubStats?.byShipmentType.length ? (
-                <p className="text-sm text-muted-foreground py-6 text-center">No type split yet</p>
-              ) : null}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Booking source</CardTitle>
-              <CardDescription>Hub vs partner imports · {rangeLabel}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {(hubStats?.byImportSource || []).map((row) => (
-                <div key={row.key} className="flex items-center justify-between border-b last:border-0 py-2">
-                  <div>
-                    <p className="text-sm font-medium">{row.label}</p>
-                    <p className="text-xs text-muted-foreground">{row.bookings} bookings</p>
-                  </div>
-                  <p className="text-sm font-semibold">{formatCurrency(row.revenue)}</p>
-                </div>
-              ))}
-              {!hubStats?.byImportSource.length ? (
-                <p className="text-sm text-muted-foreground py-6 text-center">No source split yet</p>
-              ) : null}
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
+          <Panel title="Domestic vs International" info={`Shipment type split for ${rangeLabel}`}>
+            {statsLoading ? (
+              <Skeleton className="h-[200px] w-full rounded-lg" />
+            ) : typeTotal > 0 ? (
+              <div className="flex flex-1 items-center">
+                <Donut data={typeData} total={typeTotal} centerLabel="Shipments" />
+              </div>
+            ) : (
+              <div className="flex h-[200px] items-center justify-center text-sm text-muted-foreground">
+                No type split yet
+              </div>
+            )}
+          </Panel>
 
-      {trendData.length > 1 ? (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Bookings vs revenue</CardTitle>
-            <CardDescription>{rangeLabel}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ChartContainer config={revenueChartConfig} className="h-[240px] w-full">
-              <LineChart data={trendData} margin={{ top: 8, right: 48, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  interval="preserveStartEnd"
-                />
-                <YAxis yAxisId="left" tickLine={false} axisLine={false} allowDecimals={false} width={32} />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={formatCurrencyShort}
-                  width={48}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value, name) =>
-                        name === "revenue" ? formatCurrency(Number(value)) : value
-                      }
-                    />
-                  }
-                />
-                <Line
-                  yAxisId="left"
-                  type="monotone"
-                  dataKey="bookings"
-                  stroke="var(--color-bookings)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line
-                  yAxisId="right"
-                  type="monotone"
-                  dataKey="revenue"
-                  stroke="var(--color-revenue)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-              </LineChart>
-            </ChartContainer>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-base">Recent bookings</CardTitle>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/bookings">
-                View all <ArrowRight className="ml-1 h-4 w-4" />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
+          <Panel
+            title="Recent Bookings"
+            icon={<CalendarDays className="h-5 w-5 text-primary" />}
+            action={<ViewLink href="/bookings" />}
+          >
             {requestsLoading ? (
               <div className="space-y-3">
                 {[...Array(3)].map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full" />
+                  <Skeleton key={i} className="h-11 w-full rounded-lg" />
                 ))}
               </div>
             ) : recentBookings.length > 0 ? (
-              <div className="space-y-3">
-                {recentBookings.slice(0, 5).map((req) => (
-                  <div
-                    key={req.id}
-                    className="flex min-w-0 items-center justify-between gap-3 border-b py-2 last:border-0"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-sm font-medium">{req.requestNumber}</p>
-                      <p className="line-clamp-2 text-xs text-muted-foreground">
-                        {req.senderName} → {req.receiverCity || req.receiverName}
-                        {req.pickupDate && ` · ${req.pickupDate}`}
-                        {req.quotation
-                          ? ` · ${formatCurrency(req.quotation.totalAmount)} ${
-                              req.quotation.status === "accepted"
-                                ? "approved"
-                                : req.quotation.status === "sent"
-                                  ? "awaiting approval"
-                                  : req.quotation.status
-                            }`
-                          : ""}
+              <ul className="divide-y">
+                {recentBookings.slice(0, 4).map((req) => (
+                  <li key={req.id} className="flex min-w-0 items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <RowIcon icon={Box} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-foreground">{req.requestNumber}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        To: {req.receiverCity || req.receiverName || "N/A"}
                       </p>
                     </div>
-                    <Badge
-                      variant={req.status === "pending" ? "secondary" : "outline"}
-                      className="shrink-0 capitalize"
+                    {req.quotation ? (
+                      <span className="shrink-0 text-sm font-semibold tabular-nums">
+                        {formatCurrency(req.quotation.totalAmount)}
+                      </span>
+                    ) : null}
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-md px-2.5 py-1 text-xs font-medium capitalize",
+                        STATUS_META.booked.badge,
+                      )}
                     >
-                      {req.status}
-                    </Badge>
-                  </div>
+                      {req.status === "pending" ? "Booked" : req.status.replace(/_/g, " ")}
+                    </span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             ) : (
               <EmptyState compact icon={Inbox} title="No customer booking requests yet" />
             )}
-          </CardContent>
-        </Card>
+          </Panel>
 
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-base">Recent shipments</CardTitle>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/shipments" data-testid="link-view-all-shipments">
-                View All <ArrowRight className="ml-1 h-4 w-4" />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
+          <Panel
+            title="Recent Shipments"
+            icon={<Truck className="h-5 w-5 text-primary" />}
+            action={<ViewLink href="/shipments" testId="link-view-all-shipments" />}
+          >
             {shipmentsLoading ? (
               <div className="space-y-3">
-                {[...Array(5)].map((_, i) => (
-                  <div key={i} className="flex items-center gap-3">
-                    <Skeleton className="h-9 w-9 rounded-lg" />
-                    <div className="flex-1">
-                      <Skeleton className="h-4 w-24 mb-1" />
-                      <Skeleton className="h-3 w-16" />
-                    </div>
-                    <Skeleton className="h-6 w-16" />
-                  </div>
+                {[...Array(3)].map((_, i) => (
+                  <Skeleton key={i} className="h-11 w-full rounded-lg" />
                 ))}
               </div>
             ) : hubShipments.length > 0 ? (
-              <div>
-                {hubShipments.slice(0, 5).map((shipment) => (
-                  <RecentShipmentRow key={shipment.id} shipment={shipment} />
-                ))}
-              </div>
+              <ul className="divide-y">
+                {hubShipments.slice(0, 4).map((shipment) => {
+                  const meta = STATUS_META[shipment.status] || STATUS_META.booked;
+                  const StatusIcon = meta.icon;
+                  return (
+                    <li key={shipment.id} className="flex min-w-0 items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                      <RowIcon icon={Box} />
+                      <Link href={`/shipments/${shipment.id}`} className="min-w-0 flex-1 hover:underline">
+                        <p className="truncate text-sm font-semibold text-foreground">{shipment.bookingNumber}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          To: {shipment.receiverCity || "N/A"}
+                          {shipment.courierPartner?.name ? ` · ${shipment.courierPartner.name}` : ""}
+                        </p>
+                      </Link>
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium",
+                          meta.badge,
+                        )}
+                      >
+                        <StatusIcon className="h-3.5 w-3.5" />
+                        {meta.label}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
             ) : (
               <EmptyState
                 compact
@@ -1015,8 +920,67 @@ export default function DashboardPage() {
                 }
               />
             )}
-          </CardContent>
-        </Card>
+          </Panel>
+        </div>
+
+        {/* Right rail */}
+        <div className="order-first grid min-w-0 content-start gap-4 md:grid-cols-2 xl:order-none xl:grid-cols-1">
+          <Panel title="Quick Actions" icon={<Zap className="h-5 w-5 fill-primary text-primary" />}>
+            <nav className="space-y-2">
+              {quickActionLinks.map((item, index) => (
+                <Link
+                  key={item.href + item.label}
+                  href={item.href}
+                  data-testid={item.testId}
+                  className={cn(
+                    "flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors",
+                    index === 0
+                      ? "border-primary/20 bg-primary/10 text-primary hover:bg-primary/15"
+                      : "border-border/70 text-foreground hover:bg-muted/60",
+                  )}
+                >
+                  <item.icon className={cn("h-[18px] w-[18px]", index === 0 ? "text-primary" : "text-muted-foreground")} />
+                  {item.label}
+                  <ChevronRight className="ml-auto h-4 w-4 opacity-70" />
+                </Link>
+              ))}
+            </nav>
+          </Panel>
+
+          <Panel
+            title="Needs Attention"
+            icon={<AlertTriangle className="h-5 w-5 fill-rose-500 text-white dark:text-card" />}
+            className="border-rose-100 dark:border-rose-500/20"
+            action={
+              attentionItems.length > 0 ? (
+                <span className="rounded-md bg-rose-600 px-2 py-0.5 text-xs font-bold tabular-nums text-white">
+                  {attentionItems.length}
+                </span>
+              ) : null
+            }
+          >
+            {attentionItems.length > 0 ? (
+              <ul className="-mx-2">
+                {attentionItems.map((item) => (
+                  <li key={item.label}>
+                    <Link
+                      href={item.href}
+                      className="flex items-center gap-3 rounded-lg px-2 py-2.5 text-sm hover:bg-muted/60"
+                    >
+                      <span className="flex w-6 shrink-0 justify-center text-base font-bold tabular-nums text-primary">
+                        {item.icon ? <item.icon className="h-[18px] w-[18px]" /> : item.lead}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-medium text-foreground">{item.label}</span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-4 text-center text-sm text-muted-foreground">All clear for now</p>
+            )}
+          </Panel>
+        </div>
       </div>
     </PageShell>
   );

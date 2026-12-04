@@ -159,6 +159,7 @@ import {
   formatMetaGraphError,
   resolveWhatsAppApiConfig,
   sendWhatsAppTemplateMessage,
+  uploadWhatsAppMedia,
   sendWhatsAppTextMessage,
   testWhatsAppConnection,
 } from "./integrations/whatsapp";
@@ -167,6 +168,13 @@ import {
 } from "./integrations/whatsapp-notifications";
 import { triggerCustomerNotification } from "./customer-notifications";
 import { notifyAwbCreated, notifyShipmentStatusUpdated } from "./pickup-service";
+import {
+  getShipmentWhatsAppLog,
+  notifyShipmentCreatedWhatsApp,
+  registerShipmentWhatsAppHooks,
+} from "./shipment-whatsapp";
+import { buildShipmentInvoicePdf, invoiceFileName } from "./shipment-invoice-pdf";
+import { registerShipmentLinkRoutes } from "./shipment-links";
 import {
   getCustomerReferralDashboard,
   getOrCreateReferralSettings,
@@ -929,6 +937,8 @@ export async function registerRoutes(
   void ensureHubBookingColumns().catch((error) => {
     console.error("Hub shipment columns could not be added:", error);
   });
+  registerShipmentWhatsAppHooks();
+  registerShipmentLinkRoutes(app);
   void ensureWorldFirstShipmentColumns().catch((error) => {
     console.error("World First shipment columns could not be added:", error);
   });
@@ -2372,6 +2382,8 @@ export async function registerRoutes(
           headerParams: z.array(z.string()).optional(),
           buttonParams: z.array(z.string()).optional(),
           headerMediaUrl: z.string().optional(),
+          /** Document-header templates: attach this shipment's XGoo invoice PDF (booking ID). */
+          invoiceBookingNumber: z.string().optional(),
           defaultHeaderMediaUrl: z.string().optional(),
           defaultHeaderMediaPath: z.string().optional(),
           publicAppBaseUrl: z.string().optional(),
@@ -2442,13 +2454,37 @@ export async function registerRoutes(
             )
           : undefined;
 
-      const headerMediaUrl = resolveMessagingHeaderMediaUrl(
-        settings,
-        templateMeta,
-        body.templateName?.trim() || "",
-        body.headerMediaUrl,
-        resolveAppBaseUrl(settings, requestOrigin),
-      );
+      // Document-header template + booking ID → attach that shipment's invoice PDF (not the logo).
+      let invoiceDoc: { mediaId: string; filename: string } | undefined;
+      const invoiceRef = body.invoiceBookingNumber?.trim();
+      if (
+        body.messageType === "template" &&
+        invoiceRef &&
+        (templateMeta?.headerFormat || "").toUpperCase() === "DOCUMENT"
+      ) {
+        const found = await storage.getShipmentByOfficeAndTracking(office.id, invoiceRef);
+        if (!found) {
+          return res.status(404).json({ message: `No shipment found for booking ID ${invoiceRef}.` });
+        }
+        const pdf = buildShipmentInvoicePdf(found, office);
+        const filename = invoiceFileName(found);
+        const mediaId = await uploadWhatsAppMedia(config, {
+          bytes: pdf,
+          mimeType: "application/pdf",
+          filename,
+        });
+        invoiceDoc = { mediaId, filename };
+      }
+
+      const headerMediaUrl = invoiceDoc
+        ? `invoice:${invoiceDoc.filename}`
+        : resolveMessagingHeaderMediaUrl(
+            settings,
+            templateMeta,
+            body.templateName?.trim() || "",
+            body.headerMediaUrl,
+            resolveAppBaseUrl(settings, requestOrigin),
+          );
 
       const welcomeDefaults =
         body.messageType === "template" && body.templateName?.trim()
@@ -2534,6 +2570,7 @@ export async function registerRoutes(
       let headerMediaError: string | undefined;
       if (
         body.messageType === "template" &&
+        !invoiceDoc &&
         effectiveHeaderMediaUrl &&
         templateNeedsHeaderMedia(templateMeta)
       ) {
@@ -2573,16 +2610,27 @@ export async function registerRoutes(
             })
           : undefined;
 
-      const components =
+      let components =
         body.messageType === "template"
           ? buildWhatsAppTemplateComponents({
               template: templateMeta,
               bodyParams: resolvedParams?.bodyParams || body.bodyParams,
               headerParams: resolvedParams?.headerParams || body.headerParams,
               buttonParams: resolvedParams?.buttonParams || body.buttonParams,
-              headerMediaUrl: effectiveHeaderMediaUrl,
+              headerMediaUrl: invoiceDoc ? undefined : effectiveHeaderMediaUrl,
             })
           : undefined;
+      if (invoiceDoc) {
+        components = [
+          {
+            type: "header",
+            parameters: [
+              { type: "document", document: { id: invoiceDoc.mediaId, filename: invoiceDoc.filename } },
+            ],
+          },
+          ...(components || []).filter((c) => c.type !== "header"),
+        ];
+      }
 
       const languageCode =
         templateMeta?.language ||
@@ -4134,6 +4182,64 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error fetching shipment:", error);
       res.status(500).json({ message: "Failed to fetch shipment" });
+    }
+  });
+
+  // Shipment-booked WhatsApp (sender + receiver): log and staff resend / dry-run test.
+  app.get("/api/shipments/:id/whatsapp-notifications", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const shipment = await storage.getShipment(req.params.id);
+      if (!shipment || shipment.officeId !== scope.officeId || !hubCanAccessStoreRecord(scope, shipment.branchId)) {
+        return res.status(404).json({ message: "Shipment not found" });
+      }
+      res.json(await getShipmentWhatsAppLog(shipment.id));
+    } catch (error) {
+      console.error("Error fetching shipment WhatsApp log:", error);
+      res.status(500).json({ message: "Failed to fetch WhatsApp log" });
+    }
+  });
+
+  // The invoice PDF that the shipment-booked WhatsApp attaches (server-generated).
+  app.get("/api/shipments/:id/invoice.pdf", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const shipment = await storage.getShipment(req.params.id);
+      if (!shipment || shipment.officeId !== scope.officeId || !hubCanAccessStoreRecord(scope, shipment.branchId)) {
+        return res.status(404).json({ message: "Shipment not found" });
+      }
+      const [office] = await db.select().from(offices).where(eq(offices.id, shipment.officeId)).limit(1);
+      if (!office) return res.status(404).json({ message: "Office not found" });
+      const pdf = buildShipmentInvoicePdf(shipment, office);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="${invoiceFileName(shipment)}"`);
+      res.send(pdf);
+    } catch (error) {
+      console.error("Error building invoice PDF:", error);
+      res.status(500).json({ message: "Failed to build invoice PDF" });
+    }
+  });
+
+  app.post("/api/shipments/:id/whatsapp-notify", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const shipment = await storage.getShipment(req.params.id);
+      if (!shipment || shipment.officeId !== scope.officeId || !hubCanAccessStoreRecord(scope, shipment.branchId)) {
+        return res.status(404).json({ message: "Shipment not found" });
+      }
+      const dryRun = req.body?.dryRun === true;
+      // Resend by default; pass {"force": false} to only fill in recipients never notified.
+      const force = req.body?.force !== false;
+      const result = await notifyShipmentCreatedWhatsApp(shipment.id, {
+        trigger: dryRun ? "staff_test" : "staff_resend",
+        force,
+        dryRun,
+        ignoreAge: true,
+      });
+      res.json(result);
+    } catch (error) {
+      console.error("Error sending shipment WhatsApp:", error);
+      res.status(500).json({ message: "Failed to send WhatsApp notification" });
     }
   });
 

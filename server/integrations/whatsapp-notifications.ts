@@ -194,7 +194,8 @@ export async function sendTrackingWhatsApp(
   shipment: ShipmentNotify,
   trackUrl: string,
 ): Promise<void> {
-  const awb = (shipment.awbNumber || shipment.externalAwb || shipment.bookingNumber).trim();
+  // Customers only see the XGoo booking ID, never the partner AWB.
+  const ref = shipment.bookingNumber;
   const route =
     [shipment.senderCity, shipment.receiverCity].filter(Boolean).join(" → ") || "your route";
   const amount = parseFloat(shipment.totalAmount || "");
@@ -206,12 +207,12 @@ export async function sendTrackingWhatsApp(
     shipment.senderPhone,
     {
       name: shipment.senderName,
-      requestNumber: awb,
+      requestNumber: ref,
       bookingNumber: shipment.bookingNumber,
       route,
       trackUrl,
     },
-    `Hi ${shipment.senderName}, your XGoo shipment ${shipment.bookingNumber} is booked with AWB ${awb}.${amountLine} Track it here: ${trackUrl}`,
+    `Hi ${shipment.senderName}, your XGoo shipment ${ref} is booked.${amountLine} Track it here: ${trackUrl}`,
   );
 }
 
@@ -334,20 +335,21 @@ export function triggerShipmentStatusWhatsApp(
     trackUrl: string;
   },
 ): void {
-  const awb = input.awb?.trim() || input.bookingNumber;
+  // Customers only see the XGoo booking ID, never the partner AWB.
+  const ref = input.bookingNumber;
   void sendTrackingOrStatusWhatsApp(
     whatsappSettingsRaw,
     "shipment_status",
     input.senderPhone,
     {
       name: input.senderName,
-      requestNumber: awb,
+      requestNumber: ref,
       bookingNumber: input.bookingNumber,
       route: input.route,
       trackUrl: input.trackUrl,
       status: input.statusLabel,
     },
-    `Hi ${input.senderName}, XGoo booking ${input.bookingNumber} is now ${input.statusLabel} (AWB ${awb}). Track: ${input.trackUrl}`,
+    `Hi ${input.senderName}, XGoo booking ${input.bookingNumber} is now ${input.statusLabel}. Track: ${input.trackUrl}`,
   ).catch((error) => {
     console.error("[WhatsApp shipment_status sender] Failed", formatMetaGraphError(error));
   });
@@ -358,7 +360,7 @@ export function triggerShipmentStatusWhatsApp(
     input.receiverPhone,
     {
       name: input.receiverName,
-      requestNumber: awb,
+      requestNumber: ref,
       bookingNumber: input.bookingNumber,
       route: input.route,
       trackUrl: input.trackUrl,
@@ -382,10 +384,10 @@ export function triggerReceiverTrackingWhatsApp(
   },
 ): void {
   const store = input.storeName?.trim();
-  const awb = input.awb?.trim();
+  // Customers only see the XGoo booking ID, never the partner AWB.
   const text = store
-    ? `Hi ${input.receiverName}, your order from ${store} is booked with XGoo Courier${awb ? ` (AWB ${awb})` : ""}. Track it here: ${input.trackUrl}`
-    : `Hi ${input.receiverName}, track XGoo booking ${input.bookingNumber}${awb ? ` (AWB ${awb})` : ""} here: ${input.trackUrl}`;
+    ? `Hi ${input.receiverName}, your order from ${store} is booked with XGoo Courier (booking ${input.bookingNumber}). Track it here: ${input.trackUrl}`
+    : `Hi ${input.receiverName}, track XGoo booking ${input.bookingNumber} here: ${input.trackUrl}`;
   void sendEnabledWhatsAppText(whatsappSettingsRaw, input.receiverPhone, text).catch((error) => {
     console.error("[WhatsApp receiver tracking] Failed", formatMetaGraphError(error));
   });

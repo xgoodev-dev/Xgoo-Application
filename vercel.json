@@ -12,6 +12,14 @@
       "destination": "/api/index"
     },
     {
+      "source": "/t/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/i/(.*)",
+      "destination": "/api/index"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

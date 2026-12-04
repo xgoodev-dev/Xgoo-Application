@@ -1,9 +1,10 @@
-import { PageHeader, PageShell } from "@/components/layout/hub-page";
+import { PageShell } from "@/components/layout/hub-page";
+import { BookingInfoBanner } from "@/components/bookings/booking-ui";
 import { useState, useRef, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   Scale,
   CreditCard,
@@ -16,6 +17,8 @@ import {
   Plus,
   Trash2,
   Printer,
+  ChevronRight,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1512,28 +1515,58 @@ export default function NewBookingPage() {
   };
 
   return (
-    <PageShell>
-      <PageHeader
-        backHref={sourceBookingRequestId ? "/bookings" : "/shipments"}
-        backLabel={sourceBookingRequestId ? "Bookings" : "Shipments"}
-        title="New Booking"
-        backTestId="button-back"
-        description={
-          comingSoon
-            ? `${selectedTab?.name || "This courier"} booking is coming soon.`
-            : paperShipperBooking
-              ? "Review From and To, print the label, attach the shipper, then enter AWB, photos, and charges."
-            : partnerLayout === "delhivery"
-              ? "Delhivery pickup, consignee, order, product, and box details."
-              : partnerLayout === "world-first"
-                ? wfView === "day-end"
-                  ? "World First pending AWB, manifest, and wallet."
-                  : "World First shipper, consignee, services, pieces, and performa."
-                : currentWizard
-                  ? `Step ${bookingWizardStepIndex(wizardStep) + 1} of ${BOOKING_WIZARD_STEPS.length}: ${currentWizard.label}`
-                  : "Choose a courier tab, then fill that partner’s booking."
-        }
-      />
+    <PageShell width="full" className="mx-auto max-w-[1600px] gap-4 sm:gap-5">
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Link href="/dashboard" className="hover:text-foreground">Home</Link>
+            <ChevronRight className="h-3.5 w-3.5" />
+            <Link
+              href={sourceBookingRequestId ? "/bookings" : "/shipments"}
+              className="hover:text-foreground"
+              data-testid="button-back"
+            >
+              {sourceBookingRequestId ? "Bookings" : "Shipments"}
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5" />
+            <span className="font-medium text-foreground">New Booking</span>
+          </nav>
+          <h1 className="truncate text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]">
+            New Booking{selectedTab && !comingSoon ? ` – ${selectedTab.name}` : ""}
+          </h1>
+          <p className="text-sm text-muted-foreground sm:text-base">
+            {comingSoon
+              ? `${selectedTab?.name || "This courier"} booking is coming soon.`
+              : paperShipperBooking
+                ? "Review From and To, print the label, attach the shipper, then enter AWB, photos, and charges."
+                : partnerLayout === "delhivery"
+                  ? "Create a domestic shipment with Delhivery. Enter pickup, delivery, package and service details."
+                  : partnerLayout === "world-first"
+                    ? wfView === "day-end"
+                      ? "World First pending AWB, manifest, and wallet."
+                      : "Create an international or domestic shipment with World First."
+                    : currentWizard
+                      ? `Step ${bookingWizardStepIndex(wizardStep) + 1} of ${BOOKING_WIZARD_STEPS.length}: ${currentWizard.label}`
+                      : "Create a shipment with your preferred courier partner. Each partner has a tailored booking flow."}
+          </p>
+        </div>
+        {!comingSoon && !(worldFirstBooking && wfView === "day-end") ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 shrink-0 border-orange-200 bg-orange-50/60 px-4 font-semibold text-primary hover:bg-orange-100 hover:text-primary dark:border-orange-500/30 dark:bg-orange-500/10"
+            onClick={() => {
+              if (window.confirm("Clear everything entered on this booking and start again?")) {
+                window.location.reload();
+              }
+            }}
+            data-testid="button-clear-booking-form"
+          >
+            <RotateCcw className="mr-2 h-4 w-4" />
+            Clear Form
+          </Button>
+        ) : null}
+      </div>
 
       <HubBookingPartnerTabs
         partners={partners}
@@ -1541,6 +1574,23 @@ export default function NewBookingPage() {
         loading={partnersLoading}
         onSelect={selectPartnerTab}
       />
+
+      {selectedTab && !comingSoon && !(worldFirstBooking && wfView === "day-end") ? (
+        <BookingInfoBanner
+          linkLabel={selectedTab.portalUrl ? `${selectedTab.name} portal` : undefined}
+          linkHref={selectedTab.portalUrl}
+        >
+          {selectedTab.key === "world-first"
+            ? "World First is a global courier partner for international shipments. Fill in the shipment, customs and product details below."
+            : selectedTab.key === "delhivery"
+              ? "Delhivery is available for domestic shipments across India with surface and express services."
+              : selectedTab.key === "tirupati"
+                ? "Tirupati bookings are saved in XGoo only. Print the label, attach the paper shipper, then enter the AWB and charges."
+                : paperShipperBooking
+                  ? `${selectedTab.name} requires item, parcel photos and shipper KYC for booking.`
+                  : `Fill in the shipment details for ${selectedTab.name}.`}
+        </BookingInfoBanner>
+      ) : null}
 
       {worldFirstBooking ? (
         <Tabs

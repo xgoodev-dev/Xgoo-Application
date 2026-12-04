@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Search } from "lucide-react";
@@ -19,6 +19,21 @@ export function HubHeaderSearch() {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
+  // Ctrl+K / Cmd+K jumps to search from anywhere in the Hub.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 250);
@@ -50,23 +65,27 @@ export function HubHeaderSearch() {
     <Popover open={show} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={inputRef}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
               setOpen(true);
             }}
             onFocus={() => setOpen(true)}
-            placeholder="Search booking ID or AWB"
-            className="h-9 pl-8"
+            placeholder="Search by Booking ID, AWB, Order ID, Customer, Phone..."
+            className="h-10 rounded-lg border-border bg-card pl-10 text-sm shadow-none sm:pr-16"
             data-testid="input-header-booking-search"
           />
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 items-center gap-1 rounded-md border bg-muted/60 px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground sm:inline-flex">
+            {isMac ? "⌘" : "Ctrl"} K
+          </kbd>
         </div>
       </PopoverAnchor>
       <PopoverContent
         align="start"
-        className="w-[min(28rem,calc(100vw-2rem))] p-1"
+        className="w-[min(28rem,calc(100vw-2rem))] rounded-2xl border-zinc-200 p-1.5 shadow-md"
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         {results.length === 0 ? (
@@ -77,7 +96,7 @@ export function HubHeaderSearch() {
               <li key={`${row.kind}-${row.id}`}>
                 <button
                   type="button"
-                  className="flex w-full flex-col items-start gap-0.5 rounded-sm px-3 py-2 text-left hover:bg-muted"
+                  className="flex w-full flex-col items-start gap-0.5 rounded-xl px-3 py-2 text-left hover:bg-zinc-50"
                   onClick={() => {
                     setOpen(false);
                     setQuery(row.label);

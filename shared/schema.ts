@@ -1601,3 +1601,30 @@ export type ShipmentWithRelations = Shipment & {
   payments?: Payment[];
   invoice?: Invoice | null;
 };
+
+/**
+ * One row per (shipment, recipient role) for the "shipment booked" WhatsApp message.
+ * The row is claimed before sending, so partner syncs and retries never resend.
+ */
+export const shipmentWhatsappNotifications = pgTable("shipment_whatsapp_notifications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  shipmentId: varchar("shipment_id").notNull().references(() => shipments.id, { onDelete: "cascade" }),
+  /** sender | receiver */
+  recipientRole: varchar("recipient_role", { length: 20 }).notNull(),
+  /** E.164, e.g. +919876543210; null when the phone was missing or invalid. */
+  phone: varchar("phone", { length: 20 }),
+  /** pending | sent | dry_run | skipped | failed */
+  status: varchar("status", { length: 20 }).notNull().default("pending"),
+  /** What created the shipment: hub, partner_import, pickup, resend, … */
+  trigger: varchar("trigger", { length: 40 }),
+  templateName: varchar("template_name", { length: 255 }),
+  messageId: varchar("message_id", { length: 255 }),
+  error: text("error"),
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+  uniqueIndex("uq_shipment_whatsapp_notifications_role").on(table.shipmentId, table.recipientRole),
+]);
+
+export type ShipmentWhatsappNotification = typeof shipmentWhatsappNotifications.$inferSelect;

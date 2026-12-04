@@ -1,10 +1,11 @@
 import type { UseFormReturn } from "react-hook-form";
-import { Loader2, Printer } from "lucide-react";
+import { Boxes, Camera, ClipboardList, Loader2, Printer } from "lucide-react";
 import { PackagePhotoCapture } from "@/components/bookings/PackagePhotoCapture";
 import { HubBookingPartySection } from "@/components/bookings/hub-booking-party-section";
 import type { HubBookingFormData } from "@/components/bookings/hub-booking-schema";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { BookingSection, bookingSectionClass } from "@/components/bookings/booking-ui";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -104,11 +105,8 @@ export function PaperShipperBookingForm({
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Items</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 gap-3">
+        <BookingSection icon={Boxes} title="Product & Package Details" subtitle="Item, value, weight and service.">
+          <div className="grid grid-cols-2 gap-3">
             <FormField
               control={form.control}
               name="contentDescription"
@@ -180,28 +178,26 @@ export function PaperShipperBookingForm({
                 </FormItem>
               )}
             />
-          </CardContent>
-        </Card>
+          </div>
+        </BookingSection>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Parcel photos {tirupati ? "" : "*"}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
+        <BookingSection icon={Camera} title={`Parcel Photos${tirupati ? "" : " *"}`} subtitle="Invoice copy and goods photo.">
+          <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
               {tirupati
                 ? "Optional photos kept on the XGoo booking."
                 : `Invoice copy and goods photo for ${partnerName}.`}
             </p>
             <PackagePhotoCapture compact photos={photos} onChange={onPhotosChange} />
-          </CardContent>
-        </Card>
+          </div>
+        </BookingSection>
 
-        <Card className="lg:sticky lg:top-4">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Shipper & charge</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
+        <section className={cn(bookingSectionClass, "lg:sticky lg:top-4")}>
+          <div className="flex items-center gap-2.5 border-b border-orange-100 bg-orange-50/70 px-4 py-3.5 dark:border-orange-500/20 dark:bg-orange-500/10">
+            <ClipboardList className="h-5 w-5 text-primary" />
+            <h3 className="text-base font-bold text-foreground">Shipper &amp; Charge</h3>
+          </div>
+          <div className="space-y-3 p-4">
             <FormField
               control={form.control}
               name="awbNumber"
@@ -242,9 +238,9 @@ export function PaperShipperBookingForm({
                 )}
               />
             </div>
-            <div className="rounded-md border border-border/60 bg-muted/30 px-3 py-2">
-              <p className="text-xs text-muted-foreground">Amount with tax</p>
-              <p className="text-2xl font-bold text-[#FF4907]">Rs. {chargedAmount}</p>
+            <div className="rounded-lg bg-orange-50/80 px-4 py-3 dark:bg-orange-500/10">
+              <p className="text-sm text-muted-foreground">Amount with tax</p>
+              <p className="text-2xl font-bold tabular-nums text-primary">₹{chargedAmount}</p>
             </div>
             <FormField
               control={form.control}
@@ -278,7 +274,7 @@ export function PaperShipperBookingForm({
                 {printingLabel ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
                 Print label
               </Button>
-              <Button type="submit" disabled={submitting} data-testid="button-create-booking">
+              <Button type="submit" disabled={submitting} className="h-12 text-base font-semibold" data-testid="button-create-booking">
                 {submitting ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -294,8 +290,8 @@ export function PaperShipperBookingForm({
                   : `Saves in XGoo and updates the ${partnerName} portal.`}
               </p>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
     </div>
   );

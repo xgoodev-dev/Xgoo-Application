@@ -11,6 +11,7 @@ export function ThemeToggle() {
       size="icon"
       onClick={toggleTheme}
       data-testid="button-theme-toggle"
+      className="h-9 w-9 rounded-xl text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
     >
       {theme === "light" ? (
         <Moon className="h-4 w-4" />

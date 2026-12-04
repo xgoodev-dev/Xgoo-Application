@@ -8,8 +8,8 @@ import {
   triggerInvoiceWhatsApp,
   triggerQuoteWhatsApp,
   triggerReceiverTrackingWhatsApp,
-  triggerTrackingWhatsApp,
 } from "./integrations/whatsapp-notifications";
+import { queueShipmentAwbWhatsApp } from "./shipment-whatsapp";
 import {
   notifyShipmentStatusChannels,
   notifyShipmentTrackingChannels,
@@ -74,8 +74,7 @@ export async function notifyReceiverOfShipment(shipment: Shipment) {
     receiverName: shipment.receiverName,
     receiverPhone: shipment.receiverPhone,
     bookingNumber: shipment.bookingNumber,
-    awb,
-    trackUrl: publicTrackUrl(awb, office?.whatsappSettings),
+    trackUrl: publicTrackUrl(shipment.bookingNumber, office?.whatsappSettings),
     storeName,
   });
 }
@@ -507,16 +506,18 @@ export async function notifyAwbCreated(shipment: Shipment) {
   const invoice = await ensureShipmentInvoice(shipment);
   const office = await officeById(shipment.officeId);
   const settings = office?.whatsappSettings;
-  const trackUrl = publicTrackUrl(awb, settings);
-  triggerTrackingWhatsApp(settings, shipment, trackUrl);
+  // Customer-facing links use the XGoo booking ID, never the partner AWB.
+  const trackUrl = publicTrackUrl(shipment.bookingNumber, settings);
+  // Sender + receiver "shipment booked" WhatsApp: idempotent, sent once per shipment.
+  queueShipmentAwbWhatsApp(shipment);
   triggerInvoiceWhatsApp(settings, shipment, invoice.invoiceNumber, trackUrl);
   const request = await storage.getBookingRequestByShipmentId(shipment.id);
   const storeName = await proStoreNameForRequest(request);
-  notifyShipmentTrackingChannels(settings, shipment, trackUrl, storeName);
+  notifyShipmentTrackingChannels(settings, shipment, trackUrl, storeName, { skipWhatsApp: true });
 }
 
 export async function notifyShipmentStatusUpdated(shipment: Shipment) {
-  const ref = partnerAwb(shipment) || shipment.bookingNumber;
+  const ref = shipment.bookingNumber;
   if (!ref) return;
   const office = await officeById(shipment.officeId);
   const settings = office?.whatsappSettings;

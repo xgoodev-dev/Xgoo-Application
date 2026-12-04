@@ -857,6 +857,23 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  private shipmentCreatedListeners: Array<(shipment: Shipment) => void> = [];
+
+  /** Listeners run after every successful shipment insert (Hub booking, pickup, partner pull). */
+  onShipmentCreated(listener: (shipment: Shipment) => void): void {
+    this.shipmentCreatedListeners.push(listener);
+  }
+
+  private emitShipmentCreated(shipment: Shipment): void {
+    for (const listener of this.shipmentCreatedListeners) {
+      try {
+        listener(shipment);
+      } catch (error) {
+        console.error("[storage] shipment-created listener failed", error);
+      }
+    }
+  }
+
   // User operations
   async getUserById(id: string): Promise<User | undefined> {
     await ensureUsersAuthColumns();
@@ -1832,6 +1849,7 @@ export class DatabaseStorage implements IStorage {
           .insert(shipments)
           .values({ ...shipment, bookingNumber })
           .returning();
+        this.emitShipmentCreated(created);
         return created;
       } catch (error) {
         const code = (error as { code?: string })?.code;

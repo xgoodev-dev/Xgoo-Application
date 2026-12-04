@@ -40,13 +40,21 @@ export default function TrackPage() {
       ? androidTrackIntentHref(trackingRef || "open", window.location.href)
       : appHref;
 
+  // WhatsApp "Track shipment" links (/t/<booking ID> → ?from=whatsapp) stay on this page, which
+  // already shows that exact shipment. The app's Track tab can't look up XGoo booking IDs yet,
+  // so jumping to it would show "No matching parcel". "Open in XGoo Go" stays available below.
+  const fromWhatsApp = useMemo(
+    () => new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("from") === "whatsapp",
+    [search],
+  );
+
   useEffect(() => {
-    if (!isAndroidBrowser()) return;
+    if (!isAndroidBrowser() || fromWhatsApp) return;
     const timer = window.setTimeout(() => {
       window.location.href = intentHref;
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [intentHref]);
+  }, [intentHref, fromWhatsApp]);
 
   return (
     <MarketingLayout>
