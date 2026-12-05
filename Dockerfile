@@ -40,6 +40,10 @@ ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID \
 # Build: Vite compiles client → dist/public, esbuild bundles server → dist/index.cjs
 RUN npm run build
 
+# Drop dev/optional packages here so the runner can copy node_modules as-is instead of
+# running a second `npm ci` (that second install was the memory spike killing Dokploy deploys).
+RUN npm prune --omit=dev --omit=optional && npm cache clean --force
+
 # ---- Stage 3: Production runner (lean image) ----
 FROM node:22-alpine AS runner
 WORKDIR /app
@@ -47,15 +51,16 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3005
 
-# Copy from builder first so this stage cannot run in parallel with Vite
-# (parallel npm ci + vite was OOMing the Dokploy host and showing as Cancelled).
-COPY --from=builder /app/package.json /app/package-lock.json ./
-COPY --from=builder /app/dist ./dist
+# Everything comes from the builder (already pruned to production deps), so nothing is
+# installed twice. --chown avoids a slow `chown -R` over node_modules.
+COPY --from=builder --chown=node:node /app/package.json /app/package-lock.json ./
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/dist ./dist
+# Logo used on the WhatsApp invoice PDF (server/shipment-invoice-pdf.ts)
+COPY --from=builder --chown=node:node /app/attached_assets/XGoo-Logo-Build_20251130_080529_0001_1770959369961.png ./attached_assets/
 
-RUN npm ci --omit=dev --omit=optional && npm cache clean --force
-
-# Create uploads directory and set permissions for node non-root user
-RUN mkdir -p /app/uploads && chown -R node:node /app
+# Create uploads directory owned by the non-root user
+RUN mkdir -p /app/uploads && chown node:node /app /app/uploads
 
 # Run as non-root user for security
 USER node
