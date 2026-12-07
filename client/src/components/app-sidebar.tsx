@@ -14,8 +14,6 @@ import {
   Receipt,
   Inbox,
   ExternalLink,
-  Crown,
-  ArrowRight,
   Copy,
   Check,
   Calculator,
@@ -30,7 +28,6 @@ import { useStaffAccess } from "@/hooks/use-staff-access";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -353,29 +350,6 @@ export function AppSidebar() {
 
       </SidebarContent>
 
-      {!isCommandWorkspace ? (
-        <SidebarFooter className="p-3 group-data-[collapsible=icon]:hidden">
-          <div className="rounded-xl border border-orange-100 bg-orange-50/70 p-4 dark:border-orange-500/20 dark:bg-orange-500/10">
-            <p className="flex items-center gap-2 text-base font-bold text-foreground">
-              <Crown className="h-5 w-5 fill-amber-400 text-amber-500" />
-              XGoo Pro
-            </p>
-            <p className="mt-1 text-xs leading-snug text-muted-foreground">
-              Unlock advanced features and multi-store management.
-            </p>
-            <a
-              href={portalUrl.includes("?") ? `${portalUrl}&account=pro` : `${portalUrl}?account=pro`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-primary bg-card text-sm font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
-              data-testid="button-sidebar-upgrade-pro"
-            >
-              Upgrade Now
-              <ArrowRight className="h-4 w-4" />
-            </a>
-          </div>
-        </SidebarFooter>
-      ) : null}
       <SidebarRail />
     </Sidebar>
   );

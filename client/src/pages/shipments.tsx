@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { format, subDays, startOfDay } from "date-fns";
+import { addDays, format, subDays, startOfDay } from "date-fns";
 import {
   Package,
   Plus,
@@ -76,7 +76,32 @@ import {
 const PAGE_SIZE = 25;
 const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
-type DateRangeKey = "7" | "30" | "90" | "365" | "all";
+type DateRangeKey = "today" | "yesterday" | "7" | "30" | "90" | "365" | "all" | "custom";
+
+/** [start, end) in ms for the date filter; null = no limit on that side. */
+function dateRangeBounds(
+  key: DateRangeKey,
+  customFrom: string,
+  customTo: string,
+): { start: number | null; end: number | null } {
+  const today = startOfDay(new Date());
+  switch (key) {
+    case "all":
+      return { start: null, end: null };
+    case "today":
+      return { start: today.getTime(), end: addDays(today, 1).getTime() };
+    case "yesterday":
+      return { start: subDays(today, 1).getTime(), end: today.getTime() };
+    case "custom": {
+      const from = customFrom ? startOfDay(new Date(`${customFrom}T00:00:00`)) : null;
+      const to = customTo ? addDays(startOfDay(new Date(`${customTo}T00:00:00`)), 1) : null;
+      return { start: from?.getTime() ?? null, end: to?.getTime() ?? null };
+    }
+    default:
+      // "Last N days" includes today.
+      return { start: subDays(today, Number.parseInt(key, 10) - 1).getTime(), end: null };
+  }
+}
 
 function carrierTabKey(shipment: ShipmentWithRelations): string {
   if (shipment.importSource === "delhivery") return "delhivery";
@@ -215,6 +240,9 @@ export default function ShipmentsPage() {
   const [partnerFilter, setPartnerFilter] = useState<string>("all");
   const [carrierTab, setCarrierTab] = useState<string>("all");
   const [dateRange, setDateRange] = useState<DateRangeKey>("all");
+  const todayInput = format(new Date(), "yyyy-MM-dd");
+  const [customFrom, setCustomFrom] = useState(todayInput);
+  const [customTo, setCustomTo] = useState(todayInput);
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [labelLoadingId, setLabelLoadingId] = useState<string | null>(null);
@@ -344,11 +372,7 @@ export default function ShipmentsPage() {
 
   const filteredShipments = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const rangeStart =
-      dateRange === "all"
-        ? null
-        : startOfDay(subDays(new Date(), Number.parseInt(dateRange, 10)));
-    const rangeStartMs = rangeStart?.getTime() ?? null;
+    const { start: rangeStartMs, end: rangeEndMs } = dateRangeBounds(dateRange, customFrom, customTo);
     const recencyMs = (shipment: {
       bookedAt?: string | Date | null;
       createdAt?: string | Date | null;
@@ -396,7 +420,11 @@ export default function ShipmentsPage() {
           partnerFilter === "all" || shipment.courierPartnerId === partnerFilter;
         const matchesCarrier = carrierTab === "all" || carrierTabKey(shipment) === carrierTab;
         const bookedMs = recencyMs(shipment);
-        const matchesDate = rangeStartMs == null || (bookedMs > 0 && bookedMs >= rangeStartMs);
+        const matchesDate =
+          (rangeStartMs == null && rangeEndMs == null) ||
+          (bookedMs > 0 &&
+            (rangeStartMs == null || bookedMs >= rangeStartMs) &&
+            (rangeEndMs == null || bookedMs < rangeEndMs));
         return (
           matchesSearch &&
           matchesStatus &&
@@ -407,7 +435,7 @@ export default function ShipmentsPage() {
         );
       }) ?? []
     ).sort((a, b) => recencyMs(b) - recencyMs(a));
-  }, [shipments, search, statusFilter, sourceFilter, partnerFilter, carrierTab, dateRange]);
+  }, [shipments, search, statusFilter, sourceFilter, partnerFilter, carrierTab, dateRange, customFrom, customTo]);
 
   const totalPages = Math.max(1, Math.ceil(filteredShipments.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -435,7 +463,7 @@ export default function ShipmentsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, sourceFilter, partnerFilter, carrierTab, dateRange]);
+  }, [search, statusFilter, sourceFilter, partnerFilter, carrierTab, dateRange, customFrom, customTo]);
 
   const clearFilters = () => {
     setSearch("");
@@ -443,6 +471,8 @@ export default function ShipmentsPage() {
     setSourceFilter("all");
     setPartnerFilter("all");
     setDateRange("all");
+    setCustomFrom(todayInput);
+    setCustomTo(todayInput);
     setCarrierTab("all");
   };
 
@@ -709,13 +739,39 @@ export default function ShipmentsPage() {
                 <SelectValue placeholder="Date range" />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="today">Today</SelectItem>
+                <SelectItem value="yesterday">Yesterday</SelectItem>
                 <SelectItem value="7">Last 7 Days</SelectItem>
                 <SelectItem value="30">Last 30 Days</SelectItem>
                 <SelectItem value="90">Last 90 Days</SelectItem>
                 <SelectItem value="365">Last Year</SelectItem>
                 <SelectItem value="all">All Time</SelectItem>
+                <SelectItem value="custom">Custom range…</SelectItem>
               </SelectContent>
             </Select>
+            {dateRange === "custom" ? (
+              <div className="col-span-2 flex items-center gap-2">
+                <Input
+                  type="date"
+                  aria-label="From date"
+                  value={customFrom}
+                  max={customTo || undefined}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="w-full sm:w-[150px]"
+                  data-testid="input-date-from"
+                />
+                <span className="text-sm text-muted-foreground">to</span>
+                <Input
+                  type="date"
+                  aria-label="To date"
+                  value={customTo}
+                  min={customFrom || undefined}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="w-full sm:w-[150px]"
+                  data-testid="input-date-to"
+                />
+              </div>
+            ) : null}
             <Select value={sourceFilter} onValueChange={setSourceFilter}>
               <SelectTrigger className="w-full sm:w-[150px]" data-testid="select-source-filter">
                 <SelectValue placeholder="Source" />

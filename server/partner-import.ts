@@ -4,6 +4,7 @@ import { isWorldFirstPartner } from "@shared/world-first";
 import type { ShipmentImportSource } from "@shared/partner-import";
 import {
   listDelhiveryOneShipments,
+  rateDelhiveryOneShipment,
   type DelhiveryOneListedShipment,
 } from "./integrations/delhivery-one-mcp";
 import {
@@ -360,28 +361,51 @@ async function enrichDelhiveryFreight(
   row: DelhiveryOneListedShipment,
   patch: Partial<InsertShipment>,
 ): Promise<Partial<InsertShipment>> {
-  const config = getDelhiveryConfigFromEnv();
   const originPin = (row.senderPincode || "").trim();
   const destPin = (row.receiverPincode || "").trim();
-  if (!config || !originPin || !destPin) return patch;
-  try {
-    const cost = await calculateDelhiveryShippingCost(config, {
-      md: /express|air/i.test(row.shippingMode || "") ? "E" : "S",
-      cgm: Math.max(1, Math.round(row.weightKg * 1000)),
-      o_pin: originPin,
-      d_pin: destPin,
-      pt: row.codAmount != null && row.codAmount > 0 ? "COD" : "Pre-paid",
-    });
-    const freight = moneyText(cost.totalAmount, "0");
+  if (!originPin || !destPin) return patch;
+  const express = /express|air/i.test(row.shippingMode || "");
+  const withFreight = (total: number, gst: number | null | undefined) => {
+    const freight = moneyText(total, "0");
     if (freight === "0") return patch;
     return {
       ...patch,
       shippingCharges: freight,
       baseAmount: freight,
       totalAmount: freight,
-      gstAmount: moneyText(cost.gstAmount ?? 0, "0"),
+      gstAmount: moneyText(gst ?? 0, "0"),
     };
-  } catch {
+  };
+
+  // Delhivery One rate card (same login that lists the shipments); rates the AWB's charged weight.
+  try {
+    const rate = await rateDelhiveryOneShipment({
+      awb: row.awb,
+      originPin,
+      destinationPin: destPin,
+      weightKg: row.weightKg,
+      express,
+      codAmount: row.codAmount,
+    });
+    if (rate) return withFreight(rate.totalAmount, rate.gstAmount);
+  } catch (error) {
+    console.warn(`[partner-import] Delhivery One rate failed for ${row.awb}:`, error instanceof Error ? error.message : error);
+  }
+
+  // Fallback: classic Delhivery API token.
+  const config = getDelhiveryConfigFromEnv();
+  if (!config) return patch;
+  try {
+    const cost = await calculateDelhiveryShippingCost(config, {
+      md: express ? "E" : "S",
+      cgm: Math.max(1, Math.round(row.weightKg * 1000)),
+      o_pin: originPin,
+      d_pin: destPin,
+      pt: row.codAmount != null && row.codAmount > 0 ? "COD" : "Pre-paid",
+    });
+    return withFreight(cost.totalAmount, cost.gstAmount);
+  } catch (error) {
+    console.warn(`[partner-import] Delhivery rate API failed for ${row.awb}:`, error instanceof Error ? error.message : error);
     return patch;
   }
 }
@@ -612,13 +636,21 @@ export async function pullPartnerShipmentsIntoHub(input: {
 
   try {
     const rows = await listDelhiveryOneShipments({ days, pageSize: 100, maxPages: 40 });
+    // Only spend rate lookups on shipments that do not have freight yet.
+    const pricedTracking = new Set<string>();
+    for (const existing of await storage.getShipmentsByOffice(input.officeId)) {
+      if (!(Number.parseFloat(String(existing.totalAmount || "0")) > 0)) continue;
+      for (const key of [existing.awbNumber, existing.externalAwb]) {
+        if (key) pricedTracking.add(key);
+      }
+    }
     let freightLookups = 0;
     for (const row of rows) {
       try {
         const mapped = delhiveryToCreate(row, office, delhiveryPartner?.id, fallback);
-        // Cap rate lookups so Ready-for-pickup rows (listed first) always land
-        // even when the bulk SHIPPED catalog is large.
-        const shouldRate = freightLookups < 40;
+        // Cap rate lookups per pull so a large catalogue still imports quickly;
+        // unpriced rows left over are picked up by the next pull.
+        const shouldRate = !pricedTracking.has(row.awb) && freightLookups < 150;
         const enrichedPatch = shouldRate
           ? await enrichDelhiveryFreight(row, mapped.patch)
           : mapped.patch;

@@ -1110,3 +1110,84 @@ export async function trackDelhiveryB2bLrn(lrn: string): Promise<DelhiveryOneTra
     ],
   };
 }
+
+export type DelhiveryOneRate = {
+  totalAmount: number;
+  grossAmount: number | null;
+  gstAmount: number | null;
+  chargedWeightGm: number | null;
+};
+
+/**
+ * Freight for one B2C shipment via Delhivery One's `bulk-rate-calculator`.
+ * With an AWB, Delhivery rates the shipment's actual charged weight and zone.
+ * Values must be upper-case (SURFACE/EXPRESS, PREPAID/COD, FORWARD) and L/B/H are required.
+ */
+export async function rateDelhiveryOneShipment(input: {
+  awb?: string | null;
+  originPin: string;
+  destinationPin: string;
+  weightKg: number;
+  express?: boolean;
+  codAmount?: number | null;
+  lengthCm?: number | null;
+  breadthCm?: number | null;
+  heightCm?: number | null;
+}): Promise<DelhiveryOneRate | null> {
+  const config = getDelhiveryOneMcpConfig();
+  if (!config) return null;
+  const mode = input.express ? "EXPRESS" : "SURFACE";
+  const cod = input.codAmount != null && input.codAmount > 0;
+  const dim = (value: number | null | undefined) => (value != null && value > 0 ? value : 10);
+  const awb = (input.awb || "").trim();
+  const useAwb = Boolean(awb && !awb.startsWith("ORD-"));
+  let payload: unknown;
+  try {
+    payload = await callD1McpTool(config, "bulk-rate-calculator", {
+      id: `${mode}_${awb || Date.now()}`,
+      origin_pin: input.originPin.trim(),
+      destination_pin: input.destinationPin.trim(),
+      shipping_mode: mode,
+      shipment_type: "FORWARD",
+      weight: Math.max(1, Math.round(input.weightKg * 1000)),
+      weight_unit: "GM",
+      payment_mode: cod ? "COD" : "PREPAID",
+      cod_amount: cod ? input.codAmount : 0,
+      length: dim(input.lengthCm),
+      breadth: dim(input.breadthCm),
+      height: dim(input.heightCm),
+      packaging_type: "BOX",
+      ...(useAwb ? { awb_number: awb } : {}),
+    });
+  } catch (error) {
+    // Unknown / voided AWB: rate on pincodes and weight instead.
+    if (useAwb && /not found/i.test(error instanceof Error ? error.message : "")) {
+      return rateDelhiveryOneShipment({ ...input, awb: null });
+    }
+    throw error;
+  }
+  const rec = asRecord(payload);
+  if (rec?.error_code) {
+    if (useAwb && /not found/i.test(asString(rec.message))) {
+      return rateDelhiveryOneShipment({ ...input, awb: null });
+    }
+    throw new Error(`Delhivery One rate: ${asString(rec.message) || asString(rec.error_code)}`);
+  }
+  const first = asRecord(Array.isArray(rec?.responses) ? rec!.responses[0] : null);
+  if (!first) return null;
+  if (first.success === false) {
+    throw new Error(`Delhivery One rate: ${asString(first.message) || "no rate"}`);
+  }
+  const total = Number(first.total_amount);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const gross = Number(first.gross_amount);
+  const tax = asRecord(first.tax_data) || {};
+  const gst = ["cgst", "sgst", "igst"].reduce((sum, key) => sum + (Number(tax[key]) || 0), 0);
+  const charged = Number(first.charged_weight);
+  return {
+    totalAmount: Math.round(total * 100) / 100,
+    grossAmount: Number.isFinite(gross) ? gross : null,
+    gstAmount: gst > 0 ? Math.round(gst * 100) / 100 : null,
+    chargedWeightGm: Number.isFinite(charged) ? charged : null,
+  };
+}
