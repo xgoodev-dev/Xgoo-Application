@@ -1,10 +1,11 @@
 import type { CourierPartner, Shipment } from "@shared/schema";
 import type { BookingValidationIssue } from "@shared/booking-engine";
 import { resolveBookingMethod } from "@shared/booking-engine";
-import { isDelhiveryPartner } from "@shared/delhivery";
+import { isDelhiveryB2bShipment, isDelhiveryPartner } from "@shared/delhivery";
 import { erpCourierBrand, isErpPortalCourier, isPaperShipperCourier } from "@shared/erp-courier";
 import { isWorldFirstPartner } from "@shared/world-first";
 import { getDelhiveryConfigFromEnv } from "../integrations/delhivery";
+import { getDelhiveryB2bConfigFromEnv } from "../integrations/delhivery-b2b";
 import { getErpCourierConfig } from "../integrations/erp-courier-portal";
 import { getWorldFirstConfigFromEnv } from "../integrations/world-first";
 
@@ -157,11 +158,34 @@ export function validateShipmentForBooking(
   }
 
   if (method === "api") {
-    if (isDelhiveryPartner(partner.code, partner.name) && !getDelhiveryConfigFromEnv()) {
-      issues.push({
-        code: "api_not_configured",
-        message: "Delhivery API credentials are not configured on the server.",
-      });
+    if (isDelhiveryPartner(partner.code, partner.name)) {
+      if (isDelhiveryB2bShipment(shipment)) {
+        if (!getDelhiveryB2bConfigFromEnv()) {
+          issues.push({
+            code: "api_not_configured",
+            message: "Delhivery B2B Surface is not configured. Set DELHIVERY_B2B_API_TOKEN on the server.",
+          });
+        }
+        if (!(shipment.invoiceNumber || "").trim()) {
+          issues.push({
+            code: "invoice_number",
+            message: "Delhivery B2B Surface bookings need an invoice number.",
+            field: "invoiceNumber",
+          });
+        }
+      } else if (!getDelhiveryConfigFromEnv()) {
+        issues.push({
+          code: "api_not_configured",
+          message: "Delhivery API credentials are not configured on the server.",
+        });
+      }
+      if (shipment.orderPaymentType === "cod" && !(Number.parseFloat(String(shipment.collectableAmount ?? "")) > 0)) {
+        issues.push({
+          code: "collectable_amount",
+          message: "Delhivery COD bookings need a collectable amount above 0.",
+          field: "collectableAmount",
+        });
+      }
     }
     if (isWorldFirstPartner(partner.code, partner.name) && !getWorldFirstConfigFromEnv()) {
       issues.push({

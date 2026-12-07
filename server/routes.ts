@@ -175,6 +175,7 @@ import {
 } from "./shipment-whatsapp";
 import { buildShipmentInvoicePdf, invoiceFileName } from "./shipment-invoice-pdf";
 import { registerShipmentLinkRoutes } from "./shipment-links";
+import { registerConsolidatedInvoiceRoutes } from "./consolidated-invoices";
 import {
   getCustomerReferralDashboard,
   getOrCreateReferralSettings,
@@ -939,6 +940,7 @@ export async function registerRoutes(
   });
   registerShipmentWhatsAppHooks();
   registerShipmentLinkRoutes(app);
+  registerConsolidatedInvoiceRoutes(app, { isAuthenticated, resolveScope: resolveHubDataScope });
   void ensureWorldFirstShipmentColumns().catch((error) => {
     console.error("World First shipment columns could not be added:", error);
   });

@@ -1,32 +1,52 @@
-import { EmptyState, MobileCard, MobileField, PageHeader, PageShell } from "@/components/layout/hub-page";
-import { useEffect, useState } from "react";
+import { EmptyState, PageHeader, PageShell, StatTile } from "@/components/layout/hub-page";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
-import { format } from "date-fns";
+import { format, formatDistanceToNowStrict } from "date-fns";
 import { cn } from "@/lib/utils";
 import {
-  Inbox,
-  Search,
-  Filter,
-  MoreHorizontal,
-  Eye,
+  ArrowRight,
+  Bike,
+  CalendarClock,
   CheckCircle,
-  XCircle,
-  Loader2,
-  MapPin,
   Clock,
+  ExternalLink,
+  Eye,
+  FileText,
+  Image as ImageIcon,
+  Inbox,
+  Loader2,
+  Mail,
+  MapPin,
+  MoreHorizontal,
+  Package,
+  Phone,
+  RefreshCw,
+  Search,
+  StickyNote,
+  Trash2,
+  Truck,
+  UserRound,
+  X,
+  XCircle,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Select,
   SelectContent,
@@ -38,6 +58,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -49,29 +71,33 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Separator } from "@/components/ui/separator";
-import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { quotationForEnquiry, type EnquiryWithQuote } from "@/lib/enquiry-quote";
 import { bookingRequestToNewBookingHref, isCustomerBookingOrder } from "@/lib/booking-orders";
+import {
+  DATE_PRESET_LABELS,
+  DateRangeFilter,
+  defaultDateFilter,
+  matchesDateFilter,
+  type DateFilterValue,
+} from "@/components/date-range-filter";
 import type { BookingRequest, PickupPartner, Quotation } from "@shared/schema";
 
 type EnquiryRow = EnquiryWithQuote;
 
 type EnquiryChannel = "go" | "website" | "walkin" | "call" | "whatsapp" | "pro" | "other";
 
+type EnquiryStatus = "pending" | "reviewed" | "approved" | "rejected" | "converted";
+
+const STATUS_ORDER: EnquiryStatus[] = ["pending", "reviewed", "approved", "converted", "rejected"];
+
 const statusColors: Record<string, string> = {
-  pending:
-    "bg-amber-100 text-amber-700 dark:bg-zinc-800 dark:text-zinc-200 dark:border dark:border-zinc-700",
-  reviewed:
-    "bg-blue-100 text-blue-700 dark:bg-zinc-800 dark:text-blue-400 dark:border dark:border-zinc-700",
-  approved:
-    "bg-green-100 text-green-700 dark:bg-zinc-800 dark:text-green-400 dark:border dark:border-zinc-700",
-  rejected:
-    "bg-red-100 text-red-700 dark:bg-zinc-800 dark:text-red-400 dark:border dark:border-zinc-700",
-  converted:
-    "bg-purple-100 text-purple-700 dark:bg-zinc-800 dark:text-purple-300 dark:border dark:border-zinc-700",
+  pending: "bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
+  reviewed: "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/30",
+  approved: "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
+  rejected: "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30",
+  converted: "bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-200 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-500/30",
 };
 
 const statusLabels: Record<string, string> = {
@@ -80,6 +106,14 @@ const statusLabels: Record<string, string> = {
   approved: "Approved",
   rejected: "Rejected",
   converted: "Converted",
+};
+
+const statusTones: Record<EnquiryStatus, "warning" | "primary" | "success" | "danger" | "default"> = {
+  pending: "warning",
+  reviewed: "primary",
+  approved: "success",
+  converted: "default",
+  rejected: "danger",
 };
 
 const quoteStatusLabels: Record<string, string> = {
@@ -195,15 +229,59 @@ function querySearchTerm(searchString: string): string {
   return new URLSearchParams(raw).get("q")?.trim() || "";
 }
 
+function receivedLabel(date: string | Date | null | undefined) {
+  if (!date) return { primary: "—", secondary: "" };
+  const value = new Date(date);
+  return {
+    primary: format(value, "dd MMM yyyy, HH:mm"),
+    secondary: `${formatDistanceToNowStrict(value)} ago`,
+  };
+}
+
+function joinAddress(parts: Array<string | null | undefined>) {
+  return parts.filter((part) => part && String(part).trim()).join(", ");
+}
+
+function StatusBadge({ status }: { status: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium",
+        statusColors[status] || "bg-muted text-muted-foreground",
+      )}
+    >
+      {statusLabels[status] || status}
+    </span>
+  );
+}
+
+function ChannelBadge({ request }: { request: BookingRequest }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium text-foreground/80",
+        request.source === "b2b_daily" && "border-primary/40 bg-primary/5 text-primary",
+      )}
+    >
+      {enquirySourceLabel(request)}
+    </span>
+  );
+}
+
+const canAssign = (request: EnquiryRow) => request.status !== "converted" && request.status !== "rejected";
+
 export default function EnquiriesPage() {
   const searchString = useSearch();
   const [search, setSearch] = useState(() =>
     querySearchTerm(typeof window !== "undefined" ? window.location.search : ""),
   );
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<EnquiryStatus | "all">("all");
   const [channelFilter, setChannelFilter] = useState<EnquiryChannel | "all">("all");
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>(() => defaultDateFilter());
   const [selectedRequest, setSelectedRequest] = useState<EnquiryRow | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
@@ -228,12 +306,16 @@ export default function EnquiriesPage() {
     refetchInterval: 15_000,
   });
 
-  const enquiryRows = (bookingRequests || [])
-    .filter((request) => !isCustomerBookingOrder(request))
-    .map((request) => ({
-      ...request,
-      quotation: quotationForEnquiry(request, quotations),
-    }));
+  const enquiryRows = useMemo(
+    () =>
+      (bookingRequests || [])
+        .filter((request) => !isCustomerBookingOrder(request))
+        .map((request) => ({
+          ...request,
+          quotation: quotationForEnquiry(request, quotations),
+        })),
+    [bookingRequests, quotations],
+  );
 
   useEffect(() => {
     if (!selectedRequest) return;
@@ -250,6 +332,16 @@ export default function EnquiriesPage() {
     }
   }, [enquiryRows, selectedRequest]);
 
+  // Drop selections that no longer exist (deleted elsewhere / refetched).
+  useEffect(() => {
+    if (selectedIds.size === 0) return;
+    const ids = new Set(enquiryRows.map((row) => row.id));
+    const kept = Array.from(selectedIds).filter((id) => ids.has(id));
+    if (kept.length !== selectedIds.size) setSelectedIds(new Set(kept));
+  }, [enquiryRows, selectedIds]);
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["/api/booking-requests"] });
+
   const updateStatusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
       return apiRequest("PATCH", `/api/booking-requests/${id}/status`, { status });
@@ -260,7 +352,7 @@ export default function EnquiriesPage() {
         title: "Enquiry updated",
         description: `This enquiry has been ${statusMsg}.`,
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/booking-requests"] });
+      invalidate();
       setIsDialogOpen(false);
       setSelectedRequest(null);
     },
@@ -278,10 +370,74 @@ export default function EnquiriesPage() {
       apiRequest("POST", `/api/booking-requests/${id}/assign-partner`, partnerId ? { partnerId } : {}),
     onSuccess: () => {
       toast({ title: "Pickup partner assigned", description: "This enquiry is now with the selected partner." });
-      queryClient.invalidateQueries({ queryKey: ["/api/booking-requests"] });
+      invalidate();
     },
     onError: (error: Error) =>
       toast({ title: "Could not assign partner", description: error.message, variant: "destructive" }),
+  });
+
+  const bulkStatusMutation = useMutation({
+    mutationFn: async ({ ids, status }: { ids: string[]; status: EnquiryStatus }) => {
+      const results = await Promise.allSettled(
+        ids.map((id) => apiRequest("PATCH", `/api/booking-requests/${id}/status`, { status })),
+      );
+      return { ok: results.filter((r) => r.status === "fulfilled").length, total: ids.length, status };
+    },
+    onSuccess: ({ ok, total, status }) => {
+      invalidate();
+      setSelectedIds(new Set());
+      toast({
+        title: `Marked ${ok} enquir${ok === 1 ? "y" : "ies"} as ${statusLabels[status].toLowerCase()}`,
+        description: ok < total ? `${total - ok} could not be updated.` : undefined,
+        variant: ok < total ? "destructive" : undefined,
+      });
+    },
+  });
+
+  const bulkAssignMutation = useMutation({
+    mutationFn: async ({ ids, partnerId }: { ids: string[]; partnerId?: string }) => {
+      const results = await Promise.allSettled(
+        ids.map((id) =>
+          apiRequest("POST", `/api/booking-requests/${id}/assign-partner`, partnerId ? { partnerId } : {}),
+        ),
+      );
+      return { ok: results.filter((r) => r.status === "fulfilled").length, total: ids.length };
+    },
+    onSuccess: ({ ok, total }) => {
+      invalidate();
+      setSelectedIds(new Set());
+      toast({
+        title: `Pickup partner set on ${ok} enquir${ok === 1 ? "y" : "ies"}`,
+        description: ok < total ? `${total - ok} could not be updated.` : undefined,
+        variant: ok < total ? "destructive" : undefined,
+      });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const res = await apiRequest("POST", "/api/booking-requests/bulk-delete", { ids });
+      return (await res.json()) as { deleted: number; requested: number };
+    },
+    onSuccess: (result, ids) => {
+      setPendingDeleteIds(null);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      if (selectedRequest && ids.includes(selectedRequest.id)) {
+        setIsDialogOpen(false);
+        setSelectedRequest(null);
+      }
+      invalidate();
+      toast({
+        title: "Enquiries deleted",
+        description: `Removed ${result.deleted} enquir${result.deleted === 1 ? "y" : "ies"}.`,
+      });
+    },
+    onError: (error: Error) =>
+      toast({ title: "Could not delete enquiries", description: error.message, variant: "destructive" }),
   });
 
   const handleViewDetails = (request: EnquiryRow) => {
@@ -304,24 +460,78 @@ export default function EnquiriesPage() {
     updateStatusMutation.mutate({ id: request.id, status: "rejected" });
   };
 
-  const filteredRequests = enquiryRows.filter((request) => {
-    const matchesSearch =
-      search === "" ||
-      request.requestNumber.toLowerCase().includes(search.toLowerCase()) ||
-      request.xgooOrderId?.toLowerCase().includes(search.toLowerCase()) ||
-      request.senderName.toLowerCase().includes(search.toLowerCase()) ||
-      request.receiverName.toLowerCase().includes(search.toLowerCase()) ||
-      request.senderPhone.includes(search) ||
-      request.receiverPhone.includes(search);
+  // Date + channel + search narrow the set; the status tiles count within it.
+  const scopedRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return enquiryRows.filter((request) => {
+      const matchesSearch =
+        q === "" ||
+        request.requestNumber.toLowerCase().includes(q) ||
+        request.xgooOrderId?.toLowerCase().includes(q) ||
+        request.senderName.toLowerCase().includes(q) ||
+        request.receiverName.toLowerCase().includes(q) ||
+        request.senderPhone.includes(search.trim()) ||
+        request.receiverPhone.includes(search.trim());
+      const matchesChannel = channelFilter === "all" || enquiryChannel(request) === channelFilter;
+      return matchesSearch && matchesChannel && matchesDateFilter(dateFilter, request.createdAt);
+    });
+  }, [enquiryRows, search, channelFilter, dateFilter]);
 
-    const matchesStatus = statusFilter === "all" || request.status === statusFilter;
-    const matchesChannel = channelFilter === "all" || enquiryChannel(request) === channelFilter;
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const row of scopedRows) counts[row.status] = (counts[row.status] || 0) + 1;
+    return counts;
+  }, [scopedRows]);
 
-    return matchesSearch && matchesStatus && matchesChannel;
-  });
+  const filteredRequests = useMemo(
+    () =>
+      scopedRows
+        .filter((request) => statusFilter === "all" || request.status === statusFilter)
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()),
+    [scopedRows, statusFilter],
+  );
 
-  const canAssign = (request: EnquiryRow) =>
-    request.status !== "converted" && request.status !== "rejected";
+  const hasFilters =
+    search !== "" || statusFilter !== "all" || channelFilter !== "all" || dateFilter.preset !== "all";
+
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("all");
+    setChannelFilter("all");
+    setDateFilter(defaultDateFilter());
+  };
+
+  const selectedRows = enquiryRows.filter((row) => selectedIds.has(row.id));
+  const allVisibleSelected =
+    filteredRequests.length > 0 && filteredRequests.every((request) => selectedIds.has(request.id));
+  const someVisibleSelected = filteredRequests.some((request) => selectedIds.has(request.id));
+
+  const toggleOne = (id: string, checked: boolean) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const toggleAllVisible = (checked: boolean) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const request of filteredRequests) {
+        if (checked) next.add(request.id);
+        else next.delete(request.id);
+      }
+      return next;
+    });
+
+  const bulkBusy = bulkStatusMutation.isPending || bulkAssignMutation.isPending || deleteMutation.isPending;
+  const bulkAssignableIds = selectedRows.filter(canAssign).map((row) => row.id);
+  // Partners usable for every selected enquiry (store-matched).
+  const bulkPartners = pickupPartners.filter(
+    (partner) =>
+      partner.status === "active" &&
+      selectedRows.filter(canAssign).every((row) => !row.branchId || !partner.branchId || partner.branchId === row.branchId),
+  );
 
   return (
     <PageShell>
@@ -330,7 +540,6 @@ export default function EnquiriesPage() {
         description="Every new enquiry from XGoo Go, the website, walk-in, call, WhatsApp, and XGoo Pro. Open one to see the full details and assign a pickup partner."
         titleTestId="text-page-title"
         actions={
-          <>
           <Button
             type="button"
             variant="outline"
@@ -338,17 +547,41 @@ export default function EnquiriesPage() {
             disabled={isFetching}
             data-testid="button-refresh-enquiries"
           >
-            {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
             Refresh
           </Button>
-          </>
         }
       />
 
-      <Card>
-        <CardContent className="p-3 sm:p-4">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-            <div className="relative min-w-0 flex-1">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <StatTile
+          label="All enquiries"
+          value={scopedRows.length}
+          hint={DATE_PRESET_LABELS[dateFilter.preset]}
+          icon={Inbox}
+          loading={isLoading}
+          onClick={() => setStatusFilter("all")}
+          active={statusFilter === "all"}
+          testId="tile-enquiries-all"
+        />
+        {STATUS_ORDER.map((status) => (
+          <StatTile
+            key={status}
+            label={statusLabels[status]}
+            value={statusCounts[status] || 0}
+            tone={statusTones[status]}
+            loading={isLoading}
+            onClick={() => setStatusFilter(statusFilter === status ? "all" : status)}
+            active={statusFilter === status}
+            testId={`tile-enquiries-${status}`}
+          />
+        ))}
+      </div>
+
+      <Card className="rounded-xl">
+        <CardContent className="space-y-3 p-3 sm:p-4">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+            <div className="relative col-span-2 min-w-0 sm:min-w-[260px] sm:flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Search XGoo ID, enquiry #, sender, receiver, phone..."
@@ -358,44 +591,151 @@ export default function EnquiriesPage() {
                 data-testid="input-search-enquiries"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:flex">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-full sm:w-[140px]" data-testid="select-status-filter">
-                  <Filter className="mr-2 h-4 w-4" />
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All status</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="reviewed">Reviewed</SelectItem>
-                  <SelectItem value="approved">Approved</SelectItem>
-                  <SelectItem value="rejected">Rejected</SelectItem>
-                  <SelectItem value="converted">Converted</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select
-                value={channelFilter}
-                onValueChange={(value) => setChannelFilter(value as EnquiryChannel | "all")}
+            <DateRangeFilter value={dateFilter} onChange={setDateFilter} />
+            <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as EnquiryStatus | "all")}>
+              <SelectTrigger className="w-full sm:w-[140px]" data-testid="select-status-filter">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All status</SelectItem>
+                {STATUS_ORDER.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {statusLabels[status]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={channelFilter}
+              onValueChange={(value) => setChannelFilter(value as EnquiryChannel | "all")}
+            >
+              <SelectTrigger className="w-full sm:w-[150px]" data-testid="select-channel-filter">
+                <SelectValue placeholder="Channel" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All channels</SelectItem>
+                <SelectItem value="go">XGoo Go</SelectItem>
+                <SelectItem value="website">Website</SelectItem>
+                <SelectItem value="walkin">Walk-in</SelectItem>
+                <SelectItem value="call">Call</SelectItem>
+                <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                <SelectItem value="pro">XGoo Pro</SelectItem>
+              </SelectContent>
+            </Select>
+            {hasFilters ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="w-full text-muted-foreground sm:w-auto"
+                onClick={clearFilters}
+                data-testid="button-clear-enquiry-filters"
               >
-                <SelectTrigger className="w-full sm:w-[170px]" data-testid="select-channel-filter">
-                  <SelectValue placeholder="Channel" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All channels</SelectItem>
-                  <SelectItem value="go">XGoo Go</SelectItem>
-                  <SelectItem value="website">Website</SelectItem>
-                  <SelectItem value="walkin">Walk-in</SelectItem>
-                  <SelectItem value="call">Call</SelectItem>
-                  <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                  <SelectItem value="pro">XGoo Pro</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+                <X className="mr-1.5 h-4 w-4" />
+                Clear
+              </Button>
+            ) : null}
           </div>
         </CardContent>
       </Card>
 
-      <Card>
+      {selectedIds.size > 0 ? (
+        <div
+          className="sticky top-2 z-20 flex flex-col gap-2 rounded-xl border border-primary/30 bg-orange-50/95 px-3 py-2.5 shadow-sm backdrop-blur dark:bg-orange-500/15 sm:flex-row sm:items-center sm:gap-3 sm:px-4"
+          data-testid="bar-enquiry-selection"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold">
+              {selectedIds.size} selected
+            </span>
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto px-1 text-muted-foreground"
+              onClick={() => setSelectedIds(new Set())}
+              data-testid="button-clear-enquiry-selection"
+            >
+              Clear
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" className="bg-card" disabled={bulkBusy} data-testid="button-bulk-status-enquiries">
+                  {bulkStatusMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-1.5 h-4 w-4" />}
+                  Change status
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Mark selected as</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {(["pending", "reviewed", "approved", "rejected"] as const).map((status) => (
+                  <DropdownMenuItem
+                    key={status}
+                    onClick={() => bulkStatusMutation.mutate({ ids: Array.from(selectedIds), status })}
+                    data-testid={`button-bulk-status-${status}`}
+                  >
+                    <span className={cn("mr-2 h-2 w-2 rounded-full", {
+                      "bg-amber-500": status === "pending",
+                      "bg-blue-500": status === "reviewed",
+                      "bg-emerald-500": status === "approved",
+                      "bg-rose-500": status === "rejected",
+                    })} />
+                    {statusLabels[status]}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="bg-card"
+                  disabled={bulkBusy || bulkAssignableIds.length === 0}
+                  data-testid="button-bulk-assign-enquiries"
+                >
+                  {bulkAssignMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Bike className="mr-1.5 h-4 w-4" />}
+                  Assign partner
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+                <DropdownMenuLabel>
+                  Pickup partner for {bulkAssignableIds.length} enquir{bulkAssignableIds.length === 1 ? "y" : "ies"}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => bulkAssignMutation.mutate({ ids: bulkAssignableIds })}>
+                  Unassigned — auto-assign if available
+                </DropdownMenuItem>
+                {bulkPartners.map((partner) => (
+                  <DropdownMenuItem
+                    key={partner.id}
+                    onClick={() => bulkAssignMutation.mutate({ ids: bulkAssignableIds, partnerId: partner.id })}
+                  >
+                    {partner.name}
+                    <span className="ml-auto pl-3 text-xs text-muted-foreground">{partner.phone}</span>
+                  </DropdownMenuItem>
+                ))}
+                {bulkPartners.length === 0 ? (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">No active partner covers all selected stores.</p>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              size="sm"
+              variant="destructive"
+              disabled={bulkBusy}
+              onClick={() => setPendingDeleteIds(Array.from(selectedIds))}
+              data-testid="button-bulk-delete-enquiries"
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              Delete
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <Card className="overflow-hidden rounded-xl">
         <CardContent className="p-0">
           {isLoading ? (
             <div className="space-y-4 p-6">
@@ -412,231 +752,254 @@ export default function EnquiriesPage() {
             </div>
           ) : filteredRequests.length > 0 ? (
             <>
-            <div className="flex flex-col gap-2 p-3 md:hidden">
-              {filteredRequests.map((request) => (
-                <MobileCard
-                  key={request.id}
-                  testId={`card-enquiry-${request.id}`}
-                  onClick={() => handleViewDetails(request)}
-                  title={<span className="font-mono">{request.xgooOrderId || request.requestNumber}</span>}
-                  subtitle={
-                    <>
-                      {enquirySourceLabel(request)}
-                      {request.createdAt ? ` · ${format(new Date(request.createdAt), "dd MMM, HH:mm")}` : ""}
-                    </>
-                  }
-                  badge={
-                    <Badge variant="secondary" className={statusColors[request.status]}>
-                      {statusLabels[request.status]}
-                    </Badge>
-                  }
-                  footer={
-                    <>
-                      <Button size="sm" variant="outline" className="flex-1" onClick={() => handleViewDetails(request)}>
-                        <Eye className="mr-1.5 h-3.5 w-3.5" />
-                        View
-                      </Button>
-                      {request.status === "pending" && (
-                        <>
-                          <Button size="sm" className="flex-1" onClick={() => handleApprove(request)}>
-                            <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
-                            Approve
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-destructive hover:text-destructive"
-                            onClick={() => handleReject(request)}
-                            aria-label="Reject enquiry"
-                          >
-                            <XCircle className="h-4 w-4" />
-                          </Button>
-                        </>
-                      )}
-                    </>
-                  }
-                >
-                  <MobileField label="From">
-                    {request.senderName}
-                    <span className="block text-xs text-muted-foreground">{request.senderCity || "-"}</span>
-                  </MobileField>
-                  <MobileField label="To">
-                    {request.receiverName}
-                    <span className="block text-xs text-muted-foreground">{request.receiverCity || "-"}</span>
-                  </MobileField>
-                  <MobileField label="Pickup partner">
-                    {request.pickupJob ? (
-                      <>
-                        {request.pickupJob.partnerName || "Unassigned"}
-                        <span className="block text-xs text-muted-foreground">
-                          {pickupJobLabels[request.pickupJob.status] || request.pickupJob.status}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">Unassigned</span>
-                    )}
-                  </MobileField>
-                  <MobileField label="Quote">
-                    {request.quotation ? (
-                      <>
-                        {formatQuoteAmount(request.quotation.totalAmount)}
-                        <span className="block text-xs text-muted-foreground">
-                          {quoteStatusLabels[request.quotation.status] || request.quotation.status}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">Not sent</span>
-                    )}
-                  </MobileField>
-                </MobileCard>
-              ))}
-            </div>
-            <div className="hidden overflow-x-auto md:block">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Enquiry #</TableHead>
-                    <TableHead>XGoo ID</TableHead>
-                    <TableHead>Sender</TableHead>
-                    <TableHead>Receiver</TableHead>
-                    <TableHead>Channel</TableHead>
-                    <TableHead>Service</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Pickup partner</TableHead>
-                    <TableHead>Quote</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead className="w-10"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredRequests.map((request) => (
-                    <TableRow
+              {/* Phones */}
+              <div className="divide-y md:hidden">
+                <label className="flex items-center gap-3 bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground">
+                  <Checkbox
+                    checked={allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false}
+                    onCheckedChange={(checked) => toggleAllVisible(checked === true)}
+                    aria-label="Select all enquiries"
+                  />
+                  Select all ({filteredRequests.length})
+                </label>
+                {filteredRequests.map((request) => {
+                  const received = receivedLabel(request.createdAt);
+                  const isChecked = selectedIds.has(request.id);
+                  return (
+                    <div
                       key={request.id}
-                      className="cursor-pointer"
-                      data-testid={`row-enquiry-${request.id}`}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleViewDetails(request)}
+                      onKeyDown={(event) => {
+                        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                          event.preventDefault();
+                          handleViewDetails(request);
+                        }
+                      }}
+                      className={cn("flex gap-3 px-4 py-3.5 active:bg-muted/50", isChecked && "bg-orange-50/60 dark:bg-orange-500/10")}
+                      data-testid={`card-enquiry-${request.id}`}
                     >
-                      <TableCell className="font-medium">{request.requestNumber}</TableCell>
-                      <TableCell className="font-mono text-xs font-semibold">
-                        {request.xgooOrderId || "—"}
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <div className="text-sm font-medium">{request.senderName}</div>
-                          <div className="text-xs text-muted-foreground">{request.senderCity || "-"}</div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <div className="text-sm font-medium">{request.receiverName}</div>
-                          <div className="text-xs text-muted-foreground">{request.receiverCity || "-"}</div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "whitespace-nowrap",
-                            request.source === "b2b_daily" && "border-primary text-primary",
-                          )}
-                        >
-                          {enquirySourceLabel(request)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="capitalize">
-                        <div className="space-y-1">
-                          <div>{request.serviceType || "surface"}</div>
-                          <Badge variant="secondary" className="whitespace-nowrap capitalize">
-                            {request.shipmentType === "international" ? "International" : "Domestic"}
-                          </Badge>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary" className={statusColors[request.status]}>
-                          {statusLabels[request.status]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {request.pickupJob ? (
-                          <div className="space-y-1">
-                            <div className="text-sm font-medium">
-                              {request.pickupJob.partnerName || "Unassigned"}
-                            </div>
-                            <Badge
-                              variant="outline"
-                              className={
-                                request.pickupJob.status === "unassigned"
-                                  ? "border-amber-500 text-amber-700 dark:text-amber-400"
-                                  : ""
-                              }
-                            >
-                              {pickupJobLabels[request.pickupJob.status] || request.pickupJob.status}
-                            </Badge>
+                      <div className="pt-0.5" onClick={(event) => event.stopPropagation()}>
+                        <Checkbox
+                          checked={isChecked}
+                          onCheckedChange={(checked) => toggleOne(request.id, checked === true)}
+                          aria-label={`Select enquiry ${request.requestNumber}`}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-sm font-semibold">
+                              {request.xgooOrderId || request.requestNumber}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {enquirySourceLabel(request)} · {received.secondary || received.primary}
+                            </p>
                           </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">Unassigned</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {request.quotation ? (
-                          <div className="space-y-1">
-                            <div className="text-sm font-medium">
-                              {formatQuoteAmount(request.quotation.totalAmount)}
-                            </div>
-                            <Badge variant="outline">
-                              {quoteStatusLabels[request.quotation.status] || request.quotation.status}
-                            </Badge>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">Not sent</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {request.createdAt ? format(new Date(request.createdAt), "dd MMM, HH:mm") : "-"}
-                      </TableCell>
-                      <TableCell onClick={(event) => event.stopPropagation()}>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" data-testid={`button-actions-${request.id}`}>
-                              <MoreHorizontal className="h-4 w-4" />
+                          <StatusBadge status={request.status} />
+                        </div>
+                        <div className="flex items-center gap-2 text-sm">
+                          <span className="min-w-0 truncate font-medium">{request.senderName}</span>
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 truncate font-medium">{request.receiverName}</span>
+                        </div>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {request.senderCity || "—"} → {request.receiverCity || request.destinationCountry || "—"}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          <span className="inline-flex items-center gap-1 text-muted-foreground">
+                            <Bike className="h-3.5 w-3.5" />
+                            {request.pickupJob?.partnerName || "Unassigned"}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-muted-foreground">
+                            <FileText className="h-3.5 w-3.5" />
+                            {request.quotation ? formatQuoteAmount(request.quotation.totalAmount) : "No quote"}
+                          </span>
+                        </div>
+                        {request.status === "pending" ? (
+                          <div className="flex gap-2 pt-1" onClick={(event) => event.stopPropagation()}>
+                            <Button size="sm" className="h-8 flex-1" onClick={() => handleApprove(request)}>
+                              <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
+                              Approve
                             </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => handleViewDetails(request)}>
-                              <Eye className="mr-2 h-4 w-4" />
-                              View details
-                            </DropdownMenuItem>
-                            {request.status === "pending" && (
-                              <>
-                                <DropdownMenuItem onClick={() => handleApprove(request)}>
-                                  <CheckCircle className="mr-2 h-4 w-4" />
-                                  Approve & convert
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => handleReject(request)}
-                                  className="text-destructive focus:text-destructive"
-                                >
-                                  <XCircle className="mr-2 h-4 w-4" />
-                                  Reject
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 flex-1 text-destructive hover:text-destructive"
+                              onClick={() => handleReject(request)}
+                            >
+                              <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                              Reject
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Tablet & desktop */}
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead className="w-10 pl-4">
+                        <Checkbox
+                          checked={allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false}
+                          onCheckedChange={(checked) => toggleAllVisible(checked === true)}
+                          aria-label="Select all enquiries"
+                          data-testid="checkbox-select-all-enquiries"
+                        />
+                      </TableHead>
+                      <TableHead>Enquiry</TableHead>
+                      <TableHead>Route</TableHead>
+                      <TableHead>Channel</TableHead>
+                      <TableHead className="hidden xl:table-cell">Service</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="hidden lg:table-cell">Pickup partner</TableHead>
+                      <TableHead className="hidden lg:table-cell">Quote</TableHead>
+                      <TableHead>Received</TableHead>
+                      <TableHead className="w-10"></TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRequests.map((request) => {
+                      const received = receivedLabel(request.createdAt);
+                      const isChecked = selectedIds.has(request.id);
+                      return (
+                        <TableRow
+                          key={request.id}
+                          className={cn("cursor-pointer", isChecked && "bg-orange-50/60 hover:bg-orange-50 dark:bg-orange-500/10")}
+                          data-state={isChecked ? "selected" : undefined}
+                          data-testid={`row-enquiry-${request.id}`}
+                          onClick={() => handleViewDetails(request)}
+                        >
+                          <TableCell className="pl-4" onClick={(event) => event.stopPropagation()}>
+                            <Checkbox
+                              checked={isChecked}
+                              onCheckedChange={(checked) => toggleOne(request.id, checked === true)}
+                              aria-label={`Select enquiry ${request.requestNumber}`}
+                              data-testid={`checkbox-enquiry-${request.id}`}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="font-mono text-xs font-semibold">{request.xgooOrderId || "—"}</div>
+                            <div className="text-xs text-muted-foreground">#{request.requestNumber}</div>
+                          </TableCell>
+                          <TableCell className="min-w-[220px] max-w-[320px]">
+                            <div className="flex items-center gap-1.5 text-sm font-medium">
+                              <span className="truncate">{request.senderName}</span>
+                              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              <span className="truncate">{request.receiverName}</span>
+                            </div>
+                            <div className="truncate text-xs text-muted-foreground">
+                              {request.senderCity || "—"} → {request.receiverCity || request.destinationCountry || "—"}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <ChannelBadge request={request} />
+                          </TableCell>
+                          <TableCell className="hidden xl:table-cell">
+                            <div className="text-sm capitalize">{request.serviceType || "surface"}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {request.shipmentType === "international" ? "International" : "Domestic"}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <StatusBadge status={request.status} />
+                          </TableCell>
+                          <TableCell className="hidden lg:table-cell">
+                            {request.pickupJob ? (
+                              <div>
+                                <div className="text-sm font-medium">{request.pickupJob.partnerName || "Unassigned"}</div>
+                                <div
+                                  className={cn(
+                                    "text-xs",
+                                    request.pickupJob.status === "unassigned"
+                                      ? "text-amber-600 dark:text-amber-400"
+                                      : "text-muted-foreground",
+                                  )}
+                                >
+                                  {pickupJobLabels[request.pickupJob.status] || request.pickupJob.status}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">Unassigned</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="hidden lg:table-cell">
+                            {request.quotation ? (
+                              <div>
+                                <div className="text-sm font-semibold tabular-nums">
+                                  {formatQuoteAmount(request.quotation.totalAmount)}
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                  {quoteStatusLabels[request.quotation.status] || request.quotation.status}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">Not sent</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <div className="text-sm">{received.primary}</div>
+                            <div className="text-xs text-muted-foreground">{received.secondary}</div>
+                          </TableCell>
+                          <TableCell onClick={(event) => event.stopPropagation()}>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" data-testid={`button-actions-${request.id}`}>
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => handleViewDetails(request)}>
+                                  <Eye className="mr-2 h-4 w-4" />
+                                  View details
+                                </DropdownMenuItem>
+                                {request.status === "pending" && (
+                                  <>
+                                    <DropdownMenuItem onClick={() => handleApprove(request)}>
+                                      <CheckCircle className="mr-2 h-4 w-4" />
+                                      Approve & convert
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onClick={() => handleReject(request)}>
+                                      <XCircle className="mr-2 h-4 w-4" />
+                                      Reject
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onClick={() => setPendingDeleteIds([request.id])}
+                                  className="text-destructive focus:text-destructive"
+                                  data-testid={`button-delete-enquiry-${request.id}`}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Delete
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+              <div className="border-t px-4 py-2.5 text-xs text-muted-foreground">
+                Showing {filteredRequests.length} of {enquiryRows.length} enquiries
+              </div>
             </>
           ) : (
             <EmptyState
               icon={Inbox}
               title="No enquiries"
               description={
-                search || statusFilter !== "all" || channelFilter !== "all"
-                  ? "No enquiries match your search"
+                hasFilters
+                  ? "No enquiries match these filters"
                   : "Call and WhatsApp quotes appear here. Customer orders from Go, Pro, and In Store are under Bookings."
               }
             />
@@ -644,321 +1007,399 @@ export default function EnquiriesPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-2xl overflow-y-auto p-4 sm:p-6">
-          <DialogHeader>
-            <DialogTitle>Enquiry details</DialogTitle>
-            <DialogDescription>
-              {selectedRequest?.xgooOrderId
-                ? `XGoo ID ${selectedRequest.xgooOrderId}`
-                : `Enquiry #${selectedRequest?.requestNumber}`}
-            </DialogDescription>
-          </DialogHeader>
+      <EnquiryDetailsSheet
+        open={isDialogOpen}
+        onOpenChange={setIsDialogOpen}
+        request={selectedRequest}
+        pickupPartners={pickupPartners}
+        onAssign={(partnerId) =>
+          selectedRequest &&
+          reassignMutation.mutate({ id: selectedRequest.id, partnerId })
+        }
+        assigning={reassignMutation.isPending}
+        onApprove={handleApprove}
+        onReject={handleReject}
+        statusPending={updateStatusMutation.isPending}
+        onDelete={(id) => setPendingDeleteIds([id])}
+      />
 
-          {selectedRequest && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary" className={statusColors[selectedRequest.status]}>
-                  {statusLabels[selectedRequest.status]}
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className={cn(selectedRequest.source === "b2b_daily" && "border-primary text-primary")}
-                >
-                  {channelLabels[enquiryChannel(selectedRequest)]} · {enquirySourceLabel(selectedRequest)}
-                </Badge>
-                <Badge variant="secondary" className="capitalize">
-                  {selectedRequest.shipmentType === "international" ? "International" : "Domestic"}
-                  {selectedRequest.shipmentType === "international" && selectedRequest.destinationCountry
-                    ? ` · ${selectedRequest.destinationCountry}`
+      <AlertDialog open={pendingDeleteIds !== null} onOpenChange={(open) => !open && setPendingDeleteIds(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {pendingDeleteIds?.length ?? 0} enquir{pendingDeleteIds?.length === 1 ? "y" : "ies"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes {pendingDeleteIds?.length === 1 ? "this enquiry" : "the selected enquiries"} from
+              Hub, including linked pickup jobs. Converted shipments are kept. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteMutation.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                if (pendingDeleteIds?.length) deleteMutation.mutate(pendingDeleteIds);
+              }}
+              data-testid="button-confirm-delete-enquiries"
+            >
+              {deleteMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting…
+                </>
+              ) : (
+                "Delete"
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </PageShell>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Details panel                                                               */
+/* -------------------------------------------------------------------------- */
+
+function DetailSection({
+  icon: Icon,
+  title,
+  action,
+  children,
+  className,
+}: {
+  icon: LucideIcon;
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cn("rounded-xl border bg-card", className)}>
+      <header className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+        <h4 className="flex items-center gap-2 text-sm font-semibold">
+          <Icon className="h-4 w-4 text-primary" />
+          {title}
+        </h4>
+        {action}
+      </header>
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+function Fact({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
+  return (
+    <div className="min-w-0 rounded-lg bg-muted/50 px-3 py-2">
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-0.5 truncate text-sm font-semibold", mono && "font-mono")}>{value}</dd>
+    </div>
+  );
+}
+
+function PartyCard({
+  role,
+  name,
+  phone,
+  email,
+  address,
+}: {
+  role: "Sender" | "Receiver";
+  name: string;
+  phone: string;
+  email?: string | null;
+  address: string;
+}) {
+  return (
+    <div className="min-w-0 space-y-1.5 rounded-lg border bg-muted/20 p-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{role}</p>
+      <p className="truncate text-sm font-semibold">{name}</p>
+      {phone ? (
+        <a href={`tel:${phone}`} className="flex items-center gap-1.5 text-sm text-primary hover:underline">
+          <Phone className="h-3.5 w-3.5" />
+          {phone}
+        </a>
+      ) : null}
+      {email ? (
+        <a href={`mailto:${email}`} className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground hover:underline">
+          <Mail className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{email}</span>
+        </a>
+      ) : null}
+      {address ? (
+        <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{address}</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function EnquiryDetailsSheet({
+  open,
+  onOpenChange,
+  request,
+  pickupPartners,
+  onAssign,
+  assigning,
+  onApprove,
+  onReject,
+  statusPending,
+  onDelete,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  request: EnquiryRow | null;
+  pickupPartners: PickupPartner[];
+  onAssign: (partnerId?: string) => void;
+  assigning: boolean;
+  onApprove: (request: EnquiryRow) => void;
+  onReject: (request: EnquiryRow) => void;
+  statusPending: boolean;
+  onDelete: (id: string) => void;
+}) {
+  const received = receivedLabel(request?.createdAt);
+  const dims = request
+    ? [request.packageLength, request.packageWidth, request.packageHeight].filter(Boolean)
+    : [];
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col gap-0 p-0 sm:max-w-xl"
+        data-testid="sheet-enquiry-details"
+      >
+        {request ? (
+          <>
+            <SheetHeader className="space-y-3 border-b bg-muted/30 px-5 pb-4 pt-5 text-left">
+              <div className="flex flex-wrap items-center gap-2 pr-8">
+                <StatusBadge status={request.status} />
+                <ChannelBadge request={request} />
+                <Badge variant="secondary" className="font-normal">
+                  {request.shipmentType === "international" ? "International" : "Domestic"}
+                  {request.shipmentType === "international" && request.destinationCountry
+                    ? ` · ${request.destinationCountry}`
                     : ""}
                 </Badge>
-                <span className="text-sm text-muted-foreground">
-                  Received{" "}
-                  {selectedRequest.createdAt
-                    ? format(new Date(selectedRequest.createdAt), "PPP 'at' p")
-                    : "-"}
-                </span>
               </div>
+              <div>
+                <SheetTitle className="font-mono text-xl">{request.xgooOrderId || `#${request.requestNumber}`}</SheetTitle>
+                <SheetDescription className="mt-1 flex flex-wrap items-center gap-x-2 text-sm">
+                  <span>Enquiry #{request.requestNumber}</span>
+                  <span aria-hidden>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5" />
+                    {received.primary} ({received.secondary})
+                  </span>
+                </SheetDescription>
+              </div>
+            </SheetHeader>
 
-              {canAssign(selectedRequest) ? (
-                <div className="space-y-2 rounded-lg border p-3">
-                  <Label>Assign pickup partner</Label>
-                  <Select
-                    value={selectedRequest.pickupJob?.partnerId || "unassigned"}
-                    onValueChange={(value) =>
-                      reassignMutation.mutate({
-                        id: selectedRequest.id,
-                        partnerId: value === "unassigned" ? undefined : value,
-                      })
-                    }
-                    disabled={reassignMutation.isPending}
-                  >
-                    <SelectTrigger data-testid="select-enquiry-partner">
-                      <SelectValue placeholder="Choose a pickup partner" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="unassigned">Unassigned — auto-assign if available</SelectItem>
-                      {assignablePartners(pickupPartners, selectedRequest).map((partner) => (
-                        <SelectItem key={partner.id} value={partner.id}>
-                          {partner.name} · {partner.phone}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">
-                    {selectedRequest.pickupJob
-                      ? `${selectedRequest.pickupJob.partnerName || "Unassigned"} · ${
-                          pickupJobLabels[selectedRequest.pickupJob.status] || selectedRequest.pickupJob.status
-                        }`
-                      : "No pickup partner yet. Choose one for this store’s doorstep collection."}
-                  </p>
+            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <DetailSection icon={UserRound} title="Sender & receiver">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <PartyCard
+                    role="Sender"
+                    name={request.senderName}
+                    phone={request.senderPhone}
+                    email={request.senderEmail}
+                    address={joinAddress([
+                      request.senderAddress,
+                      request.senderCity,
+                      request.senderState,
+                      request.senderPincode,
+                    ])}
+                  />
+                  <PartyCard
+                    role="Receiver"
+                    name={request.receiverName}
+                    phone={request.receiverPhone}
+                    address={joinAddress([
+                      request.receiverAddress,
+                      request.receiverCity,
+                      request.receiverState,
+                      request.receiverPincode,
+                    ])}
+                  />
                 </div>
+              </DetailSection>
+
+              <DetailSection icon={Package} title="Package & service">
+                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <Fact label="Weight" value={request.weight ? `${request.weight} kg` : "—"} />
+                  <Fact label="Pieces" value={request.numberOfPieces || 1} />
+                  <Fact label="Declared value" value={request.declaredValue ? `₹${request.declaredValue}` : "—"} />
+                  <Fact label="Service" value={<span className="capitalize">{request.serviceType || "surface"}</span>} />
+                  {dims.length ? <Fact label="Dimensions" value={`${dims.join(" × ")} cm`} /> : null}
+                  {request.courierPreference ? <Fact label="Courier" value={request.courierPreference} /> : null}
+                </dl>
+                {request.contentDescription || request.packageItems?.length ? (
+                  <div className="mt-3 space-y-1 text-sm">
+                    {request.contentDescription ? (
+                      <p>
+                        <span className="text-muted-foreground">Contents: </span>
+                        {request.contentDescription}
+                      </p>
+                    ) : null}
+                    {request.packageItems?.length ? (
+                      <p>
+                        <span className="text-muted-foreground">Items: </span>
+                        {request.packageItems.join(", ")}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </DetailSection>
+
+              {request.pickupDate || request.pickupTimeSlot || request.pickupLocationName || canAssign(request) || request.pickupJob ? (
+                <DetailSection icon={Truck} title="Pickup">
+                  <div className="space-y-3">
+                    {request.pickupDate || request.pickupTimeSlot ? (
+                      <p className="flex items-center gap-2 text-sm">
+                        <CalendarClock className="h-4 w-4 text-muted-foreground" />
+                        {request.pickupDate || "—"}
+                        {request.pickupTimeSlot ? ` · ${request.pickupTimeSlot.replace("-", " – ")}` : ""}
+                      </p>
+                    ) : null}
+                    {request.pickupLocationName ? (
+                      <div className="flex items-start justify-between gap-3 text-sm">
+                        <p className="flex items-start gap-2">
+                          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                          {request.pickupLocationName}
+                        </p>
+                        {request.pickupLat && request.pickupLng ? (
+                          <a
+                            href={`https://www.google.com/maps?q=${request.pickupLat},${request.pickupLng}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary hover:underline"
+                          >
+                            Map
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {canAssign(request) ? (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-medium text-muted-foreground">Pickup partner</p>
+                        <Select
+                          value={request.pickupJob?.partnerId || "unassigned"}
+                          onValueChange={(value) => onAssign(value === "unassigned" ? undefined : value)}
+                          disabled={assigning}
+                        >
+                          <SelectTrigger data-testid="select-enquiry-partner">
+                            <SelectValue placeholder="Choose a pickup partner" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="unassigned">Unassigned — auto-assign if available</SelectItem>
+                            {assignablePartners(pickupPartners, request).map((partner) => (
+                              <SelectItem key={partner.id} value={partner.id}>
+                                {partner.name} · {partner.phone}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          {request.pickupJob
+                            ? `${request.pickupJob.partnerName || "Unassigned"} · ${
+                                pickupJobLabels[request.pickupJob.status] || request.pickupJob.status
+                              }`
+                            : "No pickup partner yet. Choose one for this store’s doorstep collection."}
+                        </p>
+                      </div>
+                    ) : request.pickupJob ? (
+                      <p className="text-sm">
+                        {request.pickupJob.partnerName || "Unassigned"}
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {pickupJobLabels[request.pickupJob.status] || request.pickupJob.status}
+                        </span>
+                      </p>
+                    ) : null}
+                  </div>
+                </DetailSection>
               ) : null}
 
-              <div className="space-y-2 rounded-lg border p-3">
-                <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                  Quotation sent to customer
-                </h4>
-                {selectedRequest.quotation ? (
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Quote no.</span>
-                      <span className="font-medium">{selectedRequest.quotation.quotationNumber}</span>
+              <DetailSection icon={FileText} title="Quotation">
+                {request.quotation ? (
+                  <div className="flex items-end justify-between gap-3">
+                    <div className="space-y-1 text-sm">
+                      <p className="text-muted-foreground">Quote {request.quotation.quotationNumber}</p>
+                      <p className="text-xs">
+                        {quoteStatusLabels[request.quotation.status] || request.quotation.status}
+                      </p>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Amount</span>
-                      <span className="text-lg font-semibold">
-                        {formatQuoteAmount(selectedRequest.quotation.totalAmount)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Customer approval</span>
-                      <Badge variant="outline">
-                        {quoteStatusLabels[selectedRequest.quotation.status] || selectedRequest.quotation.status}
-                      </Badge>
-                    </div>
+                    <p className="text-2xl font-bold tabular-nums text-primary">
+                      {formatQuoteAmount(request.quotation.totalAmount)}
+                    </p>
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     No quotation has been sent yet. The pickup partner sends this after inspection.
                   </p>
                 )}
-              </div>
+              </DetailSection>
 
-              <div className="grid gap-6 sm:grid-cols-2">
-                <div className="space-y-4">
-                  <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                    Sender
-                  </h4>
-                  <div className="space-y-2">
-                    <div className="text-sm font-medium">{selectedRequest.senderName}</div>
-                    <div className="text-sm text-muted-foreground">{selectedRequest.senderPhone}</div>
-                    {selectedRequest.senderEmail ? (
-                      <div className="text-sm text-muted-foreground">{selectedRequest.senderEmail}</div>
-                    ) : null}
-                    <div className="text-sm">
-                      {selectedRequest.senderAddress}
-                      {selectedRequest.senderCity && `, ${selectedRequest.senderCity}`}
-                      {selectedRequest.senderState && `, ${selectedRequest.senderState}`}
-                      {selectedRequest.senderPincode && ` - ${selectedRequest.senderPincode}`}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                    Receiver
-                  </h4>
-                  <div className="space-y-2">
-                    <div className="text-sm font-medium">{selectedRequest.receiverName}</div>
-                    <div className="text-sm text-muted-foreground">{selectedRequest.receiverPhone}</div>
-                    <div className="text-sm">
-                      {selectedRequest.receiverAddress}
-                      {selectedRequest.receiverCity && `, ${selectedRequest.receiverCity}`}
-                      {selectedRequest.receiverState && `, ${selectedRequest.receiverState}`}
-                      {selectedRequest.receiverPincode && ` - ${selectedRequest.receiverPincode}`}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <Separator />
-
-              <div className="grid gap-6 sm:grid-cols-2">
-                <div className="space-y-4">
-                  <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                    Package
-                  </h4>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">XGoo ID</span>
-                      <span className="font-mono font-semibold">{selectedRequest.xgooOrderId || "—"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Weight</span>
-                      <span>{selectedRequest.weight ? `${selectedRequest.weight} kg` : "-"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Pieces</span>
-                      <span>{selectedRequest.numberOfPieces || 1}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Declared value</span>
-                      <span>{selectedRequest.declaredValue ? `₹${selectedRequest.declaredValue}` : "-"}</span>
-                    </div>
-                    {selectedRequest.contentDescription ? (
-                      <div className="flex justify-between gap-4">
-                        <span className="text-muted-foreground">Contents</span>
-                        <span className="text-right">{selectedRequest.contentDescription}</span>
-                      </div>
-                    ) : null}
-                    {selectedRequest.packageLength || selectedRequest.packageWidth || selectedRequest.packageHeight ? (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Dimensions</span>
-                        <span>
-                          {[selectedRequest.packageLength, selectedRequest.packageWidth, selectedRequest.packageHeight]
-                            .filter(Boolean)
-                            .join(" × ")}{" "}
-                          cm
-                        </span>
-                      </div>
-                    ) : null}
-                    {selectedRequest.packageItems?.length ? (
-                      <div className="flex justify-between gap-4">
-                        <span className="text-muted-foreground">Items</span>
-                        <span className="text-right">{selectedRequest.packageItems.join(", ")}</span>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                    Service
-                  </h4>
-                  <div className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Service type</span>
-                      <span className="capitalize">{selectedRequest.serviceType || "surface"}</span>
-                    </div>
-                    {selectedRequest.courierPreference ? (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Courier preference</span>
-                        <span>{selectedRequest.courierPreference}</span>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-
-              {selectedRequest.packagePhotoUrls?.length ? (
-                <>
-                  <Separator />
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                      Photos
-                    </h4>
-                    <div className="flex flex-wrap gap-2">
-                      {selectedRequest.packagePhotoUrls.map((url) => (
-                        <a key={url} href={url} target="_blank" rel="noreferrer">
-                          <img src={url} alt="Enquiry package" className="h-20 w-20 rounded-md object-cover" />
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              ) : null}
-
-              {selectedRequest.pickupDate || selectedRequest.pickupTimeSlot ? (
-                <>
-                  <Separator />
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                      Scheduled pickup
-                    </h4>
-                    <p className="flex items-center gap-2 text-sm">
-                      <Clock className="h-3 w-3" />
-                      {selectedRequest.pickupDate || "—"}
-                      {selectedRequest.pickupTimeSlot
-                        ? ` · ${selectedRequest.pickupTimeSlot.replace("-", " – ")}`
-                        : ""}
-                    </p>
-                  </div>
-                </>
-              ) : null}
-
-              {selectedRequest.pickupLocationName ? (
-                <>
-                  <Separator />
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                      Pickup location
-                    </h4>
-                    <p className="flex items-start gap-1 text-sm">
-                      <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
-                      {selectedRequest.pickupLocationName}
-                    </p>
-                    {selectedRequest.pickupLat && selectedRequest.pickupLng ? (
-                      <a
-                        href={`https://www.google.com/maps?q=${selectedRequest.pickupLat},${selectedRequest.pickupLng}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-primary hover:underline"
-                      >
-                        Open in Google Maps
+              {request.packagePhotoUrls?.length ? (
+                <DetailSection icon={ImageIcon} title={`Photos (${request.packagePhotoUrls.length})`}>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {request.packagePhotoUrls.map((url) => (
+                      <a key={url} href={url} target="_blank" rel="noreferrer" className="block">
+                        <img
+                          src={url}
+                          alt="Enquiry package"
+                          className="aspect-square w-full rounded-lg border object-cover transition-opacity hover:opacity-90"
+                        />
                       </a>
-                    ) : null}
+                    ))}
                   </div>
-                </>
+                </DetailSection>
               ) : null}
 
-              {selectedRequest.notes ? (
-                <>
-                  <Separator />
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                      Notes
-                    </h4>
-                    <p className="text-sm">{selectedRequest.notes}</p>
-                  </div>
-                </>
-              ) : null}
-
-              {selectedRequest.status === "pending" ? (
-                <>
-                  <Separator />
-                  <div className="flex justify-end gap-3">
-                    <Button
-                      variant="outline"
-                      onClick={() => handleReject(selectedRequest)}
-                      disabled={updateStatusMutation.isPending}
-                    >
-                      {updateStatusMutation.isPending ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <XCircle className="mr-2 h-4 w-4" />
-                      )}
-                      Reject
-                    </Button>
-                    <Button
-                      onClick={() => handleApprove(selectedRequest)}
-                      disabled={updateStatusMutation.isPending}
-                    >
-                      {updateStatusMutation.isPending ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <CheckCircle className="mr-2 h-4 w-4" />
-                      )}
-                      Approve & convert to booking
-                    </Button>
-                  </div>
-                </>
+              {request.notes ? (
+                <DetailSection icon={StickyNote} title="Notes">
+                  <p className="whitespace-pre-wrap text-sm">{request.notes}</p>
+                </DetailSection>
               ) : null}
             </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </PageShell>
+
+            <div className="flex flex-col-reverse gap-2 border-t bg-card px-5 py-3 sm:flex-row sm:items-center">
+              <Button
+                variant="ghost"
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
+                onClick={() => onDelete(request.id)}
+                data-testid="button-delete-enquiry"
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete
+              </Button>
+              {request.status === "pending" ? (
+                <>
+                  <Button variant="outline" onClick={() => onReject(request)} disabled={statusPending}>
+                    {statusPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <XCircle className="mr-2 h-4 w-4" />}
+                    Reject
+                  </Button>
+                  <Button onClick={() => onApprove(request)} disabled={statusPending}>
+                    {statusPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-2 h-4 w-4" />}
+                    Approve & convert to booking
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" onClick={() => onOpenChange(false)}>
+                  Close
+                </Button>
+              )}
+            </div>
+          </>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }

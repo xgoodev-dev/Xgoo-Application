@@ -98,6 +98,12 @@ export const hubBookingFormSchema = z
         path: ["collectableAmount"],
         message: "Collectable amount is required for COD",
       });
+    } else if (data.orderPaymentType === "cod" && !(Number.parseFloat(data.collectableAmount || "") > 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["collectableAmount"],
+        message: "Collectable amount must be more than 0",
+      });
     }
     if ((data.partnerProduct || "").trim() === DELHIVERY_ACCOUNT_B2B && !(data.invoiceNumber || "").trim()) {
       ctx.addIssue({

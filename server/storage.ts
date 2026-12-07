@@ -10,6 +10,7 @@ import {
   shipments,
   payments,
   invoices,
+  invoiceItems,
   quotations,
   bookingRequests,
   customerUsers,
@@ -172,6 +173,7 @@ let hubServiceAreaColumnsReady: Promise<void> | null = null;
 let hubBookingColumnsReady: Promise<void> | null = null;
 let storeRelocationTableReady: Promise<void> | null = null;
 let bookingNumberSequenceTableReady: Promise<void> | null = null;
+let invoiceColumnsReady: Promise<void> | null = null;
 
 function ensureCustomerIntakeColumns() {
   if (!customerIntakeColumnsReady) {
@@ -389,6 +391,55 @@ export function ensureStoreRelocationTable() {
     });
   }
   return storeRelocationTableReady;
+}
+
+/** Consolidated invoices — same SQL as docs/migrations/2026-12-07-consolidated-invoices.sql. */
+export function ensureInvoiceColumns() {
+  if (!invoiceColumnsReady) {
+    invoiceColumnsReady = (async () => {
+      await db.execute(sql`
+        ALTER TABLE invoices ALTER COLUMN shipment_id DROP NOT NULL;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS invoice_type varchar(20) NOT NULL DEFAULT 'shipment';
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS office_id varchar REFERENCES offices(id);
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS branch_id varchar;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_id varchar REFERENCES customers(id) ON DELETE SET NULL;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS bill_to jsonb;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS period_start timestamp;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS period_end timestamp;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS status varchar(20) NOT NULL DEFAULT 'issued';
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notes text;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_user_id varchar;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT now();
+        CREATE INDEX IF NOT EXISTS idx_invoices_office_type ON invoices (office_id, invoice_type);
+        CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices (customer_id);
+        CREATE TABLE IF NOT EXISTS invoice_items (
+          id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+          invoice_id varchar NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+          shipment_id varchar NOT NULL REFERENCES shipments(id),
+          position integer NOT NULL DEFAULT 0,
+          booking_number varchar(50) NOT NULL,
+          awb_number varchar(100),
+          shipped_at timestamp,
+          origin varchar(255),
+          destination varchar(255),
+          receiver_name varchar(255),
+          weight decimal(10, 2),
+          subtotal decimal(12, 2) NOT NULL DEFAULT 0,
+          gst_amount decimal(12, 2) NOT NULL DEFAULT 0,
+          total_amount decimal(12, 2) NOT NULL DEFAULT 0,
+          is_void boolean NOT NULL DEFAULT false,
+          created_at timestamp DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items (invoice_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_invoice_items_active_shipment
+          ON invoice_items (shipment_id) WHERE is_void = false;
+      `);
+    })().catch((error) => {
+      invoiceColumnsReady = null;
+      throw error;
+    });
+  }
+  return invoiceColumnsReady;
 }
 
 export function ensureBookingNumberSequenceTable() {
@@ -1993,11 +2044,13 @@ export class DatabaseStorage implements IStorage {
 
   // Invoice operations
   async createInvoice(invoice: InsertInvoice): Promise<Invoice> {
+    await ensureInvoiceColumns();
     const [created] = await db.insert(invoices).values(invoice).returning();
     return created;
   }
 
   async getInvoiceByShipment(shipmentId: string): Promise<Invoice | undefined> {
+    await ensureInvoiceColumns();
     const [invoice] = await db.select().from(invoices).where(eq(invoices.shipmentId, shipmentId));
     return invoice;
   }
@@ -3346,6 +3399,8 @@ export class DatabaseStorage implements IStorage {
       await db.delete(bookingEvents).where(inArray(bookingEvents.shipmentId, shipmentIds));
       await db.delete(bookingJobs).where(inArray(bookingJobs.shipmentId, shipmentIds));
       await db.delete(payments).where(inArray(payments.shipmentId, shipmentIds));
+      await ensureInvoiceColumns();
+      await db.delete(invoiceItems).where(inArray(invoiceItems.shipmentId, shipmentIds));
       await db.delete(invoices).where(inArray(invoices.shipmentId, shipmentIds));
       await db
         .update(bookingRequests)

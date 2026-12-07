@@ -16,6 +16,8 @@ import {
 } from "@shared/world-first-hsn";
 import {
   findWorldFirstMaster,
+  worldFirstCountryIso,
+  worldFirstInternationalIso,
   worldFirstMasterCode,
   worldFirstMasterName,
   WORLD_FIRST_DESTINATIONS,
@@ -25,6 +27,7 @@ import {
   WORLD_FIRST_VENDORS,
 } from "@shared/world-first-masters";
 import { db } from "../db";
+import { parseShipmentPackages } from "@shared/document-template";
 
 export interface WorldFirstConfig {
   baseUrl: string;
@@ -159,6 +162,9 @@ function num(value: unknown, fallback = "0"): string {
 function countryCode(value: string | null | undefined, fallback = "IN"): string {
   const v = (value || "").trim().toUpperCase();
   if (!v) return fallback;
+  // WF master uses UK / IND / USA in places; UPS and the API want ISO-2 (GB / IN / US).
+  const masterIso = worldFirstCountryIso(v);
+  if (masterIso) return masterIso;
   if (/^[A-Z]{2}$/.test(v)) return v;
   const map: Record<string, string> = {
     INDIA: "IN",
@@ -368,20 +374,10 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     findWorldFirstMaster(WORLD_FIRST_STATIONS, shipment.senderCity);
   const originName = originMatch?.name || (shipment.senderCity || "").trim();
   const originCode = originMatch?.code || (shipment.originCode || "").trim();
-  const destinationMatch =
-    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.destinationCode) ||
-    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.destinationCountry) ||
-    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.receiverCountry) ||
-    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, shipment.receiverCity);
-  const destinationName =
-    destinationMatch?.name ||
-    (shipment.destinationCountry || shipment.receiverCountry || shipment.receiverCity || "").trim();
-  const destinationCode = destinationMatch?.code || (shipment.destinationCode || "").trim();
-  const destCountry = countryCode(
-    shipment.destinationCode || shipment.destinationCountry || consignee.Country,
-    "IN",
-  );
-  const isIntl = shipment.shipmentType === "international" || destCountry !== "IN";
+  const destCountry =
+    worldFirstInternationalIso(shipment.destinationCode) ||
+    worldFirstInternationalIso(shipment.destinationCountry) ||
+    countryCode(shipment.destinationCode || shipment.destinationCountry || consignee.Country, "IN");
   // UPS needs 2-letter ConsigneeState (CA not California) or Vendor AWB / ForwardingNo never issues.
   const consigneeState = normalizeVendorProvinceCode(String(consignee.State || ""), destCountry);
   // Keep Add2 as a real street/locality line (API truncates ~30 chars). Don't stuff country here.
@@ -433,7 +429,8 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     CustomerCode: config.userId,
     CustomerRefNo: customerRefNo || config.userId,
     OriginName: originCode || originName || "HYD",
-    DestinationName: isIntl ? destCountry : destinationCode || destinationName,
+    // World First is international only (see WORLD_FIRST_INTERNATIONAL_ONLY): destination is the ISO-2 country.
+    DestinationName: destCountry,
     ShipperName: shipper.Name,
     ShipperContact: shipper.ContactName || shipper.Name,
     ShipperAdd1: String(shipper.Address1 || "").slice(0, 30),
@@ -476,10 +473,11 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     InvoiceDate: portalDate(shipment.invoiceDate || shipment.orderDate),
     // APIDoc sample sets CompanyCode to the same vendor code used in VendorName.
     CompanyCode: vendor || config.userId,
-    IsCommercial: 0,
-    IsMedical: 0,
+    // CSB 5 is the commercial export channel on Xpresion; CSB 4 is gift / sample.
+    IsCommercial: csbType === "CSB5" ? 1 : 0,
+    IsMedical: /MEDIC/i.test(`${vendor} ${service}`) ? 1 : 0,
     OTP: "123456",
-    LSPType: isIntl ? "I" : "D",
+    LSPType: "I",
     RequiredPerforma: "y",
     RequiredLable: "y",
     KYCDocumentType: documentType,
@@ -491,14 +489,7 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
     EAWBNO: "",
     EAWBDate: "",
     EAWBExpDate: "",
-    Dimensions: [
-      {
-        ActualWeight: weightFmt,
-        Vol_WeightL: length,
-        Vol_WeightW: width,
-        Vol_WeightH: height,
-      },
-    ],
+    Dimensions: dimensionRows(shipment, { weightFmt, length, width, height }),
     Performa: performa,
     additionalInfo: {
       discount: "0.00",
@@ -578,6 +569,55 @@ export function buildWorldFirstAwbBody(shipment: Shipment, config: WorldFirstCon
       UPSCountryCode: "",
     },
   };
+}
+
+/**
+ * Xpresion Dimensions has one row per piece (ActualWeight + L/W/H, no piece count), like the
+ * portal's Pieces Details grid. Expand Hub's box rows (weight is per piece) so a 3 × 2 kg box
+ * sends three 2 kg rows instead of one row with the largest box's dimensions.
+ */
+function dimensionRows(
+  shipment: Shipment,
+  fallback: { weightFmt: string; length: string; width: string; height: string },
+): Array<Record<string, string>> {
+  const rows: Array<Record<string, string>> = [];
+  for (const pkg of parseShipmentPackages(shipment.packages)) {
+    const weight = Number.parseFloat(String(pkg.weight ?? ""));
+    const l = Number.parseFloat(String(pkg.length ?? ""));
+    const w = Number.parseFloat(String(pkg.width ?? ""));
+    const h = Number.parseFloat(String(pkg.height ?? ""));
+    const hasWeight = Number.isFinite(weight) && weight > 0;
+    const hasDims = [l, w, h].every((n) => Number.isFinite(n) && n > 0);
+    if (!hasWeight && !hasDims) continue;
+    const count = Math.max(1, Number.parseInt(String(pkg.numberOfPieces ?? "1"), 10) || 1);
+    for (let i = 0; i < count && rows.length < 100; i++) {
+      rows.push({
+        ActualWeight: hasWeight ? weight.toFixed(3) : "0.000",
+        Vol_WeightL: hasDims ? String(l) : fallback.length,
+        Vol_WeightW: hasDims ? String(w) : fallback.width,
+        Vol_WeightH: hasDims ? String(h) : fallback.height,
+      });
+    }
+  }
+  if (rows.length > 0) return rows;
+  return [
+    {
+      ActualWeight: fallback.weightFmt,
+      Vol_WeightL: fallback.length,
+      Vol_WeightW: fallback.width,
+      Vol_WeightH: fallback.height,
+    },
+  ];
+}
+
+/** "" when the shipment is headed to a World First international destination, else the reason. */
+export function worldFirstDestinationProblem(shipment: Shipment): string {
+  const iso =
+    worldFirstInternationalIso(shipment.destinationCode) ||
+    worldFirstInternationalIso(shipment.destinationCountry) ||
+    worldFirstInternationalIso(shipment.receiverCountry);
+  if (iso) return "";
+  return "World First books international shipments only. Set the consignee destination to a country outside India, or book this shipment with Delhivery.";
 }
 
 function firstProductHsn(shipment: Shipment): string | null {

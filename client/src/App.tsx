@@ -34,6 +34,8 @@ import ShipmentInvoicePage from "@/pages/shipments/invoice";
 import ShipmentBillPage from "@/pages/shipments/bill";
 import ShipmentDetailPage from "@/pages/shipments/detail";
 import QuotationDocumentPage from "@/pages/quotations/document";
+import NewConsolidatedInvoicePage from "@/pages/documents/consolidated-new";
+import ConsolidatedInvoicePage from "@/pages/documents/consolidated-detail";
 import BookingRequestsPage from "@/pages/booking-requests";
 import EnquiriesPage from "@/pages/enquiries";
 import CustomersPage from "@/pages/customers";
@@ -162,6 +164,8 @@ function AuthenticatedApp() {
               <Route path="/shipments/:id/invoice" component={ShipmentInvoicePage} />
               <Route path="/shipments/:id/bill" component={ShipmentBillPage} />
               <Route path="/shipments/:id" component={ShipmentDetailPage} />
+              <Route path="/invoices/consolidated/new" component={NewConsolidatedInvoicePage} />
+              <Route path="/invoices/consolidated/:id" component={ConsolidatedInvoicePage} />
               <Route path="/invoices" component={DocumentsPage} />
               <Route path="/invoices/:tab" component={DocumentsPage} />
               <Route path="/documents" component={DocumentsToInvoicesRedirect} />

@@ -554,9 +554,24 @@ export const paymentsRelations = relations(payments, ({ one }) => ({
 }));
 
 // Invoices table
+// invoiceType "shipment": one invoice per shipment (shipmentId set).
+// invoiceType "consolidated": one invoice for a customer / business over a billing period;
+// shipmentId is null and the shipments are listed in invoice_items (one line each).
 export const invoices = pgTable("invoices", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  shipmentId: varchar("shipment_id").notNull().references(() => shipments.id),
+  shipmentId: varchar("shipment_id").references(() => shipments.id),
+  invoiceType: varchar("invoice_type", { length: 20 }).notNull().default("shipment"), // shipment, consolidated
+  officeId: varchar("office_id").references(() => offices.id),
+  branchId: varchar("branch_id"),
+  /** Bill-to customer (individual or business) for consolidated invoices. */
+  customerId: varchar("customer_id").references(() => customers.id, { onDelete: "set null" }),
+  /** Snapshot of who was billed, so the invoice never changes if the customer is edited later. */
+  billTo: jsonb("bill_to"),
+  periodStart: timestamp("period_start"),
+  periodEnd: timestamp("period_end"),
+  status: varchar("status", { length: 20 }).notNull().default("issued"), // issued, cancelled
+  notes: text("notes"),
+  createdByUserId: varchar("created_by_user_id"),
   invoiceNumber: varchar("invoice_number", { length: 50 }).notNull(),
   invoiceDate: timestamp("invoice_date").defaultNow(),
   subtotal: decimal("subtotal", { precision: 12, scale: 2 }).notNull(),
@@ -564,14 +579,58 @@ export const invoices = pgTable("invoices", {
   totalAmount: decimal("total_amount", { precision: 12, scale: 2 }).notNull(),
   pdfUrl: varchar("pdf_url", { length: 500 }),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => [
   index("idx_invoices_shipment").on(table.shipmentId),
   index("idx_invoices_number").on(table.invoiceNumber),
+  index("idx_invoices_office_type").on(table.officeId, table.invoiceType),
+  index("idx_invoices_customer").on(table.customerId),
 ]);
 
-export const invoicesRelations = relations(invoices, ({ one }) => ({
+/** One line per shipment on a consolidated invoice (amounts are a snapshot at invoice time). */
+export const invoiceItems = pgTable("invoice_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  invoiceId: varchar("invoice_id").notNull().references(() => invoices.id, { onDelete: "cascade" }),
+  shipmentId: varchar("shipment_id").notNull().references(() => shipments.id),
+  position: integer("position").notNull().default(0),
+  bookingNumber: varchar("booking_number", { length: 50 }).notNull(),
+  awbNumber: varchar("awb_number", { length: 100 }),
+  shippedAt: timestamp("shipped_at"),
+  origin: varchar("origin", { length: 255 }),
+  destination: varchar("destination", { length: 255 }),
+  receiverName: varchar("receiver_name", { length: 255 }),
+  weight: decimal("weight", { precision: 10, scale: 2 }),
+  subtotal: decimal("subtotal", { precision: 12, scale: 2 }).notNull().default("0"),
+  gstAmount: decimal("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+  totalAmount: decimal("total_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+  /** Set when the invoice is cancelled, which frees the shipment to be billed again. */
+  isVoid: boolean("is_void").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => [
+  index("idx_invoice_items_invoice").on(table.invoiceId),
+  // A shipment can be on only one live consolidated invoice — nothing is billed twice.
+  uniqueIndex("uq_invoice_items_active_shipment").on(table.shipmentId).where(sql`is_void = false`),
+]);
+
+export const invoicesRelations = relations(invoices, ({ one, many }) => ({
   shipment: one(shipments, {
     fields: [invoices.shipmentId],
+    references: [shipments.id],
+  }),
+  customer: one(customers, {
+    fields: [invoices.customerId],
+    references: [customers.id],
+  }),
+  items: many(invoiceItems),
+}));
+
+export const invoiceItemsRelations = relations(invoiceItems, ({ one }) => ({
+  invoice: one(invoices, {
+    fields: [invoiceItems.invoiceId],
+    references: [invoices.id],
+  }),
+  shipment: one(shipments, {
+    fields: [invoiceItems.shipmentId],
     references: [shipments.id],
   }),
 }));
@@ -1449,6 +1508,18 @@ export type InsertPayment = z.infer<typeof insertPaymentSchema>;
 
 export type Invoice = typeof invoices.$inferSelect;
 export type InsertInvoice = z.infer<typeof insertInvoiceSchema>;
+export type InvoiceItem = typeof invoiceItems.$inferSelect;
+export type InvoiceBillTo = {
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  gstNumber?: string | null;
+  customerType?: string | null;
+};
 
 export type Quotation = typeof quotations.$inferSelect;
 export type InsertQuotation = z.infer<typeof insertQuotationSchema>;

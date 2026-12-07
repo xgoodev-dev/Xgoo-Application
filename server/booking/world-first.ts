@@ -12,6 +12,7 @@ import {
   createWorldFirstShipment,
   getWorldFirstConfigFromEnv,
   pingWorldFirstApi,
+  worldFirstDestinationProblem,
 } from "../integrations/world-first";
 import { getWorldFirstWallet } from "../integrations/world-first-portal";
 
@@ -94,6 +95,12 @@ export const worldFirstApiConnector: CourierConnector = {
     if (existingAwb) {
       await ctx.log("duplicate_check", `Shipment already has partner AWB ${existingAwb}`);
       return { ok: true, status: "booked", awb: existingAwb, bookingReference: existingAwb };
+    }
+
+    const destinationProblem = worldFirstDestinationProblem(ctx.shipment);
+    if (destinationProblem) {
+      await ctx.log("serviceability", destinationProblem, "warn");
+      return { ok: false, status: "booking_failed", error: destinationProblem };
     }
 
     const config = getWorldFirstConfigFromEnv();

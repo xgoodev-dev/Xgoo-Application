@@ -53,8 +53,9 @@ import {
   findWorldFirstMaster,
   servicesForVendor,
   worldFirstCountryIso,
-  WORLD_FIRST_COUNTRY_DESTINATIONS,
+  worldFirstInternationalIso,
   WORLD_FIRST_DESTINATIONS,
+  WORLD_FIRST_INTERNATIONAL_DESTINATIONS,
   WORLD_FIRST_PRODUCTS,
   WORLD_FIRST_STATIONS,
   WORLD_FIRST_VENDORS,
@@ -63,7 +64,6 @@ import type { CourierPartner, Customer, Office } from "@shared/schema";
 import { useSidebar } from "@/components/ui/sidebar";
 import { ItemDescriptionLookup } from "./item-description-lookup";
 import { CourierServiceabilityStatus, usePostalLookup, useWorldFirstServiceability } from "./courier-serviceability";
-import { HubBookingScopeToggle } from "./hub-booking-fields";
 import { WorldFirstMasterLookup } from "./world-first-master-lookup";
 import { WorldFirstWalletBar } from "./world-first-wallet-bar";
 import type { HubBookingFormData } from "./hub-booking-schema";
@@ -94,7 +94,7 @@ type ChargeRow = {
 const CHARGE_DESCRIPTIONS = ["Freight", "Fuel Surcharge", "Handling", "ODA", "Other"];
 
 const SECTION_META: Record<string, { icon: LucideIcon; subtitle?: string }> = {
-  "Account Details": { icon: Globe2, subtitle: "Shipment type, account and booking date." },
+  "Account Details": { icon: Globe2, subtitle: "Account and booking date. World First ships international only." },
   "Shipper Details": { icon: UserRound, subtitle: "Sender (shipper) contact and address." },
   "Consignee Details": { icon: MapPinned, subtitle: "Receiver (consignee) contact and address." },
   "Services Details": { icon: Truck, subtitle: "Destination, product, vendor and service." },
@@ -157,26 +157,23 @@ function filled(value?: string | null) {
   return Boolean((value || "").trim());
 }
 
+/**
+ * The consignee destination decides the shipment type. World First has no domestic product
+ * (only INTL DOCUMENT / INTL SAMPLE), so every destination offered here is a foreign country
+ * and the booking is always international.
+ */
 function applyWorldFirstDestination(form: UseFormReturn<HubBookingFormData>, row: { name: string; code: string }) {
-  form.setValue("destinationCode", row.code, { shouldDirty: true });
-  const iso = worldFirstCountryIso(row.code) || worldFirstCountryIso(row.name);
-  if (iso) {
-    form.setValue("destinationCountry", row.name, { shouldDirty: true });
-    form.setValue("receiverCountry", row.name, { shouldDirty: true });
-    form.setValue("shipmentType", iso === "IN" ? "domestic" : "international", {
-      shouldDirty: true,
-    });
-    const currentCity = form.getValues("receiverCity");
-    const currentAsDest = findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, currentCity);
-    if (currentAsDest && worldFirstCountryIso(currentAsDest.code)) {
-      form.setValue("receiverCity", "", { shouldDirty: true });
-    }
-    return;
+  const iso = worldFirstInternationalIso(row.code) || worldFirstInternationalIso(row.name);
+  if (!iso) return;
+  form.setValue("destinationCode", iso, { shouldDirty: true });
+  form.setValue("destinationCountry", row.name, { shouldDirty: true });
+  form.setValue("receiverCountry", row.name, { shouldDirty: true });
+  form.setValue("shipmentType", "international", { shouldDirty: true });
+  const currentCity = form.getValues("receiverCity");
+  const currentAsDest = findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, currentCity);
+  if (currentAsDest && worldFirstCountryIso(currentAsDest.code)) {
+    form.setValue("receiverCity", "", { shouldDirty: true });
   }
-  form.setValue("receiverCity", row.name, { shouldDirty: true });
-  form.setValue("destinationCountry", "", { shouldDirty: true });
-  form.setValue("receiverCountry", "India", { shouldDirty: true });
-  form.setValue("shipmentType", "domestic", { shouldDirty: true });
 }
 
 function phoneReady(value?: string | null) {
@@ -284,9 +281,14 @@ export function WorldFirstAwbForm({
   const originStation =
     findWorldFirstMaster(WORLD_FIRST_STATIONS, originCode) ||
     findWorldFirstMaster(WORLD_FIRST_STATIONS, senderCity);
-  const destinationStation =
-    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, destinationCode) ||
-    findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, destinationCountry);
+  const destinationIso =
+    worldFirstInternationalIso(destinationCode) || worldFirstInternationalIso(destinationCountry);
+  const destinationStation = destinationIso
+    ? findWorldFirstMaster(WORLD_FIRST_INTERNATIONAL_DESTINATIONS, destinationIso)
+    : undefined;
+  // Something was prefilled (enquiry, saved consignee, old draft) that is not a World First country.
+  const destinationNotInternational =
+    !destinationIso && Boolean((destinationCode || destinationCountry || "").trim());
   const serviceabilityCountry =
     worldFirstCountryIso(destinationCode) ||
     worldFirstCountryIso(destinationCountry) ||
@@ -302,6 +304,22 @@ export function WorldFirstAwbForm({
   const appliedShipperPin = useRef("");
   const paymentMode = form.watch("paymentMode");
   const performaLine = (products || [])[0];
+
+  // World First is international only: the destination country decides the type, never a toggle.
+  const shipmentType = form.watch("shipmentType");
+  useEffect(() => {
+    if (shipmentType !== "international") {
+      form.setValue("shipmentType", "international");
+    }
+  }, [form, shipmentType]);
+
+  // The booking form is shared across courier tabs, so a Delhivery account (delhivery_c2c) can
+  // linger in partnerProduct. Only World First products (INTL DOCUMENT / INTL SAMPLE) are valid.
+  useEffect(() => {
+    if (partnerProduct && !findWorldFirstMaster(WORLD_FIRST_PRODUCTS, partnerProduct)) {
+      form.setValue("partnerProduct", "INTL SAMPLE");
+    }
+  }, [form, partnerProduct]);
 
   useEffect(() => {
     if (!partnerService) return;
@@ -449,7 +467,7 @@ export function WorldFirstAwbForm({
     filled(receiverCity) &&
     filled(receiverState) &&
     (phoneReady(receiverPhone) || phoneReady(receiverAlternatePhone)) &&
-    filled(destinationCountry || destinationCode) &&
+    Boolean(destinationIso) &&
     filled(partnerProduct) &&
     filled(partnerVendor) &&
     filled(partnerService) &&
@@ -606,18 +624,6 @@ export function WorldFirstAwbForm({
         <AccordionItem value="account" className={cn(bookingSectionClass, "lg:col-span-3")}>
           <AccordionTrigger className={bookingTriggerClass}>{navyPill("Account Details")}</AccordionTrigger>
           <AccordionContent className="px-4 pb-4">
-            <div className="mb-4">
-              <HubBookingScopeToggle
-                value={form.watch("shipmentType")}
-                onChange={(scope) => {
-                  form.setValue("shipmentType", scope, { shouldValidate: true });
-                  if (scope === "domestic") {
-                    form.setValue("receiverCountry", "India");
-                    form.setValue("destinationCountry", "");
-                  }
-                }}
-              />
-            </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <FormField
                 control={form.control}
@@ -888,11 +894,19 @@ export function WorldFirstAwbForm({
                   title="Destination"
                   value={destinationStation?.name || destinationCountry || ""}
                   codeValue={destinationStation?.code || destinationCode || ""}
-                  rows={WORLD_FIRST_DESTINATIONS}
+                  rows={WORLD_FIRST_INTERNATIONAL_DESTINATIONS}
                   showCode
                   testId="input-wf-destination"
                   onSelect={(row) => applyWorldFirstDestination(form, row)}
                 />
+                {destinationNotInternational ? (
+                  <p className="text-[11px] text-destructive" data-testid="text-wf-destination-domestic">
+                    World First books international shipments only. Choose the destination country, or use
+                    Delhivery for shipments within India.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">International shipment · choose the destination country.</p>
+                )}
               </CompactField>
               <FormField
                 control={form.control}
@@ -1042,20 +1056,9 @@ export function WorldFirstAwbForm({
                   <FormItem>
                     <FormLabel className="text-[11px] text-muted-foreground">Country</FormLabel>
                     <Select
-                      value={
-                        (serviceabilityCountry && serviceabilityCountry !== "IN"
-                          ? WORLD_FIRST_COUNTRY_DESTINATIONS.find(
-                              (row) => worldFirstCountryIso(row.code) === serviceabilityCountry,
-                            )?.code
-                          : undefined) ||
-                        (destinationStation && worldFirstCountryIso(destinationStation.code)
-                          ? destinationStation.code
-                          : undefined)
-                      }
+                      value={destinationIso || undefined}
                       onValueChange={(code) => {
-                        const row =
-                          findWorldFirstMaster(WORLD_FIRST_COUNTRY_DESTINATIONS, code) ||
-                          findWorldFirstMaster(WORLD_FIRST_DESTINATIONS, code);
+                        const row = findWorldFirstMaster(WORLD_FIRST_INTERNATIONAL_DESTINATIONS, code);
                         if (!row) return;
                         applyWorldFirstDestination(form, row);
                         field.onChange(row.name);
@@ -1067,7 +1070,7 @@ export function WorldFirstAwbForm({
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {WORLD_FIRST_COUNTRY_DESTINATIONS.map((country) => (
+                        {WORLD_FIRST_INTERNATIONAL_DESTINATIONS.map((country) => (
                           <SelectItem key={country.code} value={country.code}>
                             {country.name}
                           </SelectItem>
@@ -1077,9 +1080,6 @@ export function WorldFirstAwbForm({
                   </FormItem>
                 )}
               />
-              <CompactField label="IEC No.">
-                <Input className={inputClass} data-testid="input-wf-consignee-iec" />
-              </CompactField>
               <FormField
                 control={form.control}
                 name="receiverDocumentType"
@@ -1265,7 +1265,11 @@ export function WorldFirstAwbForm({
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox
                     checked={form.watch("commercial") === "yes"}
-                    onCheckedChange={(checked) => form.setValue("commercial", checked ? "yes" : "no", { shouldDirty: true })}
+                    onCheckedChange={(checked) => {
+                      form.setValue("commercial", checked ? "yes" : "no", { shouldDirty: true });
+                      // Xpresion: commercial exports go as CSB 5 (IsCommercial); gifts/samples as CSB 4.
+                      form.setValue("customsDocumentType", checked ? "csb5" : "csb4", { shouldDirty: true });
+                    }}
                   />
                   Commercial
                 </label>
@@ -1430,7 +1434,13 @@ export function WorldFirstAwbForm({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel className="text-[11px] text-muted-foreground">CSB_Type</FormLabel>
-                      <Select value={field.value || "csb4"} onValueChange={field.onChange}>
+                      <Select
+                        value={field.value || "csb4"}
+                        onValueChange={(value) => {
+                          field.onChange(value);
+                          form.setValue("commercial", value === "csb5" ? "yes" : "no", { shouldDirty: true });
+                        }}
+                      >
                         <FormControl>
                           <SelectTrigger className={inputClass} data-testid="select-wf-csb">
                             <SelectValue />
@@ -1983,7 +1993,7 @@ export function WorldFirstAwbForm({
         partnerKey="world-first"
         partnerName="World First"
         rows={[
-          { label: "Shipment Type", value: form.watch("shipmentType") === "domestic" ? "Domestic" : "International" },
+          { label: "Shipment Type", value: destinationStation ? `International · ${destinationStation.name}` : "International" },
           { label: "Service", value: partnerService || "—" },
           { label: "Product", value: partnerProduct || "—" },
           { label: "Destination", value: destinationCountry || destinationCode || "—" },

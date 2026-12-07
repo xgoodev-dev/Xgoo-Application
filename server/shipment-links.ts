@@ -7,6 +7,7 @@
  *                          approved Meta template never changes; only trackDestination() does.
  *   /i/<booking ID>.<sig>  View / download that shipment's XGoo invoice PDF. Signed so nobody
  *                          can open another customer's invoice by guessing a booking ID.
+ *                          Consolidated invoices use the same link with their XGCI-… number.
  *
  * Both also answer under /api/... (Vercel only routes /api/* to the server unless
  * vercel.json rewrites /t and /i too — it does).
@@ -86,6 +87,20 @@ export function registerShipmentLinkRoutes(app: Express): void {
     try {
       const bookingNumber = verifyInvoiceToken(decodeURIComponent(String(req.params.token || "")));
       if (!bookingNumber) return res.status(404).send("Invoice link is not valid.");
+      // Consolidated invoices (XGCI-…) share the same signed link format.
+      if (bookingNumber.startsWith("XGCI-")) {
+        const ci = await import("./consolidated-invoices");
+        const detail = await ci.getConsolidatedInvoiceByNumber(bookingNumber);
+        if (!detail) return res.status(404).send("Invoice not found.");
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `${req.query.download ? "attachment" : "inline"}; filename="${ci.consolidatedInvoiceFileName(detail.invoice)}"`,
+        );
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("X-Robots-Tag", "noindex");
+        return res.send(ci.buildConsolidatedInvoicePdf(detail));
+      }
       const shipment = await shipmentByBookingNumber(bookingNumber);
       if (!shipment) return res.status(404).send("Invoice not found.");
       const [office] = await db.select().from(offices).where(eq(offices.id, shipment.officeId)).limit(1);

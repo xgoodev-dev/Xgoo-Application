@@ -242,7 +242,16 @@ export function DelhiveryOrderForm({
   const receiverPincode = form.watch("receiverPincode");
   const receiverCity = form.watch("receiverCity");
   const paymentType = form.watch("orderPaymentType");
+  const collectableAmount = form.watch("collectableAmount");
   const delhiveryPayment = paymentType === "cod" ? "cod" : "prepaid";
+  const { errors: formErrors } = form.formState;
+  // Account, invoice and COD fields live in collapsed sections; open them when they fail validation.
+  useEffect(() => {
+    const open: string[] = [];
+    if (formErrors.invoiceNumber || formErrors.partnerProduct) open.push("order");
+    if (formErrors.collectableAmount || formErrors.orderPaymentType) open.push("product");
+    if (open.length) setOpenSections((prev) => Array.from(new Set([...prev, ...open])));
+  }, [formErrors.invoiceNumber, formErrors.partnerProduct, formErrors.collectableAmount, formErrors.orderPaymentType]);
   const { data: serviceability, isFetching: serviceabilityLoading } = useDelhiveryServiceability(
     receiverPincode || "",
     delhiveryPayment,
@@ -763,12 +772,16 @@ export function DelhiveryOrderForm({
         partnerKey="delhivery"
         partnerName="Delhivery"
         rows={[
-          { label: "Shipment Type", value: "Domestic" },
+          { label: "Shipment Type", value: `Domestic · ${isB2bAccount ? "B2B" : "C2C"}` },
+          { label: "Account", value: delhiveryAccountLabel(accountMode) },
           { label: "Service", value: serviceType === "air" ? "Express (Air)" : "Surface (Standard)" },
           { label: "Pickup from", value: pickupName || "—" },
           { label: "Deliver to", value: receiverCity || receiverName || "—" },
           { label: "Packages", value: boxCount || numberOfPieces || 1 },
-          { label: "Payment Type", value: <span className="capitalize">{paymentType}</span> },
+          { label: "Payment Type", value: paymentType === "cod" ? "COD" : "Prepaid" },
+          ...(paymentType === "cod"
+            ? [{ label: "Collectable Amount", value: collectableAmount ? `₹${collectableAmount}` : "—", strong: true }]
+            : []),
           { label: "Actual Weight", value: formatKg(actualKg) },
           { label: "Volumetric Weight", value: formatKg(volumeKg) },
           { label: "Chargeable Weight", value: formatKg(Math.max(actualKg, volumeKg)), strong: true },
@@ -798,14 +811,19 @@ export function DelhiveryOrderForm({
                   { value: "air", label: "Express", hint: "Air" },
                 ] as const).map((option) => {
                   const selected = serviceType === option.value;
+                  // B2B (LTL) is a surface-only product.
+                  const unavailable = isB2bAccount && option.value === "air";
                   return (
                     <button
                       key={option.value}
                       type="button"
+                      disabled={unavailable}
+                      title={unavailable ? "B2B Surface ships by surface only" : undefined}
                       onClick={() => field.onChange(option.value)}
                       className={cn(
                         "flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors",
                         selected ? "border-primary bg-orange-50 dark:bg-orange-500/15" : "border-border hover:bg-muted/50",
+                        unavailable && "cursor-not-allowed opacity-50 hover:bg-transparent",
                       )}
                       data-testid={`button-delhivery-method-${option.value}`}
                     >

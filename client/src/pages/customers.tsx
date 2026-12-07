@@ -14,7 +14,9 @@ import {
   Building2,
   User,
   Loader2,
+  FileStack,
 } from "lucide-react";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -86,6 +88,7 @@ const customerSchema = z.object({
 type CustomerFormData = z.infer<typeof customerSchema>;
 
 export default function CustomersPage() {
+  const [, setLocation] = useLocation();
   const [search, setSearch] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
@@ -578,6 +581,10 @@ export default function CustomersPage() {
                         <Pencil className="mr-2 h-4 w-4" />
                         Edit
                       </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setLocation(`/invoices/consolidated/new?customerId=${customer.id}`)}>
+                        <FileStack className="mr-2 h-4 w-4" />
+                        Consolidated invoice
+                      </DropdownMenuItem>
                       <DropdownMenuItem className="text-destructive" onClick={() => deleteMutation.mutate(customer.id)}>
                         <Trash2 className="mr-2 h-4 w-4" />
                         Delete
@@ -680,6 +687,10 @@ export default function CustomersPage() {
                             <DropdownMenuItem onClick={() => openEditDialog(customer)}>
                               <Pencil className="mr-2 h-4 w-4" />
                               Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setLocation(`/invoices/consolidated/new?customerId=${customer.id}`)}>
+                              <FileStack className="mr-2 h-4 w-4" />
+                              Consolidated invoice
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               className="text-destructive"
