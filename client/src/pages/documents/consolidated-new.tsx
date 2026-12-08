@@ -45,6 +45,19 @@ import {
   type CandidateShipment,
   type CandidatesResponse,
 } from "@/lib/consolidated-invoice";
+import { InvoiceChargeControls, InvoiceSupplyTypeControls } from "@/components/documents/InvoiceChargeControls";
+import {
+  computeInvoiceCharges,
+  defaultInvoiceCharges,
+  fuelLabel,
+  gstLabel,
+  normalizeInvoiceCharges,
+  supplyTypeNote,
+  type InvoiceChargeSettings,
+} from "@shared/invoice-charges";
+
+/** Default GST % when switching GST to a percentage (office settings apply on the saved invoice). */
+const DEFAULT_GST_RATE = 18;
 
 const PERIOD_PRESETS: readonly DatePreset[] = ["this_week", "last_week", "this_month", "last_month"];
 
@@ -290,6 +303,9 @@ export default function NewConsolidatedInvoicePage() {
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [added, setAdded] = useState<CandidateShipment[]>([]);
   const [notes, setNotes] = useState("");
+  const [rawCharges, setCharges] = useState<InvoiceChargeSettings>(() => defaultInvoiceCharges(DEFAULT_GST_RATE));
+  const charges = normalizeInvoiceCharges(rawCharges);
+  const sezNote = supplyTypeNote(charges);
 
   // Preselect a customer when opened from the Customers page (?customerId=…).
   const preselectId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("customerId") : null;
@@ -328,14 +344,11 @@ export default function NewConsolidatedInvoicePage() {
   const selected = selectable.filter((r) => !unticked.has(r.id));
   const billedCount = rows.length - selectable.length;
   const phoneMatched = selectable.filter((r) => r.matchedBy === "sender_phone");
-  const totals = selected.reduce(
-    (acc, r) => ({
-      subtotal: acc.subtotal + r.subtotal,
-      gst: acc.gst + r.gstAmount,
-      total: acc.total + r.totalAmount,
-    }),
-    { subtotal: 0, gst: 0, total: 0 },
+  const chargeTotals = computeInvoiceCharges(
+    selected.map((r) => ({ subtotal: r.subtotal, gstAmount: r.gstAmount })),
+    charges,
   );
+  const totals = { subtotal: chargeTotals.subtotal, fuel: chargeTotals.fuelAmount, gst: chargeTotals.gstAmount, total: chargeTotals.totalAmount };
 
   const toggle = (id: string, on: boolean) =>
     setUnticked((prev) => {
@@ -356,6 +369,7 @@ export default function NewConsolidatedInvoicePage() {
         to: dates.to,
         shipmentIds: selected.map((s) => s.id),
         notes: notes.trim() || null,
+        charges,
       });
       return (await res.json()) as { id: string; invoiceNumber: string };
     },
@@ -374,6 +388,12 @@ export default function NewConsolidatedInvoicePage() {
 
   const summary = (
     <div className="space-y-3">
+      <InvoiceSupplyTypeControls charges={charges} onChange={setCharges} />
+      {sezNote ? (
+        <p className="rounded border border-orange-200 bg-orange-50 px-2 py-1.5 text-[11px] font-semibold uppercase leading-snug text-orange-900">
+          {sezNote}
+        </p>
+      ) : null}
       <dl className="space-y-1.5 text-sm">
         <div className="flex justify-between gap-3">
           <dt className="text-muted-foreground">Shipments</dt>
@@ -386,9 +406,25 @@ export default function NewConsolidatedInvoicePage() {
           <dt className="text-muted-foreground">Subtotal</dt>
           <dd className="tabular-nums">{formatInr(totals.subtotal)}</dd>
         </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">GST</dt>
-          <dd className="tabular-nums">{formatInr(totals.gst)}</dd>
+        <div className="space-y-1">
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">{fuelLabel(charges)}</dt>
+            <dd className="tabular-nums">{formatInr(totals.fuel)}</dd>
+          </div>
+          <InvoiceChargeControls kind="fuel" charges={charges} onChange={setCharges} />
+        </div>
+        <div className="space-y-1">
+          <div className="flex justify-between gap-3">
+            <dt className="text-muted-foreground">{gstLabel(charges)}</dt>
+            <dd className="tabular-nums">{formatInr(totals.gst)}</dd>
+          </div>
+          <InvoiceChargeControls
+            kind="gst"
+            charges={charges}
+            onChange={setCharges}
+            currentGstAmount={totals.gst}
+            defaultGstRate={DEFAULT_GST_RATE}
+          />
         </div>
         <div className="flex justify-between gap-3 border-t border-zinc-100 pt-2 text-base font-semibold">
           <dt>Total</dt>

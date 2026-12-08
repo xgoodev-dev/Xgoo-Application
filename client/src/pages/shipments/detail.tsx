@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { PartnerSyncPanel } from "@/components/shipments/PartnerSyncPanel";
+import { ShipmentWhatsAppPanel } from "@/components/shipments/ShipmentWhatsAppPanel";
 import {
   CustomerTypeBadge,
   ShipmentCustomerDialog,
@@ -42,6 +43,7 @@ import {
   probePartnerLabels,
   type PartnerLabelKind,
 } from "@/lib/partner-labels";
+import { RecordActivity } from "@/components/staff/RecordActivity";
 
 const statusColors: Record<string, string> = {
   booked: "bg-amber-100 text-amber-700 dark:bg-zinc-800 dark:text-zinc-200",
@@ -397,6 +399,8 @@ export default function ShipmentDetailPage() {
 
       <PartnerSyncPanel shipment={shipment} />
 
+      <ShipmentWhatsAppPanel shipment={shipment} />
+
       <div className="grid gap-4 lg:grid-cols-2">
         {(
           [
@@ -520,6 +524,23 @@ export default function ShipmentDetailPage() {
                 </p>
               </div>
               <div>
+                <span className="text-muted-foreground">Contents</span>
+                <p
+                  className={
+                    shipment.contentCategory === "medicine"
+                      ? "font-semibold text-emerald-700 dark:text-emerald-300"
+                      : "font-medium"
+                  }
+                  data-testid="text-content-category"
+                >
+                  {shipment.contentCategory === "medicine"
+                    ? "Medicine (medical shipment)"
+                    : shipment.contentCategory === "document"
+                      ? "Documents"
+                      : "General"}
+                </p>
+              </div>
+              <div>
                 <span className="text-muted-foreground">Order payment</span>
                 <p className="font-medium capitalize">{shipment.orderPaymentType || "prepaid"}</p>
               </div>
@@ -589,6 +610,7 @@ export default function ShipmentDetailPage() {
           </CardContent>
         </Card>
       </div>
+      <RecordActivity entityId={shipment.id} />
     </div>
   );
 }

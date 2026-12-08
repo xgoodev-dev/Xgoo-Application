@@ -34,6 +34,18 @@ import {
   type Shipment,
 } from "@shared/schema";
 import { mergeDocumentSettings } from "@shared/document-template";
+import {
+  computeInvoiceCharges,
+  defaultInvoiceCharges,
+  fuelLabel,
+  gstLabel,
+  invoiceChargeSettingsSchema,
+  invoiceChargesFromRow,
+  normalizeInvoiceCharges,
+  supplyTypeNote,
+  rescaleLineGst,
+  type InvoiceChargeSettings,
+} from "@shared/invoice-charges";
 import { normalizePublicAppBaseUrl } from "@shared/whatsapp";
 import { db } from "./db";
 import { ensureHubBookingColumns, ensureInvoiceColumns } from "./storage";
@@ -295,7 +307,24 @@ export const createConsolidatedInvoiceSchema = z.object({
   to: dateOnly,
   shipmentIds: z.array(z.string().min(1)).min(1, "Tick at least one shipment").max(1000),
   notes: z.string().max(2000).optional().nullable(),
+  charges: invoiceChargeSettingsSchema.partial().optional(),
 });
+
+/** Stored invoice columns for a set of charges and its totals. */
+function chargeColumns(charges: InvoiceChargeSettings, totals: ReturnType<typeof computeInvoiceCharges>) {
+  return {
+    fuelMode: charges.fuelMode,
+    fuelValue: charges.fuelValue.toFixed(2),
+    fuelAmount: totals.fuelAmount.toFixed(2),
+    gstMode: charges.gstMode,
+    gstValue: charges.gstValue.toFixed(2),
+    supplyType: charges.supplyType,
+    lutNumber: charges.lutNumber.trim() || null,
+    subtotal: totals.subtotal.toFixed(2),
+    gstAmount: totals.gstAmount.toFixed(2),
+    totalAmount: totals.totalAmount.toFixed(2),
+  };
+}
 
 function billToFromCustomer(customer: Customer): InvoiceBillTo {
   return {
@@ -378,9 +407,14 @@ export async function createConsolidatedInvoice(
         new Date(a.bookedAt || a.createdAt || 0).getTime() - new Date(b.bookedAt || b.createdAt || 0).getTime(),
     );
     const lines = ordered.map((s) => ({ shipment: s, line: lineFromShipment(s, gstRate) }));
-    const subtotal = round2(lines.reduce((sum, l) => sum + l.line.subtotal, 0));
-    const gstAmount = round2(lines.reduce((sum, l) => sum + l.line.gstAmount, 0));
-    const totalAmount = round2(lines.reduce((sum, l) => sum + l.line.totalAmount, 0));
+    const charges: InvoiceChargeSettings = normalizeInvoiceCharges({
+      ...defaultInvoiceCharges(gstRate),
+      ...(input.charges || {}),
+    });
+    const totals = computeInvoiceCharges(
+      lines.map((l) => l.line),
+      charges,
+    );
     const now = new Date();
     const invoiceNumber = await allocateInvoiceNumber(tx, now);
     const branchIds = Array.from(new Set(rows.map((r) => r.branchId).filter(Boolean)));
@@ -401,9 +435,7 @@ export async function createConsolidatedInvoice(
         createdByUserId: userId,
         invoiceNumber,
         invoiceDate: now,
-        subtotal: subtotal.toFixed(2),
-        gstAmount: gstAmount.toFixed(2),
-        totalAmount: totalAmount.toFixed(2),
+        ...chargeColumns(charges, totals),
       })
       .returning();
 
@@ -510,6 +542,62 @@ export async function getConsolidatedInvoiceByNumber(invoiceNumber: string, dbx:
   return invoice ? loadDetail(invoice, dbx) : null;
 }
 
+export const updateConsolidatedInvoiceSchema = z.object({
+  charges: invoiceChargeSettingsSchema,
+  /** New freight amount per line (GST on the line keeps its ratio). Lines not listed are unchanged. */
+  lines: z
+    .array(z.object({ id: z.string().min(1), subtotal: z.coerce.number().min(0).max(100_000_000) }))
+    .max(1000)
+    .optional(),
+  notes: z.string().max(2000).optional().nullable(),
+});
+
+/** Staff edits on an issued invoice: line amounts, fuel surcharge, GST. Totals are recomputed here. */
+export async function updateConsolidatedInvoice(scope: StoreScope, id: string, raw: unknown, dbx: Executor = db) {
+  const input = updateConsolidatedInvoiceSchema.parse(raw);
+  const { invoice, items } = await getConsolidatedInvoice(scope, id, dbx);
+  if (invoice.status === "cancelled") {
+    throw new ConsolidatedInvoiceError(409, "A cancelled invoice can't be edited.");
+  }
+  const edits = new Map((input.lines || []).map((l) => [l.id, round2(l.subtotal)]));
+  for (const lineId of Array.from(edits.keys())) {
+    if (!items.some((item) => item.id === lineId)) {
+      throw new ConsolidatedInvoiceError(400, "One of the edited lines is not on this invoice.");
+    }
+  }
+  const nextItems = items.map((item) => {
+    const current = { subtotal: toN(item.subtotal), gstAmount: toN(item.gstAmount) };
+    const subtotal = edits.get(item.id);
+    if (subtotal === undefined || subtotal === current.subtotal) return { item, ...current, changed: false };
+    const gstAmount = rescaleLineGst(current, subtotal);
+    return { item, subtotal, gstAmount, changed: true };
+  });
+  const charges = normalizeInvoiceCharges(input.charges);
+  const totals = computeInvoiceCharges(nextItems, charges);
+  return (dbx as typeof db).transaction(async (tx) => {
+    for (const row of nextItems.filter((r) => r.changed)) {
+      await tx
+        .update(invoiceItems)
+        .set({
+          subtotal: row.subtotal.toFixed(2),
+          gstAmount: row.gstAmount.toFixed(2),
+          totalAmount: round2(row.subtotal + row.gstAmount).toFixed(2),
+        })
+        .where(eq(invoiceItems.id, row.item.id));
+    }
+    const [updated] = await tx
+      .update(invoices)
+      .set({
+        ...chargeColumns(charges, totals),
+        ...(input.notes !== undefined ? { notes: input.notes?.trim() || null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(invoices.id, id))
+      .returning();
+    return updated;
+  });
+}
+
 export async function cancelConsolidatedInvoice(scope: StoreScope, id: string, dbx: Executor = db) {
   const { invoice } = await getConsolidatedInvoice(scope, id, dbx);
   if (invoice.status === "cancelled") return invoice;
@@ -553,6 +641,7 @@ export function consolidatedInvoiceFileName(invoice: Pick<Invoice, "invoiceNumbe
 export function buildConsolidatedInvoicePdf(detail: ConsolidatedInvoiceDetail): Buffer {
   const { invoice, items, office, billTo } = detail;
   const settings = mergeDocumentSettings((office as Office & { documentSettings?: unknown }).documentSettings);
+  const charges = invoiceChargesFromRow(invoice, settings.gstRate);
   const brand = settings.brandColor || "#FF4907";
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const L = 12;
@@ -616,6 +705,19 @@ export function buildConsolidatedInvoicePdf(detail: ConsolidatedInvoiceDetail): 
   }
   y += 4;
   doc.line(L, y, R, y);
+
+  // SEZ declaration
+  const sezNote = supplyTypeNote(charges);
+  if (sezNote) {
+    const noteLines = doc.splitTextToSize(sezNote, W - 6) as string[];
+    const noteH = noteLines.length * 4 + 4;
+    y += 3;
+    doc.setFillColor(255, 244, 237);
+    doc.rect(L, y, W, noteH, "F");
+    doc.rect(L, y, W, noteH);
+    noteLines.forEach((l, i) => text(l, 105, y + 5 + i * 4, { bold: true, size: 8, align: "center" }));
+    y += noteH;
+  }
 
   // Bill to + summary
   y += 4;
@@ -688,7 +790,7 @@ export function buildConsolidatedInvoicePdf(detail: ConsolidatedInvoiceDetail): 
       "",
       toN(item.weight) ? toN(item.weight).toFixed(2) : "-",
       money(toN(item.subtotal)),
-      money(toN(item.totalAmount)),
+      money(charges.gstMode === "lines" ? toN(item.totalAmount) : toN(item.subtotal)),
     ];
     cells.forEach((value, ci) => {
       if (ci === 3) return;
@@ -708,7 +810,12 @@ export function buildConsolidatedInvoicePdf(detail: ConsolidatedInvoiceDetail): 
   const tx = R - 80;
   const totals: Array<[string, string, boolean]> = [
     ["Amount", money(toN(invoice.subtotal)), false],
-    [`GST ${settings.gstRate}%`, money(toN(invoice.gstAmount)), false],
+    ...(toN(invoice.fuelAmount) > 0
+      ? [[fuelLabel(charges), money(toN(invoice.fuelAmount)), false] as [string, string, boolean]]
+      : []),
+    ...(charges.gstMode !== "none"
+      ? [[gstLabel(charges), money(toN(invoice.gstAmount)), false] as [string, string, boolean]]
+      : []),
     ["Total Amount (Rs.)", money(toN(invoice.totalAmount)), true],
   ];
   totals.forEach(([label, value, bold]) => {
@@ -842,6 +949,14 @@ export function registerConsolidatedInvoiceRoutes(
       res.send(pdf);
     } catch (error) {
       sendError(res, error, "Failed to build the invoice PDF");
+    }
+  });
+
+  app.patch("/api/consolidated-invoices/:id", isAuthenticated, async (req, res) => {
+    try {
+      res.json(await updateConsolidatedInvoice(await resolveScope(req), String(req.params.id), req.body));
+    } catch (error) {
+      sendError(res, error, "Failed to update the invoice");
     }
   });
 

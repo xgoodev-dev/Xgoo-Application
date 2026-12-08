@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/chart";
 import { EmptyState, PageShell } from "@/components/layout/hub-page";
 import { CommandStoreOverview } from "@/components/command/CommandStoreOverview";
+import { WeightShippedPanel } from "@/components/dashboard/WeightShippedPanel";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { useOperatingStore } from "@/hooks/use-operating-store";
@@ -666,6 +667,8 @@ export default function DashboardPage() {
         <KpiCard title="Pending Pickup" value={pendingPickup} icon={CalendarClock} tone="amber" loading={statsLoading} />
         <KpiCard title="Cancelled" value={statusCancelled} icon={XCircle} tone="rose" loading={statsLoading} />
       </div>
+
+      <WeightShippedPanel shipments={hubShipments} loading={shipmentsLoading} />
 
       {/* Main grid */}
       <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">

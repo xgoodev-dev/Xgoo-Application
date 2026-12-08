@@ -1,4 +1,5 @@
 import type { BookingRequest, Quotation } from "@shared/schema";
+import type { BookingIntake } from "@shared/link-booking";
 
 export type EnquiryQuote = {
   id: string;
@@ -16,6 +17,8 @@ export type EnquiryWithQuote = BookingRequest & {
     quotationId?: string | null;
   } | null;
   quotation?: EnquiryQuote | null;
+  /** Booking link facts: customer location at booking, drop-in vs pickup, business details. */
+  intake?: BookingIntake | null;
 };
 
 function last10(phone?: string | null) {

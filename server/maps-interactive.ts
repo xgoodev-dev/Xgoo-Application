@@ -1,4 +1,4 @@
-import { getGoogleMapsApiKey } from "./geocode";
+import { getGoogleMapsBrowserKey } from "./geocode";
 
 function numberOr(value: unknown, fallback: number) {
   const parsed = Number(value);
@@ -13,7 +13,7 @@ export function renderGoogleMapsInteractivePage(input: {
   markerLng?: number | null;
   markerColor?: string;
 }): string {
-  const apiKey = getGoogleMapsApiKey();
+  const apiKey = getGoogleMapsBrowserKey();
   const lat = input.lat;
   const lng = input.lng;
   const zoom = Math.min(20, Math.max(3, Math.round(input.zoom)));

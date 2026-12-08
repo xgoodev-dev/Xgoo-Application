@@ -106,7 +106,8 @@ import {
 import { findWorldFirstMaster, WORLD_FIRST_DESTINATIONS } from "@shared/world-first-masters";
 import { resolveBookingMethod } from "@shared/booking-engine";
 import { isXgooBookingNumber } from "@shared/booking-number";
-import { buildHubBookingPartnerTabs, matchHubBookingCourier } from "@shared/hub-booking-couriers";
+import { buildHubBookingPartnerTabs, isCustomCarrierTabKey, matchHubBookingCourier } from "@shared/hub-booking-couriers";
+import { ContentCategoryField } from "@/components/bookings/content-category-field";
 import {
   filledProducts,
   packageWeightSummary,
@@ -612,9 +613,14 @@ export default function NewBookingPage() {
   const selectedPartner = partners?.find((p) => p.id === selectedPartnerId);
   const worldFirstBooking = selectedTabKey === "world-first" && !comingSoon;
   const delhiveryBooking = selectedTabKey === "delhivery" && !comingSoon;
+  // Staff-added carriers / aggregators (Courier Wala etc.): filled in by hand like Tirupati, domestic or international.
+  const customCarrierBooking = isCustomCarrierTabKey(selectedTabKey) && !comingSoon;
   const paperShipperBooking =
-    (selectedTabKey === "st" || selectedTabKey === "franch" || selectedTabKey === "tirupati") && !comingSoon;
+    (selectedTabKey === "st" || selectedTabKey === "franch" || selectedTabKey === "tirupati" || customCarrierBooking) &&
+    !comingSoon;
   const tirupatiBooking = selectedTabKey === "tirupati" && !comingSoon;
+  /** Saved in XGoo records only; no courier portal or API update. */
+  const xgooOnlyBooking = tirupatiBooking || customCarrierBooking;
   const bookOnCreate = shouldBookOnCreate(selectedPartner, delhiveryStatus, worldFirstStatus, erpCourierStatus);
 
   useEffect(() => {
@@ -638,13 +644,13 @@ export default function NewBookingPage() {
         }
       }
     }
-    if (paperShipperBooking) {
+    if (paperShipperBooking && !customCarrierBooking) {
       form.setValue("shipmentType", "domestic");
       form.setValue("receiverCountry", "India");
       form.setValue("senderCountry", "India");
-      if (form.getValues("paymentMode") === "credit") {
-        form.setValue("paymentMode", "cash");
-      }
+    }
+    if (paperShipperBooking && form.getValues("paymentMode") === "credit") {
+      form.setValue("paymentMode", "cash");
     }
     if (worldFirstBooking) {
       if (worldFirstStatus?.product && !form.getValues("partnerProduct")) {
@@ -1271,12 +1277,12 @@ export default function NewBookingPage() {
         return;
       }
       toast({
-        title: tirupatiBooking ? "Tirupati booking saved" : "Booking Created",
-        description: tirupatiBooking
+        title: xgooOnlyBooking ? `${selectedPartner?.name || "Courier"} booking saved` : "Booking Created",
+        description: xgooOnlyBooking
           ? "This booking is in XGoo records only. No courier portal update."
           : "Print the customer bill to hand over immediately.",
       });
-      setLocation(tirupatiBooking ? `/shipments/${shipment.id}` : `/shipments/${shipment.id}/bill?autoprint=1`);
+      setLocation(xgooOnlyBooking ? `/shipments/${shipment.id}` : `/shipments/${shipment.id}/bill?autoprint=1`);
     },
     onError: (error: Error) => {
       toast({
@@ -1573,6 +1579,13 @@ export default function NewBookingPage() {
         selectedKey={selectedTabKey}
         loading={partnersLoading}
         onSelect={selectPartnerTab}
+        onCarrierCreated={(partner) => {
+          const key = `custom:${partner.id}`;
+          setSelectedTabKey(key);
+          form.setValue("courierPartnerId", partner.id, { shouldValidate: true });
+          setWfView("awb");
+          replaceBookingQuery({ tab: key, courierPartnerId: partner.id, view: null });
+        }}
       />
 
       {selectedTab && !comingSoon && !(worldFirstBooking && wfView === "day-end") ? (
@@ -1586,6 +1599,8 @@ export default function NewBookingPage() {
               ? "Delhivery is available for domestic shipments across India with surface and express services."
               : selectedTab.key === "tirupati"
                 ? "Tirupati bookings are saved in XGoo only. Print the label, attach the paper shipper, then enter the AWB and charges."
+                : customCarrierBooking
+                  ? `Book on ${selectedTab.name} yourself, then record it here: choose domestic or international and enter their AWB and charges. Saved in XGoo only.`
                 : paperShipperBooking
                   ? `${selectedTab.name} requires item, parcel photos and shipper KYC for booking.`
                   : `Fill in the shipment details for ${selectedTab.name}.`}
@@ -1646,6 +1661,8 @@ export default function NewBookingPage() {
           }}
           className="space-y-6"
         >
+          <ContentCategoryField form={form} />
+
           {partnerLayout === "delhivery" ? (
             <DelhiveryOrderForm
               form={form}
@@ -1672,7 +1689,8 @@ export default function NewBookingPage() {
             <PaperShipperBookingForm
               form={form}
               partnerName={selectedPartner?.name || selectedTab?.name || "courier"}
-              tirupati={tirupatiBooking}
+              tirupati={xgooOnlyBooking}
+              allowInternational={customCarrierBooking}
               photos={packagePhotos}
               onPhotosChange={(next) => {
                 setPackagePhotos(next);

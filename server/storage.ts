@@ -317,6 +317,7 @@ export function ensureHubBookingColumns() {
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS ioss varchar(40);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS eori varchar(40);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS shipment_purpose varchar(100);
+        ALTER TABLE shipments ADD COLUMN IF NOT EXISTS content_category varchar(20) NOT NULL DEFAULT 'general';
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS external_awb varchar(100);
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_sync_status varchar(20) NOT NULL DEFAULT 'pending';
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS partner_sync_error text;
@@ -410,6 +411,13 @@ export function ensureInvoiceColumns() {
         ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notes text;
         ALTER TABLE invoices ADD COLUMN IF NOT EXISTS created_by_user_id varchar;
         ALTER TABLE invoices ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT now();
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fuel_mode varchar(10);
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fuel_value decimal(12, 2);
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fuel_amount decimal(12, 2) DEFAULT 0;
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS gst_mode varchar(10);
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS supply_type varchar(20) DEFAULT 'regular';
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS lut_number varchar(60);
+        ALTER TABLE invoices ADD COLUMN IF NOT EXISTS gst_value decimal(12, 2);
         CREATE INDEX IF NOT EXISTS idx_invoices_office_type ON invoices (office_id, invoice_type);
         CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices (customer_id);
         CREATE TABLE IF NOT EXISTS invoice_items (
@@ -505,7 +513,8 @@ import { randomUUID } from "crypto";
 import { distanceKm, geocodeIndianPincode, normalizePincode } from "./geocode";
 import { buildQuote, applyMargin, chargeableWeight, resolveBilledWeight, type PricingQuoteInput, type PricingQuoteResult } from "@shared/pricing";
 import { isDelhiveryPartner } from "@shared/delhivery";
-import { getDelhiveryConfigFromEnv, calculateDelhiveryShippingCost, getDelhiveryTat } from "./integrations/delhivery";
+import { getDelhiveryConfigFromEnv, getDelhiveryTat } from "./integrations/delhivery";
+import { quoteDelhiveryFreight } from "./integrations/delhivery-rate";
 
 async function tryDelhiveryLiveQuote(
   partner: CourierPartner,
@@ -531,17 +540,15 @@ async function tryDelhiveryLiveQuote(
   const cgm = Math.max(1, Math.round(billedWeight * 1000));
 
   try {
-    const cost = await calculateDelhiveryShippingCost(config, {
-      md: input.serviceType === "air" ? "E" : "S",
-      cgm,
-      o_pin: originPin,
-      d_pin: destPin,
-      ss: "Delivered",
-      pt: "Pre-paid",
-      l: input.length ?? undefined,
-      b: input.width ?? undefined,
-      h: input.height ?? undefined,
-      ipkg_type: input.packageType === "document" ? "flyer" : "box",
+    const cost = await quoteDelhiveryFreight({
+      originPin,
+      destPin,
+      chargeableGrams: cgm,
+      express: input.serviceType === "air",
+      lengthCm: input.length,
+      widthCm: input.width,
+      heightCm: input.height,
+      packageType: input.packageType === "document" ? "document" : "package",
     });
 
     let transitDays: number | null = null;

@@ -1,5 +1,5 @@
 import type { Branch, CourierPartner, InsertShipment, Office } from "@shared/schema";
-import { isDelhiveryPartner } from "@shared/delhivery";
+import { DELHIVERY_ACCOUNT_C2C, isDelhiveryPartner } from "@shared/delhivery";
 import { isWorldFirstPartner } from "@shared/world-first";
 import type { ShipmentImportSource } from "@shared/partner-import";
 import {
@@ -264,7 +264,11 @@ async function upsertByAwb(input: {
       partnerSyncStatus: "synced",
       partnerSyncedAt: new Date(),
       externalAwb: input.awb,
-      awbNumber: existing.awbNumber || input.awb,
+      // Pending pulls are keyed ORD-<order>; replace that once Delhivery assigns the real AWB.
+      awbNumber:
+        existing.awbNumber && !(existing.awbNumber.startsWith("ORD-") && !input.awb.startsWith("ORD-"))
+          ? existing.awbNumber
+          : input.awb,
       courierPartnerId: existing.courierPartnerId || input.partnerId || null,
       branchId: existing.branchId || input.branchId || null,
     });
@@ -377,17 +381,19 @@ async function enrichDelhiveryFreight(
     };
   };
 
-  // Delhivery One rate card (same login that lists the shipments); rates the AWB's charged weight.
+  // Delhivery One rate card (same login that lists the shipments).
+  // Do not pass the AWB: with awb_number Delhivery prices zone "A" instead of the real
+  // origin→destination zone (e.g. ₹143.58 vs the ₹194.97 Delhivery One shows on the order).
   try {
     const rate = await rateDelhiveryOneShipment({
-      awb: row.awb,
+      awb: null,
       originPin,
       destinationPin: destPin,
       weightKg: row.weightKg,
       express,
       codAmount: row.codAmount,
     });
-    if (rate) return withFreight(rate.totalAmount, rate.gstAmount);
+    if (rate) return { ...withFreight(rate.totalAmount, rate.gstAmount), partnerProduct: DELHIVERY_ACCOUNT_C2C };
   } catch (error) {
     console.warn(`[partner-import] Delhivery One rate failed for ${row.awb}:`, error instanceof Error ? error.message : error);
   }
@@ -403,7 +409,7 @@ async function enrichDelhiveryFreight(
       d_pin: destPin,
       pt: row.codAmount != null && row.codAmount > 0 ? "COD" : "Pre-paid",
     });
-    return withFreight(cost.totalAmount, cost.gstAmount);
+    return { ...withFreight(cost.totalAmount, cost.gstAmount), partnerProduct: DELHIVERY_ACCOUNT_C2C };
   } catch (error) {
     console.warn(`[partner-import] Delhivery rate API failed for ${row.awb}:`, error instanceof Error ? error.message : error);
     return patch;
@@ -636,10 +642,13 @@ export async function pullPartnerShipmentsIntoHub(input: {
 
   try {
     const rows = await listDelhiveryOneShipments({ days, pageSize: 100, maxPages: 40 });
-    // Only spend rate lookups on shipments that do not have freight yet.
+    // Only spend rate lookups on shipments that do not have correct freight yet.
+    // Pulled rows get partnerProduct once they are rated with the zone-correct rate; older pulls
+    // without it were priced with the AWB (wrong zone) and are re-rated once.
     const pricedTracking = new Set<string>();
     for (const existing of await storage.getShipmentsByOffice(input.officeId)) {
       if (!(Number.parseFloat(String(existing.totalAmount || "0")) > 0)) continue;
+      if (existing.importSource === "delhivery" && !(existing.partnerProduct || "").trim()) continue;
       for (const key of [existing.awbNumber, existing.externalAwb]) {
         if (key) pricedTracking.add(key);
       }

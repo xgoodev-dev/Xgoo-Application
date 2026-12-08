@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useStaffAccess } from "@/hooks/use-staff-access";
+import { useCanManagePickups } from "@/hooks/use-hub-staff";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -25,7 +26,8 @@ function minutesLabel(value: number) {
 export function PickupLiveDesk() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { canManageHubStaff, isCommandWorkspace } = useStaffAccess();
+  const { isCommandWorkspace } = useStaffAccess();
+  const { allowed: canManageHubStaff } = useCanManagePickups();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const live = useQuery<PickupLivePartner[]>({

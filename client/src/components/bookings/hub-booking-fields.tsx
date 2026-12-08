@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { PartnerMark } from "@/components/bookings/booking-ui";
-import { buildHubBookingPartnerTabs } from "@shared/hub-booking-couriers";
+import { buildHubBookingPartnerTabs, isCustomCarrierTabKey } from "@shared/hub-booking-couriers";
+import { AddCarrierDialog } from "@/components/bookings/add-carrier-dialog";
 import { isDelhiveryPartner } from "@shared/delhivery";
 import { isWorldFirstPartner } from "@shared/world-first";
 import type { CourierPartner } from "@shared/schema";
@@ -76,11 +77,13 @@ export function HubBookingPartnerTabs({
   selectedKey,
   loading,
   onSelect,
+  onCarrierCreated,
 }: {
   partners: CourierPartner[] | undefined;
   selectedKey: string;
   loading?: boolean;
   onSelect: (key: string) => void;
+  onCarrierCreated?: (partner: CourierPartner) => void;
 }) {
   const rows = buildHubBookingPartnerTabs(partners || []);
   return (
@@ -114,7 +117,7 @@ export function HubBookingPartnerTabs({
               )}
               data-testid={`tab-booking-partner-${row.codes[0]}`}
             >
-              <PartnerMark courierKey={row.key} />
+              <PartnerMark courierKey={isCustomCarrierTabKey(row.key) ? row.name : row.key} />
               {row.name}
               {row.status === "coming-soon" ? (
                 <span className="rounded bg-muted px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -124,6 +127,7 @@ export function HubBookingPartnerTabs({
             </button>
           );
         })}
+        <AddCarrierDialog partners={partners} onCreated={onCarrierCreated} />
       </div>
     </div>
   );

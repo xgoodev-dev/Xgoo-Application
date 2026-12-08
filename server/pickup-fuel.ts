@@ -426,11 +426,26 @@ export async function listOfficeFuelClaims(officeId: string, branchId?: string |
 export async function reviewFuelClaim(
   claimId: string,
   officeId: string,
-  input: { status: PickupFuelClaimStatus; reviewNotes?: string; reviewerUserId?: string },
+  input: {
+    status: PickupFuelClaimStatus;
+    reviewNotes?: string;
+    reviewerUserId?: string;
+    /** Hub store managers may only review claims from their own store's partners. */
+    branchId?: string | null;
+  },
 ) {
   const [claim] = await db.select().from(pickupFuelClaims).where(eq(pickupFuelClaims.id, claimId));
   if (!claim || claim.officeId !== officeId) {
     throw Object.assign(new Error("Fuel request not found."), { status: 404 });
+  }
+  if (input.branchId) {
+    const [partner] = await db
+      .select({ branchId: pickupPartners.branchId })
+      .from(pickupPartners)
+      .where(eq(pickupPartners.id, claim.partnerId));
+    if (!partner || partner.branchId !== input.branchId) {
+      throw Object.assign(new Error("Fuel request not found."), { status: 404 });
+    }
   }
   const status = input.status;
   switch (status) {
@@ -443,6 +458,9 @@ export async function reviewFuelClaim(
       const _exhaustive: never = status;
       throw Object.assign(new Error(`Unsupported status: ${String(_exhaustive)}`), { status: 400 });
     }
+  }
+  if (claim.status === "paid" && status !== "paid") {
+    throw Object.assign(new Error("This fuel request is already paid and can't be changed."), { status: 400 });
   }
   if (status === "paid" && claim.status !== "approved" && claim.status !== "paid") {
     throw Object.assign(new Error("Approve the fuel request before marking it paid."), { status: 400 });

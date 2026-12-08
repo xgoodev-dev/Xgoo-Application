@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fuel, Loader2 } from "lucide-react";
+import { CheckCircle2, Fuel, IndianRupee, Loader2, Route, Wallet } from "lucide-react";
 import {
   PICKUP_VEHICLE_TYPES,
   VEHICLE_MILEAGE_KM_PER_LITRE,
@@ -10,11 +10,17 @@ import {
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  EmptyState,
+  LoadingState,
+  PageSection,
+  StatGrid,
+  StatTile,
+} from "@/components/layout/hub-page";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useStaffAccess } from "@/hooks/use-staff-access";
+import { useCanManagePickups } from "@/hooks/use-hub-staff";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -73,24 +79,29 @@ function statusLabel(status: PickupFuelClaimStatus) {
 export function PickupFuelDesk() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { canManageHubStaff } = useStaffAccess();
+  const { allowed: canManagePickups, isSuperAdmin } = useCanManagePickups();
+  // One rate applies to every store, so only Command edits it.
+  const canEditRates = isSuperAdmin;
   const [mileage, setMileage] = useState("");
   const [price, setPrice] = useState("");
-  const [vehicleType, setVehicleType] = useState<PickupVehicleType>("bike");
+  const [vehicleType, setVehicleType] = useState<PickupVehicleType | "">("");
+  const [filter, setFilter] = useState<PickupFuelClaimStatus | "all">("requested");
 
   const rates = useQuery<FuelRate>({
     queryKey: ["/api/pickup-fuel/rates"],
-    enabled: canManageHubStaff,
+    enabled: canManagePickups,
   });
   const claims = useQuery<FuelClaim[]>({
     queryKey: ["/api/pickup-fuel/claims"],
-    enabled: canManageHubStaff,
+    enabled: canManagePickups,
+    refetchInterval: 30_000,
   });
 
   const rate = rates.data;
   const filledMileage = mileage || rate?.mileageKmPerLitre || String(VEHICLE_MILEAGE_KM_PER_LITRE.bike);
   const filledPrice = price || rate?.fuelPricePerLitre || "105";
   const filledVehicle = (vehicleType || rate?.vehicleType || "bike") as PickupVehicleType;
+  const perKm = Number(filledPrice) / Math.max(Number(filledMileage) || 1, 1);
 
   const saveRates = useMutation({
     mutationFn: () =>
@@ -100,7 +111,10 @@ export function PickupFuelDesk() {
         fuelPricePerLitre: Number(filledPrice),
       }),
     onSuccess: () => {
-      toast({ title: "Fuel rates saved" });
+      toast({ title: "Fuel rates saved", description: "New duties use these rates." });
+      setMileage("");
+      setPrice("");
+      setVehicleType("");
       void queryClient.invalidateQueries({ queryKey: ["/api/pickup-fuel/rates"] });
     },
     onError: (error: Error) =>
@@ -110,36 +124,165 @@ export function PickupFuelDesk() {
   const review = useMutation({
     mutationFn: ({ id, status }: { id: string; status: PickupFuelClaimStatus }) =>
       apiRequest("PATCH", `/api/pickup-fuel/claims/${id}`, { status }),
-    onSuccess: () => {
-      toast({ title: "Fuel request updated" });
+    onSuccess: (_data, variables) => {
+      toast({ title: `Fuel request ${statusLabel(variables.status).toLowerCase()}` });
       void queryClient.invalidateQueries({ queryKey: ["/api/pickup-fuel/claims"] });
     },
     onError: (error: Error) =>
       toast({ title: "Could not update request", description: error.message, variant: "destructive" }),
   });
 
-  if (!canManageHubStaff) return null;
+  if (!canManagePickups) return null;
+
+  const all = claims.data || [];
+  const sum = (status: PickupFuelClaimStatus) =>
+    all.filter((claim) => claim.status === status).reduce((total, claim) => total + Number(claim.amount || 0), 0);
+  const count = (status: PickupFuelClaimStatus) => all.filter((claim) => claim.status === status).length;
+  const visible = filter === "all" ? all : all.filter((claim) => claim.status === filter);
+  const money = (value: number) => `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Fuel className="h-4 w-4 text-muted-foreground" />
-          {XGOO_MODULES.pickup.name} fuel
-        </CardTitle>
-        <CardDescription>
-          Set mileage and fuel price for this store. Partners track kilometres from sign-in to
-          sign-out, then request fuel cost here for review and payment.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <section className="space-y-3 border bg-muted/30 p-4">
-        <h3 className="text-sm font-semibold">Fuel rates</h3>
+    <div className="space-y-4">
+      <StatGrid>
+        <StatTile
+          label="To review"
+          value={count("requested")}
+          hint={money(sum("requested"))}
+          icon={Fuel}
+          tone={count("requested") ? "warning" : "default"}
+          loading={claims.isLoading}
+          onClick={() => setFilter("requested")}
+          active={filter === "requested"}
+        />
+        <StatTile
+          label="Approved, to pay"
+          value={money(sum("approved"))}
+          hint={`${count("approved")} request${count("approved") === 1 ? "" : "s"}`}
+          icon={Wallet}
+          tone="primary"
+          loading={claims.isLoading}
+          onClick={() => setFilter("approved")}
+          active={filter === "approved"}
+        />
+        <StatTile
+          label="Paid"
+          value={money(sum("paid"))}
+          hint={`${count("paid")} request${count("paid") === 1 ? "" : "s"}`}
+          icon={CheckCircle2}
+          tone="success"
+          loading={claims.isLoading}
+          onClick={() => setFilter("paid")}
+          active={filter === "paid"}
+        />
+        <StatTile
+          label="Fuel cost per km"
+          value={`₹${perKm.toFixed(2)}`}
+          hint={`${vehicleLabel(filledVehicle)} · ${filledMileage} km/L · ₹${filledPrice}/L`}
+          icon={Route}
+          loading={rates.isLoading}
+        />
+      </StatGrid>
+
+      <PageSection
+        title="Fuel requests"
+        description="Partners' kilometres are tracked from duty sign-in to sign-out. Approve a request, then mark it paid once you've paid them."
+        actions={
+          <Select value={filter} onValueChange={(value) => setFilter(value as PickupFuelClaimStatus | "all")}>
+            <SelectTrigger className="w-full sm:w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="requested">To review</SelectItem>
+              <SelectItem value="approved">Approved</SelectItem>
+              <SelectItem value="paid">Paid</SelectItem>
+              <SelectItem value="rejected">Rejected</SelectItem>
+              <SelectItem value="all">All</SelectItem>
+            </SelectContent>
+          </Select>
+        }
+      >
+        {claims.isLoading ? (
+          <LoadingState rows={3} />
+        ) : visible.length === 0 ? (
+          <EmptyState
+            compact
+            icon={Fuel}
+            title={filter === "requested" ? "Nothing to review" : "No fuel requests here"}
+            description="Fuel requests from your pickup partners appear here."
+          />
+        ) : (
+          <ul className="divide-y">
+            {visible.map((claim) => (
+              <li key={claim.id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium">
+                    {claim.partnerName}
+                    <span className="ml-2 text-sm font-normal text-muted-foreground">{claim.partnerPhone}</span>
+                  </p>
+                  <p className="text-sm tabular-nums text-muted-foreground">
+                    {claim.requestedAt ? `${new Date(claim.requestedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · ` : ""}
+                    {Number(claim.distanceKm).toFixed(1)} km · {Number(claim.fuelLitres).toFixed(2)} L ·{" "}
+                    <span className="font-semibold text-foreground">₹{Number(claim.amount).toFixed(2)}</span>
+                  </p>
+                  {claim.notes ? <p className="text-sm text-muted-foreground">“{claim.notes}”</p> : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant="outline"
+                    className={
+                      claim.status === "paid"
+                        ? "border-emerald-300 text-emerald-700"
+                        : claim.status === "requested"
+                          ? "border-amber-300 text-amber-700"
+                          : claim.status === "rejected"
+                            ? "border-rose-300 text-rose-700"
+                            : undefined
+                    }
+                  >
+                    {statusLabel(claim.status)}
+                  </Badge>
+                  {claim.status === "requested" ? (
+                    <>
+                      <Button size="sm" onClick={() => review.mutate({ id: claim.id, status: "approved" })} disabled={review.isPending}>
+                        Approve
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => review.mutate({ id: claim.id, status: "rejected" })}
+                        disabled={review.isPending}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  ) : null}
+                  {claim.status === "approved" ? (
+                    <Button size="sm" onClick={() => review.mutate({ id: claim.id, status: "paid" })} disabled={review.isPending}>
+                      <IndianRupee className="mr-1 h-3.5 w-3.5" />
+                      Mark paid
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PageSection>
+
+      <PageSection
+        title="Fuel rates"
+        description={
+          canEditRates
+            ? "Used for every store's pickup partners. Changes apply to duties started after you save."
+            : `Set by ${XGOO_MODULES.command.name} for every store. Ask them if the fuel price changes.`
+        }
+      >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <Label>Vehicle</Label>
             <Select
               value={filledVehicle}
+              disabled={!canEditRates}
               onValueChange={(value) => {
                 const next = value as PickupVehicleType;
                 setVehicleType(next);
@@ -165,6 +308,7 @@ export function PickupFuelDesk() {
               value={mileage || rate?.mileageKmPerLitre || ""}
               onChange={(event) => setMileage(event.target.value)}
               inputMode="decimal"
+              disabled={!canEditRates}
             />
           </div>
           <div className="space-y-1.5">
@@ -174,81 +318,19 @@ export function PickupFuelDesk() {
               value={price || rate?.fuelPricePerLitre || ""}
               onChange={(event) => setPrice(event.target.value)}
               inputMode="decimal"
+              disabled={!canEditRates}
             />
           </div>
-          <div className="flex items-end">
-            <Button className="w-full" disabled={saveRates.isPending} onClick={() => saveRates.mutate()}>
-              {saveRates.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save rates
-            </Button>
-          </div>
-        </div>
-        </section>
-
-        <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold">Fuel requests</h3>
-            {(claims.data || []).filter((claim) => claim.status === "requested").length > 0 ? (
-              <Badge>{(claims.data || []).filter((claim) => claim.status === "requested").length}</Badge>
-            ) : null}
-          </div>
-          {claims.isLoading ? (
-            <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading requests…
+          {canEditRates ? (
+            <div className="flex items-end">
+              <Button className="w-full" disabled={saveRates.isPending} onClick={() => saveRates.mutate()}>
+                {saveRates.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Save rates
+              </Button>
             </div>
-          ) : (claims.data || []).length === 0 ? (
-            <p className="border border-dashed p-4 text-sm text-muted-foreground">
-              No fuel requests yet. Partners' fuel claims appear here for review and payment.
-            </p>
-          ) : (
-            (claims.data || []).map((claim) => (
-              <div
-                key={claim.id}
-                className="flex flex-col gap-3 border bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0 space-y-1">
-                  <p className="font-medium">
-                    {claim.partnerName}
-                    <span className="ml-2 text-sm font-normal text-muted-foreground">{claim.partnerPhone}</span>
-                  </p>
-                  <p className="text-sm tabular-nums text-muted-foreground">
-                    {Number(claim.distanceKm).toFixed(1)} km · {Number(claim.fuelLitres).toFixed(2)} L ·{" "}
-                    <span className="font-semibold text-foreground">₹{Number(claim.amount).toFixed(2)}</span>
-                  </p>
-                  {claim.notes ? <p className="text-sm text-muted-foreground">{claim.notes}</p> : null}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{statusLabel(claim.status)}</Badge>
-                  {claim.status === "requested" ? (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => review.mutate({ id: claim.id, status: "approved" })}
-                      >
-                        Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => review.mutate({ id: claim.id, status: "rejected" })}
-                      >
-                        Reject
-                      </Button>
-                    </>
-                  ) : null}
-                  {claim.status === "approved" ? (
-                    <Button size="sm" onClick={() => review.mutate({ id: claim.id, status: "paid" })}>
-                      Mark paid
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            ))
-          )}
+          ) : null}
         </div>
-      </CardContent>
-    </Card>
+      </PageSection>
+    </div>
   );
 }

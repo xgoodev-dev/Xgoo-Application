@@ -61,6 +61,7 @@ import {
   partnerStats,
 } from "./pickup-live";
 import { storage } from "./storage";
+import { attachPickupPartnerLogger } from "./hub-staff";
 
 function liveError(res: Response, error: unknown, fallback: string) {
   const status = (error as { status?: number })?.status || 500;
@@ -103,6 +104,7 @@ async function isPickupAuthenticated(req: any, res: Response, next: NextFunction
     return res.status(401).json({ message: "Partner not found" });
   }
   req.pickupPartner = partner;
+  attachPickupPartnerLogger(req, res);
   next();
 }
 
@@ -146,13 +148,34 @@ async function requireStaffPartnerAccess(req: any, res: Response) {
     return { office, isSuperAdmin: true as const, branchId: null as string | null };
   }
   const member = req.staffMember as { role?: string; branchId?: string | null } | undefined;
-  if (member?.role === "branch_manager" && member.branchId) {
+  const actor = req.hubActor as { type?: string; permissions?: string[] | null } | undefined;
+  // A staff profile with the Pickups permission may manage pickups on any Hub login of its store.
+  const profileCanManage = actor?.type === "staff" && Boolean(actor.permissions?.includes("pickups"));
+  if (member?.branchId && (member.role === "branch_manager" || profileCanManage)) {
     return { office, isSuperAdmin: false as const, branchId: member.branchId };
   }
   res.status(403).json({
     message: "Only XGoo Command Super Admin or an XGoo Hub store manager can manage pickup partners.",
   });
   return null;
+}
+
+/** Assigning a pickup from Enquiries: any active Hub user of the request's store. */
+async function requireStoreUser(req: any, res: Response) {
+  const office = await storage.getOfficeByUserId(req.user.id);
+  if (!office) {
+    res.status(404).json({ message: "XGoo organization was not found" });
+    return null;
+  }
+  if (req.staffRole === "super_admin") {
+    return { office, isSuperAdmin: true as const, branchId: null as string | null };
+  }
+  const member = req.staffMember as { branchId?: string | null } | undefined;
+  if (!member?.branchId) {
+    res.status(403).json({ message: "This Hub login is not assigned to a store." });
+    return null;
+  }
+  return { office, isSuperAdmin: false as const, branchId: member.branchId };
 }
 
 export function registerPickupRoutes(app: Express) {
@@ -364,12 +387,13 @@ export function registerPickupRoutes(app: Express) {
   });
 
   app.post("/api/pickup/duty/stop", isPickupAuthenticated, async (req: any, res) => {
-    const body = z
+    const parsed = z
       .object({
         lat: z.number().optional(),
         lng: z.number().optional(),
       })
-      .parse(req.body || {});
+      .safeParse(req.body || {});
+    const body = parsed.success ? parsed.data : {};
     const shift = await closePartnerShift(
       req.pickupPartner,
       body.lat != null && body.lng != null ? { lat: body.lat, lng: body.lng } : undefined,
@@ -400,6 +424,10 @@ export function registerPickupRoutes(app: Express) {
   const saveFuelRates = async (req: any, res: Response) => {
     const context = await requireStaffPartnerAccess(req, res);
     if (!context) return;
+    // One fuel rate applies to every store in the organisation, so only Command may change it.
+    if (!context.isSuperAdmin) {
+      return res.status(403).json({ message: "Fuel rates apply to every store. Ask XGoo Command to change them." });
+    }
     try {
       const body = z
         .object({
@@ -455,6 +483,7 @@ export function registerPickupRoutes(app: Express) {
         .parse(req.body);
       res.json(
         await reviewFuelClaim(req.params.id, context.office.id, {
+          branchId: context.branchId,
           status: body.status,
           reviewNotes: body.reviewNotes,
           reviewerUserId: req.user?.id,
@@ -1031,13 +1060,19 @@ export function registerPickupRoutes(app: Express) {
   });
 
   app.post("/api/booking-requests/:id/assign-partner", isAuthenticated, async (req: any, res) => {
-    const context = await requireStaffPartnerAccess(req, res);
+   try {
+    const context = await requireStoreUser(req, res);
     if (!context) return;
     const request = await storage.getBookingRequest(req.params.id);
     if (!request || request.officeId !== context.office.id) {
       return res.status(404).json({ message: "Booking request not found" });
     }
-    const body = z.object({ partnerId: z.string().uuid().optional() }).parse(req.body || {});
+    if (context.branchId && request.branchId && request.branchId !== context.branchId) {
+      return res.status(403).json({ message: "This booking request belongs to another store." });
+    }
+    const parsed = z.object({ partnerId: z.string().uuid().optional() }).safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ message: "Choose a valid pickup partner." });
+    const body = parsed.data;
     await ensurePickupTables();
     let job = await storage.getPickupJobByBookingRequest(request.id);
     if (!job) {
@@ -1048,7 +1083,11 @@ export function registerPickupRoutes(app: Express) {
       if (!partner || partner.officeId !== context.office.id) {
         return res.status(400).json({ message: "Invalid pickup partner" });
       }
-      if (request.branchId && partner.branchId && partner.branchId !== request.branchId) {
+      const storeId = request.branchId || context.branchId;
+      if (partner.status !== "active") {
+        return res.status(400).json({ message: "This pickup partner is not active yet." });
+      }
+      if (storeId && partner.branchId && partner.branchId !== storeId) {
         return res.status(400).json({ message: "This pickup partner belongs to another store." });
       }
       const now = new Date();
@@ -1068,6 +1107,10 @@ export function registerPickupRoutes(app: Express) {
       job = await reassignDeclinedJob(job.id);
     }
     res.json(job);
+   } catch (error) {
+    console.error("Assign pickup partner failed:", error);
+    liveError(res, error, "Could not assign the pickup partner");
+   }
   });
 }
 

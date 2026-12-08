@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Loader2, UserPlus } from "lucide-react";
+import { Bike, Clock, KeyRound, Loader2, Radio, UserPlus } from "lucide-react";
+import { StatGrid, StatTile } from "@/components/layout/hub-page";
 import {
   PICKUP_GOVT_ID_TYPES,
   type BranchWithServiceAreas,
@@ -17,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useStaffAccess } from "@/hooks/use-staff-access";
+import { useCanManagePickups } from "@/hooks/use-hub-staff";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -56,7 +58,8 @@ function govtIdLabel(type: string | null | undefined) {
 export function PickupPartners() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { isCommandWorkspace, isSuperAdmin, canManageHubStaff, branchId: managerStoreId } = useStaffAccess();
+  const { isCommandWorkspace, isSuperAdmin, branchId: managerStoreId } = useStaffAccess();
+  const { allowed: canManageHubStaff } = useCanManagePickups();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [passwordPartner, setPasswordPartner] = useState<HubPickupPartner | null>(null);
   const [reviewPartner, setReviewPartner] = useState<HubPickupPartner | null>(null);
@@ -147,7 +150,26 @@ export function PickupPartners() {
     updatePartner.mutate({ id: partner.id, patch: { status: "active", branchId } });
   };
 
+  const activeCount = activePartners.filter((partner) => partner.status === "active").length;
+  const availableCount = activePartners.filter(
+    (partner) => partner.status === "active" && partner.availability === "available",
+  ).length;
+  const busyCount = activePartners.filter((partner) => partner.status === "active" && partner.availability === "busy").length;
+
   return (
+    <div className="space-y-4">
+    <StatGrid>
+      <StatTile label="Active partners" value={activeCount} icon={Bike} tone="primary" loading={isLoading} />
+      <StatTile label="Available now" value={availableCount} icon={Radio} tone="success" loading={isLoading} />
+      <StatTile label="On a pickup" value={busyCount} icon={Clock} loading={isLoading} />
+      <StatTile
+        label="Waiting for approval"
+        value={pendingPartners.length}
+        icon={UserPlus}
+        tone={pendingPartners.length ? "warning" : "default"}
+        loading={isLoading}
+      />
+    </StatGrid>
     <Card>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -457,6 +479,7 @@ export function PickupPartners() {
         </DialogContent>
       </Dialog>
     </Card>
+    </div>
   );
 }
 

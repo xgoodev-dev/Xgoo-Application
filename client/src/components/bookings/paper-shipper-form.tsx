@@ -23,11 +23,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { Customer } from "@shared/schema";
+import { HubBookingScopeToggle } from "@/components/bookings/hub-booking-fields";
+import { HUB_DESTINATION_COUNTRIES, type HubShipmentScope } from "@shared/hub-booking";
 
 export function PaperShipperBookingForm({
   form,
   partnerName,
   tirupati,
+  allowInternational,
   photos,
   onPhotosChange,
   chargedAmount,
@@ -42,6 +45,8 @@ export function PaperShipperBookingForm({
   form: UseFormReturn<HubBookingFormData>;
   partnerName: string;
   tirupati?: boolean;
+  /** Custom carriers / aggregators can ship domestic or international. */
+  allowInternational?: boolean;
   photos: string[];
   onPhotosChange: (photos: string[]) => void;
   chargedAmount: string;
@@ -67,13 +72,64 @@ export function PaperShipperBookingForm({
     recording?: boolean;
   };
 }) {
+  const watchedScope = form.watch("shipmentType");
+  const scope: HubShipmentScope = allowInternational && watchedScope === "international" ? "international" : "domestic";
+  const setScope = (next: HubShipmentScope) => {
+    form.setValue("shipmentType", next, { shouldValidate: true });
+    form.setValue("senderCountry", form.getValues("senderCountry") || "India");
+    if (next === "domestic") {
+      form.setValue("receiverCountry", "India");
+      form.setValue("destinationCountry", "");
+    } else if (form.getValues("receiverCountry") === "India") {
+      form.setValue("receiverCountry", "");
+    }
+  };
   return (
     <div className="space-y-4">
+      {allowInternational ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-foreground">Shipment type</p>
+            <p className="text-xs text-muted-foreground">Recorded so you can track domestic and international bookings on {partnerName}.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <HubBookingScopeToggle value={scope} onChange={setScope} />
+            {scope === "international" ? (
+              <FormField
+                control={form.control}
+                name="destinationCountry"
+                render={({ field }) => (
+                  <FormItem className="w-48 space-y-1">
+                    <FormControl>
+                      <Input
+                        {...field}
+                        list="paper-destination-countries"
+                        placeholder="Destination country *"
+                        onChange={(event) => {
+                          field.onChange(event);
+                          form.setValue("receiverCountry", event.target.value, { shouldDirty: true });
+                        }}
+                        data-testid="input-paper-destination-country"
+                      />
+                    </FormControl>
+                    <datalist id="paper-destination-countries">
+                      {HUB_DESTINATION_COUNTRIES.filter((country) => country !== "India").map((country) => (
+                        <option key={country} value={country} />
+                      ))}
+                    </datalist>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <HubBookingPartySection
           form={form}
           party="sender"
-          scope="domestic"
+          scope={scope}
           compact
           customers={customers}
           onCustomerSelect={onCustomerSelect}
@@ -89,7 +145,7 @@ export function PaperShipperBookingForm({
         <HubBookingPartySection
           form={form}
           party="receiver"
-          scope="domestic"
+          scope={scope}
           compact
           customers={customers}
           onCustomerSelect={onCustomerSelect}
@@ -203,9 +259,13 @@ export function PaperShipperBookingForm({
               name="awbNumber"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Shipper AWB *</FormLabel>
+                  <FormLabel>{allowInternational ? `${partnerName} AWB / tracking no. *` : "Shipper AWB *"}</FormLabel>
                   <FormControl>
-                    <Input {...field} placeholder="Printed AWB" data-testid="input-paper-awb" />
+                    <Input
+                      {...field}
+                      placeholder={allowInternational ? `AWB from ${partnerName}` : "Printed AWB"}
+                      data-testid="input-paper-awb"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

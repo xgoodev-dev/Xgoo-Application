@@ -1,3 +1,5 @@
+import { clearHubStaffSession } from "@/lib/hub-staff-session";
+
 export type OpsWorkspace = "hub" | "command";
 
 const STORAGE_KEY = "xgoo-ops-workspace";
@@ -18,6 +20,8 @@ export function getOpsWorkspace(): OpsWorkspace {
 
 export function setOpsWorkspace(workspace: OpsWorkspace) {
   if (typeof window === "undefined") return;
+  // Command never acts as a Hub staff profile.
+  if (workspace === "command") clearHubStaffSession();
   window.localStorage.setItem(STORAGE_KEY, workspace);
   window.sessionStorage.setItem(STORAGE_KEY, workspace);
   window.dispatchEvent(new Event(CHANGE_EVENT));

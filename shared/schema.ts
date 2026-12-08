@@ -5,6 +5,7 @@ import { z } from "zod";
 
 export * from "./models/auth";
 export * from "./models/chat";
+export * from "./hub-staff";
 import { users } from "./models/auth";
 
 // Organization account. userId remains the Super Admin/owner identity.
@@ -412,6 +413,8 @@ export const shipments = pgTable("shipments", {
   ioss: varchar("ioss", { length: 40 }),
   eori: varchar("eori", { length: 40 }),
   shipmentPurpose: varchar("shipment_purpose", { length: 100 }),
+  /** What is inside: general goods, documents, or medicine (medical shipment). */
+  contentCategory: varchar("content_category", { length: 20 }).notNull().default("general"),
   
   // Service details
   serviceType: varchar("service_type", { length: 20 }).notNull().default("surface"), // air, surface
@@ -577,6 +580,15 @@ export const invoices = pgTable("invoices", {
   subtotal: decimal("subtotal", { precision: 12, scale: 2 }).notNull(),
   gstAmount: decimal("gst_amount", { precision: 12, scale: 2 }).default("0"),
   totalAmount: decimal("total_amount", { precision: 12, scale: 2 }).notNull(),
+  /** Editable charges on consolidated invoices (see shared/invoice-charges.ts). Null = defaults. */
+  fuelMode: varchar("fuel_mode", { length: 10 }),
+  fuelValue: decimal("fuel_value", { precision: 12, scale: 2 }),
+  fuelAmount: decimal("fuel_amount", { precision: 12, scale: 2 }).default("0"),
+  gstMode: varchar("gst_mode", { length: 10 }),
+  gstValue: decimal("gst_value", { precision: 12, scale: 2 }),
+  /** regular | sez_lut | sez_igst (shared/invoice-charges.ts SUPPLY_TYPES). */
+  supplyType: varchar("supply_type", { length: 20 }).default("regular"),
+  lutNumber: varchar("lut_number", { length: 60 }),
   pdfUrl: varchar("pdf_url", { length: 500 }),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),

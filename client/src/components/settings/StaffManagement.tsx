@@ -111,17 +111,17 @@ export function StaffManagement() {
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <Users className="h-4 w-4 text-muted-foreground" />
-              {isCommandWorkspace ? `${XGOO_MODULES.command.name} staff` : `${XGOO_MODULES.hub.name} staff`}
+              {isCommandWorkspace ? `${XGOO_MODULES.hub.name} logins` : `${XGOO_MODULES.hub.name} logins`}
             </CardTitle>
             <CardDescription>
               {isCommandWorkspace
-                ? `Control staff across every ${XGOO_MODULES.hub.name} store.`
-                : `Add staff for this ${XGOO_MODULES.hub.name} store only.`}
+                ? `Email sign-ins for every ${XGOO_MODULES.hub.name} store. People who share a login pick their own staff profile and PIN after signing in (Team tab).`
+                : `Email sign-ins for this store's devices. The people who use them are set up in the Team tab, each with their own PIN.`}
             </CardDescription>
           </div>
           <Button className="w-full shrink-0 sm:w-auto" onClick={() => setDialogOpen(true)}>
             <UserPlus className="mr-2 h-4 w-4" />
-            Add staff
+            Add login
           </Button>
         </CardHeader>
         <CardContent className="space-y-2">

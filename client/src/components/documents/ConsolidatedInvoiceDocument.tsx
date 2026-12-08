@@ -2,6 +2,17 @@ import type { Office } from "@shared/schema";
 import type { DocumentSettings } from "@shared/document-template";
 import { formatDocDate, officeHeaderLines } from "@/lib/document-utils";
 import type { ConsolidatedInvoiceDetail } from "@/lib/consolidated-invoice";
+import { InvoiceChargeControls, InvoiceSupplyTypeControls } from "@/components/documents/InvoiceChargeControls";
+import {
+  computeInvoiceCharges,
+  fuelLabel,
+  gstLabel,
+  invoiceChargesFromRow,
+  normalizeInvoiceCharges,
+  supplyTypeNote,
+  rescaleLineGst,
+  type InvoiceChargeSettings,
+} from "@shared/invoice-charges";
 import xgooLogo from "@assets/XGoo-Logo-Build_20251130_080529_0001_1770959369961.png";
 
 const toN = (v: unknown) => {
@@ -15,16 +26,52 @@ const money = (v: unknown) =>
  * Printable consolidated invoice in the same style as XgooShippingDocument (one line per shipment).
  * Customers only see the XGoo booking ID, never the partner AWB.
  */
+export type ConsolidatedInvoiceEditor = {
+  charges: InvoiceChargeSettings;
+  onChargesChange: (next: InvoiceChargeSettings) => void;
+  /** Edited freight amount per line id, as typed. */
+  lineAmounts: Record<string, string>;
+  onLineAmountChange: (id: string, value: string) => void;
+};
+
+const editInput =
+  "w-24 rounded border border-orange-300 bg-orange-50/60 px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:border-[#FF4907] focus:ring-1 focus:ring-[#FF4907] print:border-0 print:bg-transparent";
+
 export function ConsolidatedInvoiceDocument({
   office,
   settings,
   detail,
+  editor,
 }: {
   office: Office;
   settings: DocumentSettings;
   detail: ConsolidatedInvoiceDetail;
+  /** When set, line amounts, fuel and GST are editable in place and totals update live. */
+  editor?: ConsolidatedInvoiceEditor;
 }) {
-  const { invoice, items, billTo } = detail;
+  const { invoice, billTo } = detail;
+  const charges = normalizeInvoiceCharges(editor?.charges ?? invoiceChargesFromRow(invoice, settings.gstRate));
+  const sezNote = supplyTypeNote(charges);
+  // Lines as they would be saved: edited amounts with line GST kept at its original ratio.
+  const items = detail.items.map((item) => {
+    const typed = editor?.lineAmounts[item.id];
+    const original = { subtotal: toN(item.subtotal), gstAmount: toN(item.gstAmount) };
+    if (typed === undefined) return { ...item, subtotalN: original.subtotal, gstN: original.gstAmount };
+    const subtotalN = Math.max(0, toN(typed));
+    return { ...item, subtotalN, gstN: rescaleLineGst(original, subtotalN) };
+  });
+  const totals = editor
+    ? computeInvoiceCharges(
+        items.map((i) => ({ subtotal: i.subtotalN, gstAmount: i.gstN })),
+        charges,
+      )
+    : {
+        subtotal: toN(invoice.subtotal),
+        fuelAmount: toN(invoice.fuelAmount),
+        gstAmount: toN(invoice.gstAmount),
+        totalAmount: toN(invoice.totalAmount),
+      };
+  const lineTotal = (i: (typeof items)[number]) => (charges.gstMode === "lines" ? i.subtotalN + i.gstN : i.subtotalN);
   const brand = settings.brandColor || "#FF4907";
   const headerLines = officeHeaderLines(office);
   const cancelled = invoice.status === "cancelled";
@@ -92,6 +139,18 @@ export function ConsolidatedInvoiceDocument({
           </div>
         </div>
 
+        {editor ? (
+          <InvoiceSupplyTypeControls charges={charges} onChange={editor.onChargesChange} className="mb-2" />
+        ) : null}
+        {sezNote ? (
+          <div
+            className="mb-3 border border-black bg-orange-50 px-3 py-2 text-center text-xs font-bold uppercase leading-snug print:bg-white"
+            data-testid="text-sez-note"
+          >
+            {sezNote}
+          </div>
+        ) : null}
+
         {/* Bill to / summary */}
         <table className="mb-3 w-full border border-black text-sm">
           <thead>
@@ -117,7 +176,7 @@ export function ConsolidatedInvoiceDocument({
               <td className="border-t border-black p-3 align-top text-xs">
                 <p>Shipments: {items.length}</p>
                 <p className="mt-1">Total weight: {totalWeight.toFixed(2)} kg</p>
-                <p className="mt-1 text-sm font-bold">Amount due: ₹{money(invoice.totalAmount)}</p>
+                <p className="mt-1 text-sm font-bold">Amount due: ₹{money(totals.totalAmount)}</p>
               </td>
             </tr>
           </tbody>
@@ -156,9 +215,23 @@ export function ConsolidatedInvoiceDocument({
                     {toN(item.weight) ? toN(item.weight).toFixed(2) : "—"}
                   </td>
                   <td className="border-r border-t border-black p-1.5 text-right align-top tabular-nums">
-                    {money(item.subtotal)}
+                    {editor ? (
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        inputMode="decimal"
+                        aria-label={`Amount for ${item.bookingNumber}`}
+                        className={editInput}
+                        value={editor.lineAmounts[item.id] ?? String(toN(item.subtotal))}
+                        onChange={(event) => editor.onLineAmountChange(item.id, event.target.value)}
+                        data-testid={`input-line-amount-${i}`}
+                      />
+                    ) : (
+                      money(item.subtotalN)
+                    )}
                   </td>
-                  <td className="border-t border-black p-1.5 text-right align-top tabular-nums">{money(item.totalAmount)}</td>
+                  <td className="border-t border-black p-1.5 text-right align-top tabular-nums">{money(lineTotal(item))}</td>
                 </tr>
               ))}
             </tbody>
@@ -166,24 +239,56 @@ export function ConsolidatedInvoiceDocument({
         </div>
 
         {/* Totals */}
-        <table className="mb-3 ml-auto w-full max-w-xs border border-black text-sm">
+        <table className={`mb-3 ml-auto w-full border border-black text-sm ${editor ? "max-w-md" : "max-w-xs"}`}>
           <tbody>
             <tr>
               <td className="border-b border-black p-2 font-medium">Amount</td>
               <td className="border-b border-l border-black p-2 text-right font-semibold tabular-nums">
-                {money(invoice.subtotal)}
+                {money(totals.subtotal)}
               </td>
             </tr>
+            {editor || totals.fuelAmount > 0 ? (
+              <tr>
+                <td className="border-b border-black p-2 align-top font-medium">
+                  {fuelLabel(charges)}
+                  {editor ? (
+                    <InvoiceChargeControls
+                      kind="fuel"
+                      charges={charges}
+                      onChange={editor.onChargesChange}
+                      className="mt-1.5"
+                    />
+                  ) : null}
+                </td>
+                <td className="border-b border-l border-black p-2 text-right align-top font-semibold tabular-nums">
+                  {money(totals.fuelAmount)}
+                </td>
+              </tr>
+            ) : null}
+            {editor || charges.gstMode !== "none" ? (
             <tr>
-              <td className="border-b border-black p-2 font-medium">GST {settings.gstRate}%</td>
-              <td className="border-b border-l border-black p-2 text-right font-semibold tabular-nums">
-                {money(invoice.gstAmount)}
+              <td className="border-b border-black p-2 align-top font-medium">
+                {gstLabel(charges)}
+                {editor ? (
+                  <InvoiceChargeControls
+                    kind="gst"
+                    charges={charges}
+                    onChange={editor.onChargesChange}
+                    currentGstAmount={totals.gstAmount}
+                    defaultGstRate={settings.gstRate}
+                    className="mt-1.5"
+                  />
+                ) : null}
+              </td>
+              <td className="border-b border-l border-black p-2 text-right align-top font-semibold tabular-nums">
+                {money(totals.gstAmount)}
               </td>
             </tr>
+            ) : null}
             <tr className="bg-gray-50">
               <td className="p-2 font-bold">Total Amount (₹)</td>
               <td className="border-l border-black p-2 text-right text-base font-bold tabular-nums">
-                {money(invoice.totalAmount)}
+                {money(totals.totalAmount)}
               </td>
             </tr>
           </tbody>

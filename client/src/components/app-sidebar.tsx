@@ -25,6 +25,7 @@ import {
 import xgooLogo from "@assets/XGoo-Logo-Build_20251130_080529_0001_1770959369961.png";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 import { useStaffAccess } from "@/hooks/use-staff-access";
+import { useHubStaff } from "@/hooks/use-hub-staff";
 import {
   Sidebar,
   SidebarContent,
@@ -165,6 +166,9 @@ export function AppSidebar() {
     queryKey: ["/api/office"],
   });
   const { isCommandWorkspace, canManageHubStaff } = useStaffAccess();
+  const { canOpenPage, can, active: activeStaff } = useHubStaff();
+  // With staff profiles, the active profile's role decides; otherwise the login role does.
+  const showStaffNav = activeStaff ? can(["staff", "pickups"]) : canManageHubStaff;
 
   const { data: bookingRequests } = useQuery<BookingRequest[]>({
     queryKey: ["/api/booking-requests"],
@@ -288,7 +292,7 @@ export function AppSidebar() {
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
-                {hubNavItems.map((item) => (
+                {hubNavItems.filter((item) => canOpenPage(item.url)).map((item) => (
                   <NavItem
                     key={item.title}
                     item={item}
@@ -297,18 +301,20 @@ export function AppSidebar() {
                     pendingEnquiryCount={pendingEnquiryCount}
                   />
                 ))}
-                {canManageHubStaff ? (
+                {showStaffNav ? (
                   <NavItem
                     item={{ title: "Staff", url: "/staff", icon: Users }}
                     location={location}
                     pendingRequestCount={pendingRequestCount}
                   />
                 ) : null}
+                {canOpenPage("/hub-settings") ? (
                 <NavItem
                   item={{ title: "Settings", url: "/hub-settings", icon: Settings }}
                   location={location}
                   pendingRequestCount={pendingRequestCount}
                 />
+                ) : null}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

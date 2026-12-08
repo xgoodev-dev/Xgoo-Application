@@ -51,6 +51,8 @@ export type CustomerPortalShellProps = {
   onHelp?: () => void;
   officePhone?: string;
   locationFallback?: string | null;
+  /** The booking flow shows its own editable location bar. */
+  hideLocationChip?: boolean;
   /** XGoo Pro store / business name shown next to the logo. */
   businessName?: string | null;
   /** Store logo shown next to the XGoo logo in Pro. */
@@ -354,6 +356,7 @@ export function CustomerPortalShell({
   onHelp,
   officePhone,
   locationFallback,
+  hideLocationChip,
   businessName,
   businessLogoUrl,
   children,
@@ -477,11 +480,13 @@ export function CustomerPortalShell({
               ) : null}
             </div>
           </div>
-          <LocationChip
-            fallback={locationFallback}
-            compact
-            className="ml-auto hidden max-w-[10rem] sm:inline-flex sm:max-w-xs"
-          />
+          {hideLocationChip ? null : (
+            <LocationChip
+              fallback={locationFallback}
+              compact
+              className="ml-auto hidden max-w-[10rem] sm:inline-flex sm:max-w-xs"
+            />
+          )}
         </header>
 
         <main

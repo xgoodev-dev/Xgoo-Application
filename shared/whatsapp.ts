@@ -50,13 +50,19 @@ export const WHATSAPP_MESSAGE_TYPES = [
     key: "shipment_booked",
     label: "Shipment Booked + invoice (sender)",
     description:
-      "Sent once to the sender when a shipment is created in Hub or pulled from a courier portal. Body: {{1}} name, {{2}} booking ID, {{3}} invoice link. Button: Track shipment, URL https://www.xgoo.in/t/{{1}} (booking ID). Booking ID only — no AWB.",
+      "Sent to the sender when staff press Send on the shipment page (after checking the invoice). Body: {{1}} name, {{2}} booking ID, {{3}} invoice link. Button: Track shipment, URL https://www.xgoo.in/t/{{1}} (booking ID). Booking ID only — no AWB.",
   },
   {
     key: "shipment_booked_no_invoice",
     label: "Shipment Booked — no invoice (receiver)",
     description:
-      "Sent to the receiver, and to the sender when there is no invoice amount. Body: {{1}} name, {{2}} booking ID. Button: Track shipment, URL https://www.xgoo.in/t/{{1}} (booking ID).",
+      "Sent to the sender when there is no invoice amount, and to the receiver when no \"Parcel on its way\" template is set. Body: {{1}} name, {{2}} booking ID. Button: Track shipment, URL https://www.xgoo.in/t/{{1}} (booking ID).",
+  },
+  {
+    key: "shipment_incoming",
+    label: "Parcel on its way (receiver)",
+    description:
+      "Sent automatically to the receiver when a shipment lands in Shipments. Body: {{1}} receiver name, {{2}} who sent it (business name, or the person's name), {{3}} booking ID. Button: Track shipment, URL https://www.xgoo.in/t/{{1}} (booking ID). No invoice.",
   },
   {
     key: "tracking",
@@ -190,7 +196,8 @@ const defaultAutomation = (): WhatsAppSettings["automation"] =>
           key === "tracking" ||
           key === "shipment_status" ||
           key === "shipment_booked" ||
-          key === "shipment_booked_no_invoice"
+          key === "shipment_booked_no_invoice" ||
+          key === "shipment_incoming"
             ? { enabled: true, templateName: "", languageCode: "en" }
             : {},
       ),
@@ -921,6 +928,8 @@ function textParam(text: string, parameterName?: string, named?: boolean): Recor
 export function buildOtpTemplateComponents(
   code: string,
   template?: WhatsAppTemplate,
+  /** Values for body variables after the first (the code), e.g. purpose and support contact. */
+  extraBodyValues: string[] = [],
 ): Array<Record<string, unknown>> {
   const otp = code.trim();
   const named = template?.parameterFormat === "named";
@@ -941,7 +950,11 @@ export function buildOtpTemplateComponents(
     components.push({
       type: "body",
       parameters: Array.from({ length: bodyCount }, (_, index) =>
-        textParam(otp, template?.bodyParamNames?.[index], named),
+        textParam(
+          index === 0 ? otp : extraBodyValues[index - 1]?.trim() || otp,
+          template?.bodyParamNames?.[index],
+          named,
+        ),
       ),
     });
   }

@@ -1,13 +1,16 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { STAFF_TOKEN_KEY } from "@/hooks/use-auth";
+import { getHubStaffSession, HUB_STAFF_HEADER, notifyHubStaffRequired } from "@/lib/hub-staff-session";
 
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   if (typeof window === "undefined") return {};
   const token = localStorage.getItem(STAFF_TOKEN_KEY);
   if (!token) return {};
+  const staffSession = getHubStaffSession();
   return {
     Authorization: `Bearer ${token}`,
     "x-staff-token": token,
+    ...(staffSession ? { [HUB_STAFF_HEADER]: staffSession } : {}),
   };
 }
 
@@ -18,6 +21,7 @@ async function throwIfResNotOk(res: Response) {
       "Server error (received HTML instead of JSON). Restart the dev server and run npm run db:push if you recently updated the app.",
     );
   }
+  if (res.status === 428) notifyHubStaffRequired();
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
     let detail = text;

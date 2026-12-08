@@ -20,11 +20,11 @@ import {
   searchInternationalAddresses,
 } from "./geocode";
 import {
-  calculateDelhiveryShippingCost,
   checkDelhiveryPincode,
   getDelhiveryConfigFromEnv,
   getDelhiveryTat,
 } from "./integrations/delhivery";
+import { quoteDelhiveryFreight } from "./integrations/delhivery-rate";
 import {
   checkWorldFirstDestination,
   getWorldFirstConfigFromEnv,
@@ -277,17 +277,15 @@ async function quoteDelhiveryApi(
   const cgm = Math.max(1, Math.round(chargeableKg * 1000));
   try {
     const [cost, tat] = await Promise.all([
-      calculateDelhiveryShippingCost(config, {
-        md: input.serviceType === "air" ? "E" : "S",
-        cgm,
-        o_pin: originPin,
-        d_pin: destPin,
-        ss: "Delivered",
-        pt: "Pre-paid",
-        l: input.length ?? undefined,
-        b: input.width ?? undefined,
-        h: input.height ?? undefined,
-        ipkg_type: input.packageType === "document" ? "flyer" : "box",
+      quoteDelhiveryFreight({
+        originPin,
+        destPin,
+        chargeableGrams: cgm,
+        express: input.serviceType === "air",
+        lengthCm: input.length,
+        widthCm: input.width,
+        heightCm: input.height,
+        packageType: input.packageType,
       }),
       getDelhiveryTat(config, {
         originPin,

@@ -1,6 +1,13 @@
 /**
  * "Shipment booked" WhatsApp message to the sender and the receiver of a shipment.
  *
+ * - Receiver: sent automatically when the shipment lands in Shipments (Hub booking or courier
+ *   portal pull). Says who the parcel is from (business name or person) + booking ID + Track
+ *   button. Never the invoice.
+ * - Sender (with invoice link): NOT automatic. Staff check the shipment / invoice first and press
+ *   Send on the shipment page (POST /api/shipments/:id/whatsapp-notify {roles:["sender"]}).
+ *   WHATSAPP_AUTO_SEND_SENDER=1 brings back automatic sending to the sender.
+ *
  * - Sent once per (shipment, recipient). A row in shipment_whatsapp_notifications is claimed
  *   before sending, so partner syncs, retries and repeated AWB updates never resend.
  * - Always runs in the background; a WhatsApp failure never blocks or fails shipment creation.
@@ -16,9 +23,11 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
+  customers,
   offices,
+  shipments,
   shipmentWhatsappNotifications,
   type Shipment,
   type ShipmentWhatsappNotification,
@@ -47,6 +56,13 @@ import { shipmentInvoiceUrl, shipmentTrackShortUrl } from "./shipment-links";
 const RULE_KEY = "shipment_booked" as const;
 /** Same message without a document header — used when there is no invoice amount (e.g. pulled shipments). */
 const NO_INVOICE_RULE_KEY = "shipment_booked_no_invoice" as const;
+/** Receiver: "a parcel from <sender> is on its way to you" — no invoice. */
+const INCOMING_RULE_KEY = "shipment_incoming" as const;
+
+/** Recipients messaged automatically when a shipment is created / gets its AWB. */
+function autoRoles(): RecipientRole[] {
+  return process.env.WHATSAPP_AUTO_SEND_SENDER === "1" ? ["sender", "receiver"] : ["receiver"];
+}
 
 /**
  * Hub bookings get their partner AWB a little after the row is created. The AWB is never shown
@@ -206,6 +222,37 @@ export async function getShipmentWhatsAppLog(
     .where(eq(shipmentWhatsappNotifications.shipmentId, shipmentId));
 }
 
+export type ShipmentWhatsAppStatusEntry = {
+  sender?: { status: string; updatedAt: Date | null; error: string | null };
+  receiver?: { status: string; updatedAt: Date | null; error: string | null };
+};
+
+/** Latest WhatsApp status per recipient for a set of shipments in one office (Shipments list icons). */
+export async function getShipmentWhatsAppStatusMap(
+  officeId: string,
+  shipmentIds: string[],
+): Promise<Record<string, ShipmentWhatsAppStatusEntry>> {
+  if (shipmentIds.length === 0) return {};
+  await ensureShipmentWhatsappTable();
+  const rows = await db
+    .select({
+      shipmentId: shipmentWhatsappNotifications.shipmentId,
+      role: shipmentWhatsappNotifications.recipientRole,
+      status: shipmentWhatsappNotifications.status,
+      error: shipmentWhatsappNotifications.error,
+      updatedAt: shipmentWhatsappNotifications.updatedAt,
+    })
+    .from(shipmentWhatsappNotifications)
+    .innerJoin(shipments, eq(shipments.id, shipmentWhatsappNotifications.shipmentId))
+    .where(and(eq(shipments.officeId, officeId), inArray(shipmentWhatsappNotifications.shipmentId, shipmentIds)));
+  const map: Record<string, ShipmentWhatsAppStatusEntry> = {};
+  for (const row of rows) {
+    if (row.role !== "sender" && row.role !== "receiver") continue;
+    (map[row.shipmentId] ||= {})[row.role] = { status: row.status, updatedAt: row.updatedAt, error: row.error };
+  }
+  return map;
+}
+
 // ---------------------------------------------------------------------------
 // Message content
 // ---------------------------------------------------------------------------
@@ -263,6 +310,38 @@ function invoiceToReceiver(): boolean {
   return process.env.WHATSAPP_INVOICE_TO_RECEIVER === "1";
 }
 
+/**
+ * Who the receiver is told the parcel is from. The shipment's sender name is the business name for
+ * business shippers (e.g. "M/S MURTHY ENTERPRISES") and the person's name for individuals; the
+ * linked customer record can hold a contact person instead, so it is only a fallback.
+ */
+async function senderDisplayName(shipment: Shipment): Promise<string> {
+  const onShipment = shipment.senderName?.trim();
+  if (onShipment) return onShipment;
+  const customerId = shipment.bookedByCustomerId || shipment.customerId;
+  if (customerId) {
+    try {
+      const [customer] = await db
+        .select({ name: customers.name })
+        .from(customers)
+        .where(eq(customers.id, customerId))
+        .limit(1);
+      if (customer?.name?.trim()) return customer.name.trim();
+    } catch {
+      /* fall through */
+    }
+  }
+  return shipment.senderContactName?.trim() || "your sender";
+}
+
+function buildIncomingText(v: { name: string; fromName: string; bookingNumber: string; trackUrl: string }): string {
+  return [
+    `Hi ${v.name}, a parcel from ${v.fromName} is on its way to you through XGoo Couriers.`,
+    `Booking ID: ${v.bookingNumber}`,
+    `Track your shipment: ${v.trackUrl}`,
+  ].join("\n");
+}
+
 type Invoice = { bytes: Buffer; filename: string; mediaId?: string; dryRunPath?: string };
 
 // ---------------------------------------------------------------------------
@@ -271,8 +350,9 @@ type Invoice = { bytes: Buffer; filename: string; mediaId?: string; dryRunPath?:
 
 export async function notifyShipmentCreatedWhatsApp(
   shipmentId: string,
-  options: { trigger: string; force?: boolean; dryRun?: boolean; ignoreAge?: boolean },
+  options: { trigger: string; force?: boolean; dryRun?: boolean; ignoreAge?: boolean; roles?: RecipientRole[] },
 ): Promise<ShipmentWhatsAppResult> {
+  const roles = new Set<RecipientRole>(options.roles?.length ? options.roles : ["sender", "receiver"]);
   await ensureShipmentWhatsappTable();
   const shipment = await storage.getShipment(shipmentId);
   if (!shipment) throw new Error(`Shipment ${shipmentId} not found`);
@@ -304,6 +384,7 @@ export async function notifyShipmentCreatedWhatsApp(
   const settings = mergeWhatsAppSettings((office as { whatsappSettings?: unknown } | undefined)?.whatsappSettings);
   const rule = settings.automation[RULE_KEY];
   const noInvoiceRule = settings.automation[NO_INVOICE_RULE_KEY];
+  const incomingRule = settings.automation[INCOMING_RULE_KEY];
   const config = configForMessaging(settings);
 
   let dryRunReason: string | null = null;
@@ -312,9 +393,14 @@ export async function notifyShipmentCreatedWhatsApp(
   else if (!settings.enabled) dryRunReason = "WhatsApp is turned off for this office";
   else if (!config) dryRunReason = "WhatsApp Phone Number ID / access token not set for this office";
 
-  if (!dryRunReason && rule && !rule.enabled && !options.force) {
-    result.reason = "Shipment Booked automation is turned off in WhatsApp settings";
-    return result;
+  // Automation switches only stop automatic sends; staff pressing Send (force) always goes out.
+  if (!dryRunReason && !options.force) {
+    if (roles.has("sender") && rule && !rule.enabled) roles.delete("sender");
+    if (roles.has("receiver") && incomingRule && !incomingRule.enabled) roles.delete("receiver");
+    if (roles.size === 0) {
+      result.reason = "Shipment WhatsApp automation is turned off in WhatsApp settings";
+      return result;
+    }
   }
   result.mode = dryRunReason ? "dry_run" : "live";
   result.reason = dryRunReason || undefined;
@@ -355,10 +441,11 @@ export async function notifyShipmentCreatedWhatsApp(
 
   const senderPhone = normalizePhoneE164(shipment.senderPhone);
   const receiverPhone = normalizePhoneE164(shipment.receiverPhone);
-  const parties: Array<{ role: RecipientRole; name: string; phone: string | null; rawPhone: string }> = [
+  const fromName = roles.has("receiver") ? await senderDisplayName(shipment) : "";
+  const parties = ([
     { role: "sender", name: shipment.senderName?.trim() || "Customer", phone: senderPhone, rawPhone: shipment.senderPhone || "" },
     { role: "receiver", name: shipment.receiverName?.trim() || "Customer", phone: receiverPhone, rawPhone: shipment.receiverPhone || "" },
-  ];
+  ] as Array<{ role: RecipientRole; name: string; phone: string | null; rawPhone: string }>).filter((p) => roles.has(p.role));
 
   const templateMeta = (name: string, languageCode?: string) =>
     name ? enrichTemplateForSend(getTemplateDefinition(settings.templates, name, languageCode), name, settings) : undefined;
@@ -392,9 +479,15 @@ export async function notifyShipmentCreatedWhatsApp(
       // A DOCUMENT-header template can never be sent without a document.
       const invoiceTemplate = rule?.templateName?.trim() || "";
       const plainTemplate = noInvoiceRule?.templateName?.trim() || "";
+      const incomingTemplate = incomingRule?.templateName?.trim() || "";
+      // Receiver gets "a parcel from <sender> is on its way" unless they are also sent the invoice.
+      const incoming = party.role === "receiver" && !wantsInvoice;
       let templateName = "";
       let languageCode = "en";
-      if (wantsInvoice && invoiceTemplate) {
+      if (incoming && incomingTemplate) {
+        templateName = incomingTemplate;
+        languageCode = incomingRule?.languageCode || "en";
+      } else if (wantsInvoice && invoiceTemplate) {
         templateName = invoiceTemplate;
         languageCode = rule?.languageCode || "en";
       } else if (plainTemplate) {
@@ -416,7 +509,10 @@ export async function notifyShipmentCreatedWhatsApp(
         name: party.name,
         invoiceUrl: wantsInvoice ? invoiceUrl : null,
       };
-      const text = buildText(messageValues, attachInDocumentHeader);
+      const usesIncomingTemplate = incoming && templateName !== "" && templateName === incomingTemplate;
+      const text = incoming
+        ? buildIncomingText({ name: party.name, fromName, bookingNumber: values.bookingNumber, trackUrl: values.trackUrl })
+        : buildText(messageValues, attachInDocumentHeader);
       outcome.text = text;
       outcome.invoice = inv ? inv.filename : messageValues.invoiceUrl;
       outcome.template = templateName || null;
@@ -442,7 +538,9 @@ export async function notifyShipmentCreatedWhatsApp(
       const to = party.phone.replace(/^\+/, "");
       let messageId: string;
       if (templateName) {
-        const params = bodyParams(messageValues, hasTrackButton);
+        const params = usesIncomingTemplate
+          ? [party.name, fromName, shipment.bookingNumber]
+          : bodyParams(messageValues, hasTrackButton);
         const count = meta?.bodyParamCount ?? params.length;
         let components =
           buildAutomationTemplateComponents(settings, meta, templateName, {
@@ -499,7 +597,7 @@ export async function notifyShipmentCreatedWhatsApp(
 
 function runInBackground(shipmentId: string, trigger: string): void {
   setImmediate(() => {
-    notifyShipmentCreatedWhatsApp(shipmentId, { trigger }).catch((error) => {
+    notifyShipmentCreatedWhatsApp(shipmentId, { trigger, roles: autoRoles() }).catch((error) => {
       console.error(`[WhatsApp shipment_booked] ${shipmentId} (${trigger}) failed`, error);
     });
   });

@@ -18,6 +18,8 @@ import { ensureReferralSchema } from "./referral";
 import { storage } from "./storage";
 
 export type CustomerOtpPurpose = "login" | "register";
+/** "auto" = login when the number already has an account, otherwise register. */
+export type CustomerOtpSendPurpose = CustomerOtpPurpose | "auto";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 45 * 1000;
@@ -81,7 +83,39 @@ export async function ensureCustomerOtpTable() {
   await tableReady;
 }
 
-async function sendOtpWhatsApp(office: Office, phone: string, code: string) {
+function asTemplatePhone(value: string | null | undefined): string | null {
+  const digits = (value || "").replace(/\D/g, "");
+  if (digits.length === 10) return `+91 ${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `+91 ${digits.slice(1)}`;
+  if (digits.length >= 11 && digits.length <= 15) return `+${digits}`;
+  return null;
+}
+
+/**
+ * Values for template body variables after {{1}} (the code). Some approved OTP templates
+ * carry extra variables, e.g. "This is your OTP code for {{2}} … contact us at {{3}}".
+ * Meta validates the contact variable as a phone number, so only a real number is used.
+ */
+async function otpTemplateExtras(office: Office, purpose: CustomerOtpPurpose, code: string): Promise<string[]> {
+  let contact =
+    asTemplatePhone(office.phone) || asTemplatePhone(process.env.VITE_WHATSAPP_NUMBER);
+  if (!contact) {
+    const branches = await storage.getBranchesByOffice(office.id).catch(() => []);
+    const ordered = [...branches].sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)));
+    for (const branch of ordered) {
+      contact = asTemplatePhone(branch.phone);
+      if (contact) break;
+    }
+  }
+  return [purpose === "register" ? "your XGoo sign-up" : "your XGoo login", contact || code];
+}
+
+async function sendOtpWhatsApp(
+  office: Office,
+  phone: string,
+  code: string,
+  purpose: CustomerOtpPurpose,
+) {
   const settings = officeWhatsAppSettings(office);
   const config = configForMessaging(settings);
   if (!config) {
@@ -107,7 +141,7 @@ async function sendOtpWhatsApp(office: Office, phone: string, code: string) {
     to: phone,
     templateName,
     languageCode,
-    components: buildOtpTemplateComponents(code, template),
+    components: buildOtpTemplateComponents(code, template, await otpTemplateExtras(office, purpose, code)),
   });
 }
 
@@ -123,17 +157,25 @@ export async function issueCustomerSession(customerUser: CustomerUser) {
   return { user: safeUser, token };
 }
 
-export async function sendCustomerOtp(input: {
+export async function sendCustomerOtp(request: {
   office: Office;
   phone: string;
-  purpose: CustomerOtpPurpose;
+  purpose: CustomerOtpSendPurpose;
 }) {
   await ensureCustomerOtpTable();
   await ensureReferralSchema();
-  const phone = normalizeCustomerPhone(input.phone);
+  const phone = normalizeCustomerPhone(request.phone);
   if (phone.length < 10) {
     throw Object.assign(new Error("Enter a valid 10-digit mobile number."), { status: 400 });
   }
+  const purpose: CustomerOtpPurpose =
+    request.purpose === "auto"
+      ? isPlayReviewCustomerPhone(phone) ||
+        (await storage.getCustomerUserByPhone(request.office.id, phone))
+        ? "login"
+        : "register"
+      : request.purpose;
+  const input = { office: request.office, phone, purpose };
 
   if (isPlayReviewCustomerPhone(phone)) {
     if (input.purpose === "login") {
@@ -170,6 +212,7 @@ export async function sendCustomerOtp(input: {
       expiresInSec: OTP_TTL_MS / 1000,
       channel: "dummy" as const,
       debugOtp: PLAY_REVIEW_CUSTOMER_OTP,
+      purpose: input.purpose,
     };
   }
 
@@ -215,6 +258,28 @@ export async function sendCustomerOtp(input: {
   const codeHash = await bcrypt.hash(code, 10);
   const expiresAt = new Date(Date.now() + OTP_TTL_MS);
 
+  if (!dummy) {
+    if (!whatsappOtpReady(input.office)) {
+      throw Object.assign(
+        new Error("WhatsApp OTP is not configured for this office yet."),
+        { status: 503 },
+      );
+    }
+    // Send first: a failed send must not burn the resend cooldown or the hourly quota.
+    try {
+      await sendOtpWhatsApp(input.office, phone, code, input.purpose);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "WhatsApp send failed";
+      console.error(`Customer OTP WhatsApp send failed for ${maskPhone(phone)}:`, reason);
+      throw Object.assign(
+        new Error(
+          "WhatsApp could not deliver the code to this number. Check the number is on WhatsApp and try again.",
+        ),
+        { status: 502, reason },
+      );
+    }
+  }
+
   await db
     .delete(customerOtps)
     .where(
@@ -233,27 +298,9 @@ export async function sendCustomerOtp(input: {
     expiresAt,
   });
 
-  if (!dummy) {
-    if (!whatsappOtpReady(input.office)) {
-      throw Object.assign(
-        new Error("WhatsApp OTP is not configured for this office yet."),
-        { status: 503 },
-      );
-    }
-    try {
-      await sendOtpWhatsApp(input.office, phone, code);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : "WhatsApp send failed";
-      console.error(`Customer OTP WhatsApp send failed for ${maskPhone(phone)}:`, reason);
-      throw Object.assign(
-        new Error("Could not send the OTP just now. Please try again in a moment."),
-        { status: 502 },
-      );
-    }
-  }
-
   return {
     phone,
+    purpose: input.purpose,
     expiresInSec: OTP_TTL_MS / 1000,
     channel: dummy ? ("dummy" as const) : ("whatsapp" as const),
     ...(dummy ? { debugOtp: DUMMY_CUSTOMER_OTP } : {}),

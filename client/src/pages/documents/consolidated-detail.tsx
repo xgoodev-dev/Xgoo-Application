@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, Ban, Copy, Download, Loader2, Mail, MoreHorizontal, Printer } from "lucide-react";
+import { AlertCircle, ArrowLeft, Ban, Check, Copy, Download, Loader2, Mail, MoreHorizontal, Pencil, Printer, X } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DocumentPrintStyles } from "@/components/documents/XgooShippingDocument";
 import { ConsolidatedInvoiceDocument } from "@/components/documents/ConsolidatedInvoiceDocument";
+import { invoiceChargesFromRow, type InvoiceChargeSettings } from "@shared/invoice-charges";
 import { getOfficeDocumentSettings } from "@/lib/document-utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -53,6 +54,9 @@ export default function ConsolidatedInvoicePage() {
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailTo, setEmailTo] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
+  /** Edit mode: charges and typed line amounts, applied on Save. */
+  const [editCharges, setEditCharges] = useState<InvoiceChargeSettings | null>(null);
+  const [lineAmounts, setLineAmounts] = useState<Record<string, string>>({});
 
   const queryKey = ["/api/consolidated-invoices", params.id];
   const { data, isLoading, error } = useQuery<ConsolidatedInvoiceDetail>({ queryKey, enabled: Boolean(params.id) });
@@ -67,6 +71,20 @@ export default function ConsolidatedInvoicePage() {
       toast({ title: "Email sent", description: `Invoice link sent to ${r.to}.` });
     },
     onError: (e: Error) => toast({ title: "Email not sent", description: e.message, variant: "destructive" }),
+  });
+
+  const saveEdits = useMutation({
+    mutationFn: async (payload: { charges: InvoiceChargeSettings; lines: Array<{ id: string; subtotal: number }> }) => {
+      const res = await apiRequest("PATCH", `/api/consolidated-invoices/${params.id}`, payload);
+      return await res.json();
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/consolidated-invoices"] });
+      setEditCharges(null);
+      setLineAmounts({});
+      toast({ title: "Invoice updated", description: "The PDF, share link and email now show the new amounts." });
+    },
+    onError: (e: Error) => toast({ title: "Could not save", description: e.message, variant: "destructive" }),
   });
 
   const cancelInvoice = useMutation({
@@ -104,6 +122,23 @@ export default function ConsolidatedInvoicePage() {
   const filename = `XGoo-Invoice-${invoice.invoiceNumber}.pdf`;
   const shareText = consolidatedShareText(data);
   const cancelled = invoice.status === "cancelled";
+  const editing = editCharges !== null && !cancelled;
+  const startEditing = () => {
+    setLineAmounts({});
+    setEditCharges(invoiceChargesFromRow(invoice, settings.gstRate));
+  };
+  const stopEditing = () => {
+    setEditCharges(null);
+    setLineAmounts({});
+  };
+  const onSave = () => {
+    if (!editCharges) return;
+    const lines = Object.entries(lineAmounts).map(([id, value]) => {
+      const n = Number.parseFloat(value);
+      return { id, subtotal: Number.isFinite(n) && n >= 0 ? n : 0 };
+    });
+    saveEdits.mutate({ charges: editCharges, lines });
+  };
 
   const onWhatsApp = () => {
     const phone = whatsAppPhone(billTo.phone);
@@ -151,7 +186,23 @@ export default function ConsolidatedInvoicePage() {
               {billTo.name} · {items.length} shipments · {formatInr(invoice.totalAmount)}
             </p>
           </div>
+          {editing ? (
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              <Button variant="outline" className="flex-1 sm:flex-none" onClick={stopEditing} disabled={saveEdits.isPending}>
+                <X className="mr-2 h-4 w-4" /> Discard
+              </Button>
+              <Button className="flex-1 sm:flex-none" onClick={onSave} disabled={saveEdits.isPending} data-testid="button-save-invoice-edits">
+                {saveEdits.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+                Save changes
+              </Button>
+            </div>
+          ) : (
           <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            {!cancelled ? (
+              <Button variant="outline" className="flex-1 sm:flex-none" onClick={startEditing} data-testid="button-edit-invoice">
+                <Pencil className="mr-2 h-4 w-4" /> Edit invoice
+              </Button>
+            ) : null}
             <Button variant="outline" className="flex-1 sm:flex-none" onClick={onWhatsApp} disabled={cancelled}>
               <SiWhatsapp className="mr-2 h-4 w-4 text-green-600" /> WhatsApp
             </Button>
@@ -183,7 +234,13 @@ export default function ConsolidatedInvoicePage() {
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
+          )}
         </div>
+        {editing ? (
+          <div className="border-t border-orange-200 bg-orange-50 px-4 py-2 text-center text-sm text-orange-900 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-200">
+            Editing: change line amounts, fuel surcharge and GST on the invoice below. Totals update as you type.
+          </div>
+        ) : null}
         {cancelled ? (
           <div className="border-t border-red-200 bg-red-50 px-4 py-2 text-center text-sm text-red-800">
             This invoice was cancelled. Its shipments are free to bill on a new invoice.
@@ -191,7 +248,21 @@ export default function ConsolidatedInvoicePage() {
         ) : null}
       </div>
       <div className="flex justify-center p-3 sm:p-4 print:p-0">
-        <ConsolidatedInvoiceDocument office={office} settings={settings} detail={data} />
+        <ConsolidatedInvoiceDocument
+          office={office}
+          settings={settings}
+          detail={data}
+          editor={
+            editing && editCharges
+              ? {
+                  charges: editCharges,
+                  onChargesChange: setEditCharges,
+                  lineAmounts,
+                  onLineAmountChange: (id, value) => setLineAmounts((prev) => ({ ...prev, [id]: value })),
+                }
+              : undefined
+          }
+        />
       </div>
 
       <Dialog open={emailOpen} onOpenChange={setEmailOpen}>

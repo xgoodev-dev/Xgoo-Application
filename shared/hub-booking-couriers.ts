@@ -120,11 +120,59 @@ export type HubBookingPartnerTab<T> = HubBookingCourierDef & {
   partner: T | null;
 };
 
-export function buildHubBookingPartnerTabs<T extends { code?: string | null; name?: string | null }>(
+/** Tab keys for staff-added carriers / aggregators (e.g. Courier Wala) are `custom:<partnerId>`. */
+export const CUSTOM_CARRIER_TAB_PREFIX = "custom:";
+
+export function isCustomCarrierTabKey(key: string | null | undefined): boolean {
+  return (key || "").startsWith(CUSTOM_CARRIER_TAB_PREFIX);
+}
+
+type TabPartner = {
+  id?: string;
+  code?: string | null;
+  name?: string | null;
+  bookingMethod?: string | null;
+  isActive?: boolean | null;
+  portalUrl?: string | null;
+};
+
+/**
+ * A custom carrier is an active partner booked manually that is not one of the built-in couriers.
+ * Staff add these from New Booking ("Add carrier") and fill each booking in by hand.
+ */
+export function isCustomCarrierPartner(partner: TabPartner): boolean {
+  return (
+    Boolean(partner.id) &&
+    partner.isActive !== false &&
+    partner.bookingMethod === "manual" &&
+    !matchHubBookingCourier(partner)
+  );
+}
+
+export function buildHubBookingPartnerTabs<T extends TabPartner>(
   partners: T[],
 ): HubBookingPartnerTab<T>[] {
-  return HUB_BOOKING_COURIERS.map((row) => ({
+  const builtIn = HUB_BOOKING_COURIERS.map((row) => ({
     ...row,
     partner: partners.find((partner) => matchHubBookingCourier(partner)?.key === row.key) || null,
   }));
+  const custom: HubBookingPartnerTab<T>[] = partners
+    .filter(isCustomCarrierPartner)
+    .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+    .map((partner) => ({
+      key: `${CUSTOM_CARRIER_TAB_PREFIX}${partner.id}`,
+      name: (partner.name || "").trim() || "Carrier",
+      codes: [(partner.code || "").trim().toUpperCase() || "CUSTOM"],
+      nameMatches: [],
+      status: "live",
+      bookingMethod: "manual",
+      portalUrl: partner.portalUrl || null,
+      partner,
+    }));
+  // Live couriers first (built-in, then custom), coming-soon couriers last.
+  return [
+    ...builtIn.filter((row) => row.status === "live"),
+    ...custom,
+    ...builtIn.filter((row) => row.status !== "live"),
+  ];
 }

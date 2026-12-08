@@ -24,6 +24,14 @@ ALTER TABLE invoices ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT now()
 CREATE INDEX IF NOT EXISTS idx_invoices_office_type ON invoices (office_id, invoice_type);
 CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices (customer_id);
 
+-- Editable charges on consolidated invoices (fuel surcharge + GST, % or amount; shared/invoice-charges.ts).
+-- NULL modes read as the defaults: no fuel, GST taken from the shipment lines.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fuel_mode varchar(10);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fuel_value decimal(12, 2);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS fuel_amount decimal(12, 2) DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS gst_mode varchar(10);
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS gst_value decimal(12, 2);
+
 CREATE TABLE IF NOT EXISTS invoice_items (
   id varchar PRIMARY KEY DEFAULT gen_random_uuid(),
   invoice_id varchar NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
@@ -54,3 +62,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_invoice_items_active_shipment
 --   DROP COLUMN IF EXISTS branch_id, DROP COLUMN IF EXISTS customer_id, DROP COLUMN IF EXISTS bill_to,
 --   DROP COLUMN IF EXISTS period_start, DROP COLUMN IF EXISTS period_end, DROP COLUMN IF EXISTS status,
 --   DROP COLUMN IF EXISTS notes, DROP COLUMN IF EXISTS created_by_user_id, DROP COLUMN IF EXISTS updated_at;
+-- Supply type (regular / SEZ under LUT / SEZ with IGST) and LUT ARN for the SEZ declaration.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS supply_type varchar(20) DEFAULT 'regular';
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS lut_number varchar(60);

@@ -145,11 +145,26 @@ function setCached<T>(key: string, value: T, ttlMs = CACHE_TTL_MS): void {
   cache.set(key, { value, expiresAt: Date.now() + ttlMs });
 }
 
+/**
+ * Key for server-side Google calls (Geocoding, Places, Directions, Static Maps).
+ * Google rejects website-referrer-restricted keys for these, so a separate server key
+ * (GOOGLE_MAPS_SERVER_API_KEY, restricted by IP or API) wins over the browser key.
+ */
 export function getGoogleMapsApiKey(): string | null {
   const key =
+    process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim() ||
+    process.env.GOOGLE_MAPS_API_KEY?.trim() ||
+    process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ||
+    "";
+  return key || null;
+}
+
+/** Key embedded in pages a browser / WebView loads (Maps JavaScript API). */
+export function getGoogleMapsBrowserKey(): string | null {
+  const key =
+    process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ||
     process.env.GOOGLE_MAPS_API_KEY?.trim() ||
     process.env.GOOGLE_MAPS_SERVER_API_KEY?.trim() ||
-    process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ||
     "";
   return key || null;
 }

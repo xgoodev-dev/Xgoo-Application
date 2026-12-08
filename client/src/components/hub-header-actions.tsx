@@ -1,4 +1,5 @@
 import { Link, useLocation } from "wouter";
+import { clearHubStaffSession } from "@/lib/hub-staff-session";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, ChevronDown, ClipboardList, Inbox, LogOut, Moon, Settings, Sun } from "lucide-react";
 import type { BookingRequest } from "@shared/schema";
@@ -112,6 +113,7 @@ export function UserMenu() {
   const handleLogout = async () => {
     const loginPath = workspaceLoginPath(isCommandWorkspace ? "command" : "hub");
     clearCommandStore();
+    clearHubStaffSession();
     queryClient.clear();
     await logout();
     setLocation(loginPath);

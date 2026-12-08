@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ShipmentWhatsAppIndicator, useShipmentWhatsAppStatus } from "@/components/shipments/ShipmentWhatsAppPanel";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { addDays, format, subDays, startOfDay } from "date-fns";
@@ -125,6 +126,47 @@ function carrierTabLabel(key: string, shipment?: ShipmentWithRelations): string 
 function shipmentHasCourierAwb(shipment: ShipmentWithRelations): boolean {
   const awb = (shipment.externalAwb || shipment.awbNumber || "").trim();
   return Boolean(awb) && !/^ORD-/i.test(awb);
+}
+
+/** The courier's own waybill (Delhivery AWB, World First AWB, paper AWB). Null while pending. */
+function courierAwb(shipment: ShipmentWithRelations): string | null {
+  const awb = (shipment.externalAwb || shipment.awbNumber || "").trim();
+  return awb && !/^ORD-/i.test(awb) ? awb : null;
+}
+
+/** Hub's own AWB, shown only when it differs from the courier's waybill. */
+function hubAwb(shipment: ShipmentWithRelations): string | null {
+  const awb = (shipment.awbNumber || "").trim();
+  if (!awb || /^ORD-/i.test(awb) || awb === courierAwb(shipment)) return null;
+  return awb;
+}
+
+function CourierAwbText({ shipment }: { shipment: ShipmentWithRelations }) {
+  const awb = courierAwb(shipment);
+  if (awb) return <>{awb}</>;
+  const pending = /^ORD-/i.test((shipment.externalAwb || shipment.awbNumber || "").trim());
+  return <span className="text-muted-foreground">{pending ? "Awaiting AWB" : "—"}</span>;
+}
+
+/** International and medicine markers, so these bookings stand out in the list. */
+function ShipmentKindBadges({ shipment }: { shipment: ShipmentWithRelations }) {
+  const international = shipment.shipmentType === "international";
+  const medicine = shipment.contentCategory === "medicine";
+  if (!international && !medicine) return null;
+  return (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {international ? (
+        <span className="rounded bg-blue-50 px-1.5 py-px text-[10px] font-medium text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+          International
+        </span>
+      ) : null}
+      {medicine ? (
+        <span className="rounded bg-emerald-50 px-1.5 py-px text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+          Medicine
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 function shipmentSupportsPartnerLabels(shipment: ShipmentWithRelations): boolean {
@@ -441,6 +483,7 @@ export default function ShipmentsPage() {
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
   const pageShipments = filteredShipments.slice(pageStart, pageStart + PAGE_SIZE);
+  const whatsAppStatus = useShipmentWhatsAppStatus(pageShipments.map((s) => s.id));
   const pageEnd = Math.min(pageStart + pageShipments.length, filteredShipments.length);
 
   const amountTotals = useMemo(() => {
@@ -895,6 +938,7 @@ export default function ShipmentsPage() {
                           <Link href={`/shipments/${shipment.id}`} className="truncate font-mono hover:underline">
                             {shipment.bookingNumber}
                           </Link>
+                          <ShipmentWhatsAppIndicator entry={whatsAppStatus[shipment.id]} />
                         </span>
                       }
                       subtitle={
@@ -942,14 +986,18 @@ export default function ShipmentsPage() {
                       <MobileField label="To" full>
                         <ShipmentCustomerCell shipment={shipment} role="consignee" />
                       </MobileField>
-                      <MobileField label="AWB">
-                        <span className="font-mono text-xs">{shipment.externalAwb || shipment.awbNumber || "—"}</span>
+                      <MobileField label="Courier AWB">
+                        <span className="font-mono text-xs"><CourierAwbText shipment={shipment} /></span>
+                      </MobileField>
+                      <MobileField label="Hub AWB">
+                        <span className="font-mono text-xs">{hubAwb(shipment) || "—"}</span>
                       </MobileField>
                       <MobileField label="Order ID">
                         <span className="font-mono text-xs">{shipment.channelOrderId || shipment.xgooOrderId || "—"}</span>
                       </MobileField>
                       <MobileField label="Partner">
                         {shipment.courierPartner?.name || "—"}
+                        <ShipmentKindBadges shipment={shipment} />
                         <span className="block text-xs text-muted-foreground">
                           {shipmentSourceShortLabel(shipment.importSource)}
                         </span>
@@ -978,7 +1026,8 @@ export default function ShipmentsPage() {
                       </TableHead>
                       <TableHead className="w-[150px] bg-background">Booking #</TableHead>
                       <TableHead className="w-[120px] bg-background">Order ID</TableHead>
-                      <TableHead className="w-[130px] bg-background">AWB</TableHead>
+                      <TableHead className="w-[130px] bg-background">Courier AWB</TableHead>
+                      <TableHead className="w-[120px] bg-background">Hub AWB</TableHead>
                       <TableHead className="w-[170px] bg-background">From</TableHead>
                       <TableHead className="w-[170px] bg-background">To</TableHead>
                       <TableHead className="w-[140px] bg-background">Courier Partner</TableHead>
@@ -1021,6 +1070,7 @@ export default function ShipmentsPage() {
                             >
                               {shipment.bookingNumber}
                             </Link>
+                            <ShipmentWhatsAppIndicator entry={whatsAppStatus[shipment.id]} className="ml-1.5 align-middle" />
                             {isPartnerPulledSource(shipment.importSource) ? (
                               <Badge
                                 variant="outline"
@@ -1033,8 +1083,11 @@ export default function ShipmentsPage() {
                           <TableCell className="font-mono text-xs font-semibold">
                             {shipment.channelOrderId || shipment.xgooOrderId || "—"}
                           </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {shipment.externalAwb || shipment.awbNumber || "-"}
+                          <TableCell className="font-mono text-xs">
+                            <CourierAwbText shipment={shipment} />
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            {hubAwb(shipment) || "—"}
                           </TableCell>
                           <TableCell className="text-sm">
                             <ShipmentCustomerCell shipment={shipment} role="shipper" />
@@ -1042,7 +1095,10 @@ export default function ShipmentsPage() {
                           <TableCell className="text-sm">
                             <ShipmentCustomerCell shipment={shipment} role="consignee" />
                           </TableCell>
-                          <TableCell>{shipment.courierPartner?.name || "—"}</TableCell>
+                          <TableCell>
+                            {shipment.courierPartner?.name || "—"}
+                            <ShipmentKindBadges shipment={shipment} />
+                          </TableCell>
                           <TableCell>
                             <span className="text-sm">
                               {shipmentSourceShortLabel(shipment.importSource)}

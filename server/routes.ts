@@ -170,6 +170,7 @@ import { triggerCustomerNotification } from "./customer-notifications";
 import { notifyAwbCreated, notifyShipmentStatusUpdated } from "./pickup-service";
 import {
   getShipmentWhatsAppLog,
+  getShipmentWhatsAppStatusMap,
   notifyShipmentCreatedWhatsApp,
   registerShipmentWhatsAppHooks,
 } from "./shipment-whatsapp";
@@ -264,7 +265,9 @@ import {
 import { loginOrRegisterCustomerWithGoogle } from "./customer-google";
 import { assignPickupJob, ensurePickupTables } from "./pickup-dispatch";
 import { registerPickupRoutes } from "./pickup-routes";
+import { registerHubStaffRoutes } from "./hub-staff-routes";
 import { registerKioskRoutes } from "./kiosk-routes";
+import { registerLinkBookingRoutes, saveBookingIntake, withBookingIntake } from "./link-booking";
 import {
   appendCameraDraftPhoto,
   createCameraDraft,
@@ -485,6 +488,7 @@ const shipmentCreateSchema = z.object({
   ioss: z.string().optional().nullable(),
   eori: z.string().optional().nullable(),
   shipmentPurpose: z.string().optional().nullable(),
+  contentCategory: z.enum(["general", "document", "medicine"]).default("general"),
   serviceType: z.enum(["air", "surface"]),
   paymentMode: z.enum(["cash", "upi", "bank_transfer", "credit"]),
   baseAmount: z.string().optional(),
@@ -1882,6 +1886,21 @@ export async function registerRoutes(
       const password = validated.password?.trim() || "";
       const passwordHash = password ? await bcrypt.hash(password, 10) : undefined;
       let authUser = await storage.getUserByEmail(normalizedEmail);
+      if (authUser && !context.isSuperAdmin) {
+        // A store manager may only re-add people from their own store; never move
+        // (or reset the password of) another store's login or another organisation's.
+        const existingMember = await storage.getOfficeMemberByUserId(authUser.id);
+        const ownStore =
+          existingMember?.officeId === office.id &&
+          existingMember.branchId === context.branchId &&
+          existingMember.role === "staff";
+        const unattached = !existingMember && !(await storage.getOfficeByUserId(authUser.id));
+        if (!ownStore && !unattached) {
+          return res.status(409).json({
+            message: "This email already has an XGoo login. Ask XGoo Command to move it to your store.",
+          });
+        }
+      }
       let invitationSent = false;
       if (!authUser) {
         authUser = await storage.createUser({
@@ -4202,6 +4221,22 @@ export async function registerRoutes(
     }
   });
 
+  // WhatsApp status for a page of shipments (Shipments list icons). ?ids=a,b,c (max 200).
+  app.get("/api/shipment-whatsapp-status", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const ids = String(req.query.ids || "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .slice(0, 200);
+      res.json(await getShipmentWhatsAppStatusMap(scope.officeId, ids));
+    } catch (error) {
+      console.error("Error fetching shipment WhatsApp status:", error);
+      res.status(500).json({ message: "Failed to fetch WhatsApp status" });
+    }
+  });
+
   // The invoice PDF that the shipment-booked WhatsApp attaches (server-generated).
   app.get("/api/shipments/:id/invoice.pdf", isAuthenticated, async (req: any, res) => {
     try {
@@ -4232,11 +4267,15 @@ export async function registerRoutes(
       const dryRun = req.body?.dryRun === true;
       // Resend by default; pass {"force": false} to only fill in recipients never notified.
       const force = req.body?.force !== false;
+      const roles = Array.isArray(req.body?.roles)
+        ? (req.body.roles as unknown[]).filter((r): r is "sender" | "receiver" => r === "sender" || r === "receiver")
+        : undefined;
       const result = await notifyShipmentCreatedWhatsApp(shipment.id, {
-        trigger: dryRun ? "staff_test" : "staff_resend",
+        trigger: dryRun ? "staff_test" : "staff_send",
         force,
         dryRun,
         ignoreAge: true,
+        roles,
       });
       res.json(result);
     } catch (error) {
@@ -5899,7 +5938,7 @@ export async function registerRoutes(
         const partners = await storage.getPickupPartnersByOffice(officeId);
         const partnersById = new Map(partners.map((partner) => [partner.id, partner]));
         res.json(
-          requests.map((request) => {
+          (await withBookingIntake(requests)).map((request) => {
             const job = displayJobsByRequest.get(request.id);
             const partner = job?.partnerId ? partnersById.get(job.partnerId) : undefined;
             const quote =
@@ -5931,7 +5970,7 @@ export async function registerRoutes(
       } catch (pickupError) {
         console.error("Pickup job enrich failed:", pickupError);
         res.json(
-          requests.map((request) => {
+          (await withBookingIntake(requests)).map((request) => {
             const quote = quotesByRequest.get(request.id);
             return {
               ...request,
@@ -6359,6 +6398,7 @@ export async function registerRoutes(
         source,
         status: "pending",
       });
+      await saveBookingIntake(request, req.body, storeDrop ? "store_drop" : "doorstep_pickup");
 
       triggerBookingRequestWhatsApp(
         (office as { whatsappSettings?: unknown }).whatsappSettings,
@@ -6620,7 +6660,7 @@ export async function registerRoutes(
 
   const customerOtpSendSchema = z.object({
     phone: z.string().min(10, "Valid phone number required"),
-    purpose: z.enum(["login", "register"]),
+    purpose: z.enum(["login", "register", "auto"]).default("auto"),
   });
 
   const otpError = (res: Response, error: unknown) => {
@@ -6662,6 +6702,7 @@ export async function registerRoutes(
       res.json({
         success: true,
         phone: result.phone,
+        purpose: result.purpose,
         expiresInSec: result.expiresInSec,
         channel: result.channel,
         ...(result.debugOtp ? { debugOtp: result.debugOtp } : {}),
@@ -7301,6 +7342,7 @@ export async function registerRoutes(
         source,
         status: "pending",
       });
+      await saveBookingIntake(request, req.body, storeDrop ? "store_drop" : "doorstep_pickup");
       triggerCustomerNotification(
         req.customerUser.id,
         "Booking request received",
@@ -7328,6 +7370,7 @@ export async function registerRoutes(
 
       res.json({
         success: true,
+        id: request.id,
         requestNumber: request.requestNumber,
         message: "Your booking request has been submitted.",
         ...bookingWhatsAppExtras(
@@ -8275,7 +8318,9 @@ Important: Focus on extracting receiver details since the sender is the customer
   });
 
   registerPickupRoutes(app);
+  registerHubStaffRoutes(app);
   registerKioskRoutes(app);
+  registerLinkBookingRoutes(app, { isCustomerAuthenticated, customerOwnsBookingRequest });
 
   app.post("/api/public/contact", async (req, res) => {
     const contactInquirySchema = z.object({

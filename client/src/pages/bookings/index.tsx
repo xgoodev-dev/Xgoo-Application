@@ -65,6 +65,7 @@ import {
 } from "@/lib/booking-orders";
 import type { EnquiryWithQuote } from "@/lib/enquiry-quote";
 import type { CourierPartner } from "@shared/schema";
+import { describeCustomerWhereabouts } from "@shared/link-booking";
 
 const pickupJobLabels: Record<string, string> = {
   unassigned: "Needs partner",
@@ -652,6 +653,52 @@ export default function BookingsPage() {
                     </dl>
                   </section>
                 </div>
+
+                {selected.intake ? (
+                  <section className="space-y-3 border p-4" data-testid="booking-intake">
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Booking link</h3>
+                    <dl className="grid gap-2 sm:grid-cols-2">
+                      <DetailLine
+                        label="How"
+                        value={
+                          selected.intake.collectionMode === "store_drop"
+                            ? "In-store drop-in"
+                            : selected.intake.collectionMode === "doorstep_pickup"
+                              ? "Doorstep pickup"
+                              : null
+                        }
+                      />
+                      <DetailLine
+                        label="Customer was"
+                        value={describeCustomerWhereabouts(selected.intake)}
+                      />
+                      {selected.intake.senderType === "business" ? (
+                        <>
+                          <DetailLine label="Business" value={selected.intake.companyName} />
+                          <DetailLine label="GSTIN" value={selected.intake.gstNumber} />
+                        </>
+                      ) : null}
+                      {selected.intake.customerLocationLabel ? (
+                        <div className="sm:col-span-2">
+                          <DetailLine label="Near" value={selected.intake.customerLocationLabel} />
+                        </div>
+                      ) : null}
+                    </dl>
+                    {selected.intake.customerLat !== null && selected.intake.customerLng !== null ? (
+                      <a
+                        href={`https://www.google.com/maps?q=${selected.intake.customerLat},${selected.intake.customerLng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+                        data-testid="link-customer-location"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        Customer location on Google Maps
+                        {selected.intake.customerAccuracyM ? ` (±${selected.intake.customerAccuracyM} m)` : ""}
+                      </a>
+                    ) : null}
+                  </section>
+                ) : null}
 
                 <section className="space-y-3 border p-4">
                   <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Package</h3>

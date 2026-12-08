@@ -19,6 +19,9 @@ import { HubHeaderSearch } from "@/components/hub-header-search";
 import { StoreLocationChip } from "@/components/store-location-chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useStaffAccess } from "@/hooks/use-staff-access";
+import { useHubStaff } from "@/hooks/use-hub-staff";
+import { StaffPinGate } from "@/components/staff/StaffPinGate";
+import { ActiveStaffChip, StaffPageGuard } from "@/components/staff/ActiveStaff";
 
 import LandingPage from "@/pages/landing";
 import AboutPage from "@/pages/about";
@@ -119,6 +122,16 @@ function CommandOnlyRedirect() {
 
 function AuthenticatedApp() {
   const { isLoading } = useStaffAccess();
+  const hubStaff = useHubStaff();
+  // The Hub shell scrolls inside <main>; stop the page itself from showing a second scrollbar.
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = previous;
+    };
+  }, []);
   const sidebarStyle = {
     "--sidebar-width": "16rem",
     "--sidebar-width-icon": "3.5rem",
@@ -129,11 +142,13 @@ function AuthenticatedApp() {
     "--shadow-md": "0 1px 2px rgba(15,23,42,0.05), 0 12px 28px rgba(15,23,42,0.08)",
   };
 
-  if (isLoading) return <LoadingScreen />;
+  if (isLoading || hubStaff.isLoading) return <LoadingScreen />;
+  // Store uses staff profiles: pick yours and enter your PIN before anything else loads.
+  if (hubStaff.needsPin && hubStaff.info) return <StaffPinGate key={hubStaff.info.storeId || "own"} info={hubStaff.info} />;
 
   return (
-    <SidebarProvider style={sidebarStyle as React.CSSProperties}>
-      <div className="flex h-screen w-full bg-[#F6F7F9] dark:bg-background">
+    <SidebarProvider style={sidebarStyle as React.CSSProperties} className="h-svh overflow-hidden">
+      <div className="flex h-full w-full bg-[#F6F7F9] dark:bg-background">
         <AppSidebar />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-border/70 bg-card px-3 py-2 sm:h-16 sm:flex-nowrap sm:gap-3 sm:py-0 lg:px-5">
@@ -146,6 +161,7 @@ function AuthenticatedApp() {
             </div>
             <div className="flex shrink-0 items-center gap-1 sm:ml-auto sm:gap-2">
               <StoreLocationChip className="hidden sm:inline-flex" />
+              <ActiveStaffChip />
               <NotificationsMenu />
               <span className="mx-1 hidden h-7 w-px bg-border sm:block" aria-hidden />
               <UserMenu />
@@ -154,6 +170,7 @@ function AuthenticatedApp() {
           </header>
           <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4 sm:py-5 lg:px-6 lg:py-6">
             <CommandOnlyRedirect />
+            <StaffPageGuard>
             <Switch>
               <Route path="/dashboard" component={DashboardPage} />
               <Route path="/bookings/new" component={NewBookingPage} />
@@ -188,6 +205,7 @@ function AuthenticatedApp() {
               <Route path="/settings" component={SettingsPage} />
               <Route component={NotFound} />
             </Switch>
+            </StaffPageGuard>
           </main>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { storage } from "./storage";
+import { applyHubStaffContext } from "./hub-staff";
 
 const JWT_SECRET = process.env.SESSION_SECRET || "xgoo-session-secret-key-32chars-minimum-fallback";
 export const superAdminEmail = (
@@ -112,6 +113,8 @@ export async function isAuthenticated(req: Request, res: Response, next: NextFun
         full_name: payload.name || email.split("@")[0],
       },
     };
+    // Staff profile + PIN step, per-profile permissions and the activity log.
+    if (!(await applyHubStaffContext(req, res))) return;
     next();
   } catch (err) {
     return res.status(401).json({ message: "Authentication failed" });
