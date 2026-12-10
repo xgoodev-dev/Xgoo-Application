@@ -1,6 +1,8 @@
 import { EmptyState, PageHeader, PageShell, StatTile } from "@/components/layout/hub-page";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useStaffAccess } from "@/hooks/use-staff-access";
+import type { Branch } from "@shared/schema";
 import { useLocation, useSearch } from "wouter";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -29,6 +31,8 @@ import {
   UserRound,
   X,
   XCircle,
+  Store,
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -86,7 +90,7 @@ import type { BookingRequest, PickupPartner, Quotation } from "@shared/schema";
 
 type EnquiryRow = EnquiryWithQuote;
 
-type EnquiryChannel = "go" | "website" | "walkin" | "call" | "whatsapp" | "pro" | "other";
+type EnquiryChannel = "go" | "website" | "walkin" | "call" | "whatsapp" | "pro" | "meta" | "other";
 
 type EnquiryStatus = "pending" | "reviewed" | "approved" | "rejected" | "converted";
 
@@ -167,6 +171,7 @@ const sourceLabels: Record<string, string> = {
   api: "API",
   legacy: "Legacy",
   b2b_daily: "XGoo Pro",
+  meta_ads: "Meta Ads",
 };
 
 const channelLabels: Record<EnquiryChannel, string> = {
@@ -176,6 +181,7 @@ const channelLabels: Record<EnquiryChannel, string> = {
   call: "Call",
   whatsapp: "WhatsApp",
   pro: "XGoo Pro",
+  meta: "Meta Ads",
   other: "Other",
 };
 
@@ -199,6 +205,8 @@ function enquiryChannel(request: BookingRequest): EnquiryChannel {
       return "whatsapp";
     case "b2b_daily":
       return "pro";
+    case "meta_ads":
+      return "meta";
     case "legacy":
       return request.customerUserId ? "go" : "other";
     case "partner_api":
@@ -261,6 +269,7 @@ function ChannelBadge({ request }: { request: BookingRequest }) {
       className={cn(
         "inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium text-foreground/80",
         request.source === "b2b_daily" && "border-primary/40 bg-primary/5 text-primary",
+        request.source === "meta_ads" && "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300",
       )}
     >
       {enquirySourceLabel(request)}
@@ -277,6 +286,8 @@ export default function EnquiriesPage() {
   );
   const [statusFilter, setStatusFilter] = useState<EnquiryStatus | "all">("all");
   const [channelFilter, setChannelFilter] = useState<EnquiryChannel | "all">("all");
+  const [hubFilter, setHubFilter] = useState<string>("all");
+  const { isCommandWorkspace } = useStaffAccess();
   const [dateFilter, setDateFilter] = useState<DateFilterValue>(() => defaultDateFilter());
   const [selectedRequest, setSelectedRequest] = useState<EnquiryRow | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -297,6 +308,11 @@ export default function EnquiriesPage() {
   const { data: quotations = [] } = useQuery<Quotation[]>({
     queryKey: ["/api/quotations"],
   });
+  const { data: hubs = [] } = useQuery<Branch[]>({
+    queryKey: ["/api/branches"],
+    enabled: isCommandWorkspace,
+  });
+  const hubNames = useMemo(() => new Map(hubs.map((hub) => [hub.id, hub.name])), [hubs]);
 
   const { data: bookingRequests, isLoading, isFetching, refetch } = useQuery<EnquiryRow[]>({
     queryKey: ["/api/booking-requests"],
@@ -440,6 +456,52 @@ export default function EnquiriesPage() {
       toast({ title: "Could not delete enquiries", description: error.message, variant: "destructive" }),
   });
 
+  const moveHubMutation = useMutation({
+    mutationFn: async ({ ids, branchId }: { ids: string[]; branchId: string | null }) => {
+      const res = await apiRequest("POST", "/api/booking-requests/assign-hub", { ids, branchId });
+      return { ...((await res.json()) as { updated: number }), branchId };
+    },
+    onSuccess: ({ updated, branchId }) => {
+      invalidate();
+      setSelectedIds(new Set());
+      toast({
+        title: `Moved ${updated} enquir${updated === 1 ? "y" : "ies"}`,
+        description: branchId ? `Now with ${hubNames.get(branchId) || "the Hub"}.` : "Now visible in XGoo Command only.",
+      });
+    },
+    onError: (error: Error) =>
+      toast({ title: "Could not move enquiries", description: error.message, variant: "destructive" }),
+  });
+
+  const syncMetaMutation = useMutation({
+    mutationFn: async () => {
+      // Lead sheet first (the team's tracker), then Meta directly if a Page is connected.
+      const [sheet, meta] = await Promise.allSettled([
+        apiRequest("POST", "/api/meta/leads/sheet/sync", {}).then((r) => r.json() as Promise<{ created: number; summary: string }>),
+        apiRequest("POST", "/api/meta/leads/sync", { sinceDays: 30 }).then((r) => r.json() as Promise<{ created: number; summary: string }>),
+      ]);
+      const ok = [sheet, meta].filter((r): r is PromiseFulfilledResult<{ created: number; summary: string }> => r.status === "fulfilled");
+      if (!ok.length) throw (sheet as PromiseRejectedResult).reason as Error;
+      return {
+        created: ok.reduce((n, r) => n + (r.value.created || 0), 0),
+        summary: [
+          sheet.status === "fulfilled" ? `Sheet: ${sheet.value.summary}` : null,
+          meta.status === "fulfilled" ? `Meta: ${meta.value.summary}` : null,
+        ].filter(Boolean).join(" · "),
+      };
+    },
+    onSuccess: (result) => {
+      invalidate();
+      toast({ title: result.created ? "Meta leads imported" : "No new Meta leads", description: result.summary });
+    },
+    onError: (error: Error) =>
+      toast({
+        title: "Meta lead sync failed",
+        description: `${error.message} Set it up in Settings → Meta Leads.`.replace(/^\d+:\s*/, ""),
+        variant: "destructive",
+      }),
+  });
+
   const handleViewDetails = (request: EnquiryRow) => {
     setSelectedRequest(request);
     setIsDialogOpen(true);
@@ -473,9 +535,13 @@ export default function EnquiriesPage() {
         request.senderPhone.includes(search.trim()) ||
         request.receiverPhone.includes(search.trim());
       const matchesChannel = channelFilter === "all" || enquiryChannel(request) === channelFilter;
-      return matchesSearch && matchesChannel && matchesDateFilter(dateFilter, request.createdAt);
+      const matchesHub =
+        !isCommandWorkspace ||
+        hubFilter === "all" ||
+        (hubFilter === "none" ? !request.branchId : request.branchId === hubFilter);
+      return matchesSearch && matchesChannel && matchesHub && matchesDateFilter(dateFilter, request.createdAt);
     });
-  }, [enquiryRows, search, channelFilter, dateFilter]);
+  }, [enquiryRows, search, channelFilter, hubFilter, isCommandWorkspace, dateFilter]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -492,12 +558,17 @@ export default function EnquiriesPage() {
   );
 
   const hasFilters =
-    search !== "" || statusFilter !== "all" || channelFilter !== "all" || dateFilter.preset !== "all";
+    search !== "" ||
+    statusFilter !== "all" ||
+    channelFilter !== "all" ||
+    (isCommandWorkspace && hubFilter !== "all") ||
+    dateFilter.preset !== "all";
 
   const clearFilters = () => {
     setSearch("");
     setStatusFilter("all");
     setChannelFilter("all");
+    setHubFilter("all");
     setDateFilter(defaultDateFilter());
   };
 
@@ -524,7 +595,8 @@ export default function EnquiriesPage() {
       return next;
     });
 
-  const bulkBusy = bulkStatusMutation.isPending || bulkAssignMutation.isPending || deleteMutation.isPending;
+  const bulkBusy =
+    bulkStatusMutation.isPending || bulkAssignMutation.isPending || moveHubMutation.isPending || deleteMutation.isPending;
   const bulkAssignableIds = selectedRows.filter(canAssign).map((row) => row.id);
   // Partners usable for every selected enquiry (store-matched).
   const bulkPartners = pickupPartners.filter(
@@ -537,9 +609,26 @@ export default function EnquiriesPage() {
     <PageShell>
       <PageHeader
         title="Enquiries"
-        description="Every new enquiry from XGoo Go, the website, walk-in, call, WhatsApp, and XGoo Pro. Open one to see the full details and assign a pickup partner."
+        description={
+          isCommandWorkspace
+            ? "Every enquiry across all XGoo Hubs, including leads from Meta ads. Move leads to the Hub that should handle them."
+            : "Every new enquiry from XGoo Go, the website, walk-in, call, WhatsApp, Meta ads and XGoo Pro. Open one to see the full details and assign a pickup partner."
+        }
         titleTestId="text-page-title"
         actions={
+          <div className="flex flex-wrap gap-2">
+          {isCommandWorkspace ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => syncMetaMutation.mutate()}
+              disabled={syncMetaMutation.isPending}
+              data-testid="button-sync-meta-leads"
+            >
+              {syncMetaMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Megaphone className="mr-2 h-4 w-4" />}
+              Sync leads
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -550,6 +639,7 @@ export default function EnquiriesPage() {
             {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
             Refresh
           </Button>
+          </div>
         }
       />
 
@@ -620,8 +710,25 @@ export default function EnquiriesPage() {
                 <SelectItem value="call">Call</SelectItem>
                 <SelectItem value="whatsapp">WhatsApp</SelectItem>
                 <SelectItem value="pro">XGoo Pro</SelectItem>
+                <SelectItem value="meta">Meta Ads</SelectItem>
               </SelectContent>
             </Select>
+            {isCommandWorkspace ? (
+              <Select value={hubFilter} onValueChange={setHubFilter}>
+                <SelectTrigger className="w-full sm:w-[170px]" data-testid="select-hub-filter">
+                  <SelectValue placeholder="Hub" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Hubs</SelectItem>
+                  <SelectItem value="none">Not assigned to a Hub</SelectItem>
+                  {hubs.map((hub) => (
+                    <SelectItem key={hub.id} value={hub.id}>
+                      {hub.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
             {hasFilters ? (
               <Button
                 type="button"
@@ -721,6 +828,33 @@ export default function EnquiriesPage() {
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
+            {isCommandWorkspace ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" className="bg-card" disabled={bulkBusy} data-testid="button-bulk-move-hub">
+                    {moveHubMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Store className="mr-1.5 h-4 w-4" />}
+                    Move to Hub
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+                  <DropdownMenuLabel>Send {selectedIds.size} enquir{selectedIds.size === 1 ? "y" : "ies"} to</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {hubs.filter((hub) => hub.isActive !== false).map((hub) => (
+                    <DropdownMenuItem
+                      key={hub.id}
+                      onClick={() => moveHubMutation.mutate({ ids: Array.from(selectedIds), branchId: hub.id })}
+                    >
+                      {hub.name}
+                      {hub.city ? <span className="ml-auto pl-3 text-xs text-muted-foreground">{hub.city}</span> : null}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => moveHubMutation.mutate({ ids: Array.from(selectedIds), branchId: null })}>
+                    XGoo Command only (no Hub)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
             <Button
               size="sm"
               variant="destructive"
@@ -794,7 +928,10 @@ export default function EnquiriesPage() {
                               {request.xgooOrderId || request.requestNumber}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {enquirySourceLabel(request)} · {received.secondary || received.primary}
+                              {enquirySourceLabel(request)}
+                              {isCommandWorkspace ? ` · ${request.branchId ? hubNames.get(request.branchId) || "Hub" : "No Hub yet"}` : ""}
+                              {" · "}
+                              {received.secondary || received.primary}
                             </p>
                           </div>
                           <StatusBadge status={request.status} />
@@ -900,6 +1037,16 @@ export default function EnquiriesPage() {
                           </TableCell>
                           <TableCell>
                             <ChannelBadge request={request} />
+                            {isCommandWorkspace ? (
+                              <div
+                                className={cn(
+                                  "mt-1 truncate text-xs",
+                                  request.branchId ? "text-muted-foreground" : "font-medium text-amber-600 dark:text-amber-400",
+                                )}
+                              >
+                                {request.branchId ? hubNames.get(request.branchId) || "Hub" : "No Hub yet"}
+                              </div>
+                            ) : null}
                           </TableCell>
                           <TableCell className="hidden xl:table-cell">
                             <div className="text-sm capitalize">{request.serviceType || "surface"}</div>

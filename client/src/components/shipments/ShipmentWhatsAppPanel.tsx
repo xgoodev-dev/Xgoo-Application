@@ -14,7 +14,7 @@ type Role = "sender" | "receiver";
 type LogRow = {
   recipientRole: Role;
   phone: string | null;
-  status: "pending" | "sent" | "dry_run" | "skipped" | "failed";
+  status: "pending" | "sent" | "delivered" | "read" | "dry_run" | "skipped" | "failed";
   trigger: string | null;
   templateName: string | null;
   error: string | null;
@@ -29,7 +29,9 @@ type SendResult = {
 };
 
 export const WHATSAPP_STATUS_LABELS: Record<string, string> = {
-  sent: "Sent",
+  sent: "Sent (not yet delivered)",
+  delivered: "Delivered",
+  read: "Read",
   failed: "Failed",
   skipped: "Not sent",
   dry_run: "Test only",
@@ -37,7 +39,8 @@ export const WHATSAPP_STATUS_LABELS: Record<string, string> = {
 };
 
 export function whatsAppStatusTone(status?: string): "ok" | "bad" | "warn" | "none" {
-  if (status === "sent") return "ok";
+  if (status === "delivered" || status === "read") return "ok";
+  if (status === "sent") return "warn";
   if (status === "failed") return "bad";
   if (status === "skipped" || status === "dry_run" || status === "pending") return "warn";
   return "none";
@@ -87,8 +90,16 @@ export function ShipmentWhatsAppPanel({ shipment }: { shipment: ShipmentWithRela
     queryKey: logKey,
     queryFn: async () => (await apiRequest("GET", `/api/shipments/${shipment.id}/whatsapp-notifications`)).json(),
     // A row in "pending" is being sent right now — refresh until it settles.
+    // Refresh while a message is being sent, or was sent in the last 10 minutes and WhatsApp
+    // hasn't confirmed delivery yet (delivered / read / failed arrive via Meta's webhook).
     refetchInterval: (query) =>
-      (query.state.data as LogRow[] | undefined)?.some((r) => r.status === "pending") ? 3000 : false,
+      (query.state.data as LogRow[] | undefined)?.some(
+        (r) =>
+          r.status === "pending" ||
+          (r.status === "sent" && r.updatedAt && Date.now() - new Date(r.updatedAt).getTime() < 10 * 60_000),
+      )
+        ? 4000
+        : false,
   });
 
   const send = useMutation({
@@ -98,7 +109,7 @@ export function ShipmentWhatsAppPanel({ shipment }: { shipment: ShipmentWithRela
       const r = result.recipients.find((x) => x.role === role);
       const who = role === "sender" ? "sender" : "receiver";
       if (r?.status === "sent") {
-        toast({ title: `WhatsApp sent to ${who}` });
+        toast({ title: `WhatsApp sent to ${who}`, description: "Waiting for WhatsApp to confirm delivery." });
       } else if (r?.status === "dry_run") {
         toast({ title: "Not sent — test mode", description: r.detail || result.reason });
       } else {
@@ -151,7 +162,7 @@ export function ShipmentWhatsAppPanel({ shipment }: { shipment: ShipmentWithRela
         {rows.map(({ role, label, name, phone, what, action }) => {
           const row = log.find((r) => r.recipientRole === role);
           const busy = send.isPending && send.variables === role;
-          const alreadySent = row?.status === "sent";
+          const alreadySent = row?.status === "sent" || row?.status === "delivered" || row?.status === "read";
           return (
             <div
               key={role}
@@ -175,7 +186,7 @@ export function ShipmentWhatsAppPanel({ shipment }: { shipment: ShipmentWithRela
                     {row.templateName ? ` · ${row.templateName}` : ""}
                   </p>
                 ) : null}
-                {row?.error && row.status !== "sent" ? (
+                {row?.error && !alreadySent ? (
                   <p className="text-xs text-destructive">{row.error}</p>
                 ) : null}
               </div>
@@ -244,7 +255,7 @@ export function ShipmentWhatsAppIndicator({
       ),
       text: `${role === "sender" ? "Sender (invoice)" : "Receiver"}: ${
         e ? WHATSAPP_STATUS_LABELS[e.status] || e.status : "not sent yet"
-      }${e?.error && e.status !== "sent" ? ` — ${e.error}` : ""}`,
+      }${e?.error && whatsAppStatusTone(e.status) !== "ok" && e.status !== "sent" ? ` — ${e.error}` : ""}`,
     };
   };
   const s = part("sender", "S");

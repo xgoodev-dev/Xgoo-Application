@@ -253,6 +253,54 @@ export async function getShipmentWhatsAppStatusMap(
   return map;
 }
 
+/**
+ * Meta webhook delivery updates (sent → delivered → read, or failed) for a message we sent.
+ * The API call only says Meta accepted the message; this records what actually happened.
+ * Never moves backwards (webhooks can arrive out of order); "failed" always wins.
+ */
+export async function applyShipmentWhatsAppDeliveryStatus(input: {
+  messageId: string;
+  status: string;
+  errorCode?: number;
+  errorTitle?: string;
+  errorMessage?: string;
+}): Promise<void> {
+  const status = input.status.toLowerCase();
+  if (!["sent", "delivered", "read", "failed"].includes(status)) return;
+  await ensureShipmentWhatsappTable();
+  const error =
+    status === "failed"
+      ? `${friendlyMetaDeliveryError(input.errorCode, input.errorMessage || input.errorTitle)}${input.errorCode ? ` (#${input.errorCode})` : ""}`
+      : null;
+  await db.execute(sql`
+    UPDATE shipment_whatsapp_notifications
+    SET status = ${status},
+        error = ${error},
+        updated_at = now()
+    WHERE message_id = ${input.messageId}
+      AND status <> 'failed'
+      AND (CASE status WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END)
+          < (CASE ${status} WHEN 'failed' THEN 9 WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 ELSE 1 END)
+  `);
+}
+
+function friendlyMetaDeliveryError(code?: number, message?: string): string {
+  switch (code) {
+    case 131047:
+      return "Not delivered: the customer hasn't messaged us in 24 hours, so WhatsApp only allows an approved template";
+    case 131026:
+      return "Not delivered: this number is not on WhatsApp or can't receive messages";
+    case 131049:
+      return "Not delivered: WhatsApp limited marketing messages to this user";
+    case 131050:
+      return "Not delivered: the customer stopped marketing messages from us";
+    case 130472:
+      return "Not delivered: the number is part of a WhatsApp experiment";
+    default:
+      return `Not delivered: ${message || "WhatsApp reported a failure"}`;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Message content
 // ---------------------------------------------------------------------------
@@ -532,6 +580,22 @@ export async function notifyShipmentCreatedWhatsApp(
           templateName: templateName || null,
           error: outcome.detail,
         });
+        continue;
+      }
+
+      // Meta accepts plain text (returns a message ID) but only delivers it inside a 24-hour
+      // window after the customer last messaged us — otherwise it is dropped later (#131047)
+      // and the row would wrongly read "Sent". Business-initiated messages need a template.
+      if (!templateName && process.env.WHATSAPP_ALLOW_TEXT_FALLBACK !== "1") {
+        const ruleLabel = incoming
+          ? "Parcel on its way (receiver)"
+          : wantsInvoice
+            ? "Shipment Booked + invoice (sender)"
+            : "Shipment Booked — no invoice";
+        outcome.status = "failed";
+        outcome.detail = `No approved WhatsApp template set for "${ruleLabel}" — choose one in Settings → WhatsApp, then press Send.`;
+        await finishSlot(shipment.id, party.role, { status: "failed", templateName: null, error: outcome.detail });
+        console.warn(`[WhatsApp shipment_booked] ${shipment.bookingNumber} → ${party.role}: ${outcome.detail}`);
         continue;
       }
 

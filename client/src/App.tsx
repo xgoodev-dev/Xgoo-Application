@@ -120,6 +120,13 @@ function CommandOnlyRedirect() {
   return null;
 }
 
+/** Last expand/collapse choice, saved by the sidebar in the `sidebar_state` cookie. */
+function readSidebarOpen() {
+  if (typeof document === "undefined") return true;
+  const match = document.cookie.match(/(?:^|;\s*)sidebar_state=(true|false)/);
+  return match ? match[1] === "true" : true;
+}
+
 function AuthenticatedApp() {
   const { isLoading } = useStaffAccess();
   const hubStaff = useHubStaff();
@@ -147,7 +154,11 @@ function AuthenticatedApp() {
   if (hubStaff.needsPin && hubStaff.info) return <StaffPinGate key={hubStaff.info.storeId || "own"} info={hubStaff.info} />;
 
   return (
-    <SidebarProvider style={sidebarStyle as React.CSSProperties} className="h-svh overflow-hidden">
+    <SidebarProvider
+      defaultOpen={readSidebarOpen()}
+      style={sidebarStyle as React.CSSProperties}
+      className="h-svh overflow-hidden"
+    >
       <div className="flex h-full w-full bg-[#F6F7F9] dark:bg-background">
         <AppSidebar />
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

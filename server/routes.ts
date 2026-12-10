@@ -12,7 +12,7 @@ import { randomUUID } from "crypto";
 import { db, verifyDatabaseConnection, databaseHost } from "./db";
 import { isOpenAiConfigured, resolveOpenAiApiKey } from "./openai-config";
 import { shipments, offices, bookingRequests, type BookingRequest, type ShipmentWithRelations } from "@shared/schema";
-import { sql, eq, desc } from "drizzle-orm";
+import { sql, eq, desc, and, inArray } from "drizzle-orm";
 import { mergeHsnItems, searchHsnCatalog, type HsnCatalogItem } from "@shared/hsn-catalog";
 import { searchWorldFirstItems } from "@shared/world-first-hsn";
 import OpenAI from "openai";
@@ -93,6 +93,16 @@ import {
   checkWorldFirstDestination,
 } from "./integrations/world-first";
 import { erpCourierPublicStatus } from "./integrations/erp-courier-portal";
+import {
+  connectMetaLeadsPage,
+  disconnectMetaLeads,
+  getMetaLeadsSettingsView,
+  handleMetaLeadsWebhookGet,
+  handleMetaLeadsWebhookPost,
+  syncMetaLeads,
+  updateMetaLeadsPreferences,
+} from "./integrations/meta-leads";
+import { saveLeadSheetSettings, startLeadSheetPoller, syncLeadSheet } from "./integrations/lead-sheet";
 import {
   fetchWorldFirstAwbDocument,
   fetchWorldFirstAwbDocuments,
@@ -2001,6 +2011,119 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error removing staff member:", error);
       res.status(500).json({ message: "Failed to remove staff member" });
+    }
+  });
+
+  // Meta Lead Ads → enquiries (XGoo Command)
+  app.get("/api/meta/leads/webhook", (req, res) => {
+    void handleMetaLeadsWebhookGet(req, res);
+  });
+
+  app.post("/api/meta/leads/webhook", (req, res) => {
+    void handleMetaLeadsWebhookPost(req, res);
+  });
+
+  app.get("/api/meta/leads/settings", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      res.json(await getMetaLeadsSettingsView(office.id));
+    } catch (error) {
+      console.error("Meta leads settings error:", error);
+      res.status(500).json({ message: "Failed to load Meta lead settings" });
+    }
+  });
+
+  app.post("/api/meta/leads/connect", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      const body = z.object({
+        pageId: z.string().trim().max(64).optional(),
+        pageAccessToken: z.string().trim().max(1000).optional(),
+        defaultBranchId: z.string().trim().max(80).nullable().optional(),
+      }).parse(req.body || {});
+      res.json(await connectMetaLeadsPage(office.id, body));
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not connect the Page" });
+    }
+  });
+
+  app.patch("/api/meta/leads/settings", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      const body = z.object({
+        enabled: z.boolean().optional(),
+        defaultBranchId: z.string().trim().max(80).nullable().optional(),
+        regenerateVerifyToken: z.boolean().optional(),
+      }).parse(req.body || {});
+      if (body.defaultBranchId) {
+        const branch = await storage.getBranch(body.defaultBranchId);
+        if (!branch || branch.officeId !== office.id) {
+          return res.status(400).json({ message: "Pick one of your XGoo Hubs" });
+        }
+      }
+      res.json(await updateMetaLeadsPreferences(office.id, body));
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not save" });
+    }
+  });
+
+  app.post("/api/meta/leads/disconnect", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      res.json(await disconnectMetaLeads(office.id));
+    } catch (error) {
+      res.status(500).json({ message: (error as Error).message || "Could not disconnect" });
+    }
+  });
+
+  startLeadSheetPoller();
+
+  app.patch("/api/meta/leads/sheet", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      const body = z.object({
+        sheetUrl: z.string().trim().max(500).nullable().optional(),
+        sheetEnabled: z.boolean().optional(),
+      }).parse(req.body || {});
+      await saveLeadSheetSettings(office.id, body);
+      let sync: Awaited<ReturnType<typeof syncLeadSheet>> | null = null;
+      let syncError: string | null = null;
+      if (body.sheetEnabled !== false && body.sheetUrl) {
+        try {
+          sync = await syncLeadSheet(office.id);
+        } catch (error) {
+          syncError = (error as Error).message;
+        }
+      }
+      res.json({ settings: await getMetaLeadsSettingsView(office.id), sync, syncError });
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not save the lead sheet" });
+    }
+  });
+
+  app.post("/api/meta/leads/sheet/sync", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      res.json(await syncLeadSheet(office.id));
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Lead sheet sync failed" });
+    }
+  });
+
+  app.post("/api/meta/leads/sync", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      const sinceDays = Number((req.body as { sinceDays?: number })?.sinceDays) || 30;
+      res.json(await syncMetaLeads(office.id, { sinceDays }));
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Meta lead sync failed" });
     }
   });
 
@@ -6065,6 +6188,32 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Delete booking request error:", error);
       res.status(500).json({ message: "Failed to delete booking" });
+    }
+  });
+
+  // XGoo Command: move enquiries to an XGoo Hub (or back to Command only).
+  app.post("/api/booking-requests/assign-hub", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await requireSuperAdmin(req, res);
+      if (!office) return;
+      const body = z.object({
+        ids: z.array(z.string().min(1)).min(1).max(500),
+        branchId: z.string().trim().max(80).nullable(),
+      }).parse(req.body || {});
+      if (body.branchId) {
+        const branch = await storage.getBranch(body.branchId);
+        if (!branch || branch.officeId !== office.id) {
+          return res.status(400).json({ message: "Pick one of your XGoo Hubs" });
+        }
+      }
+      const updated = await db
+        .update(bookingRequests)
+        .set({ branchId: body.branchId })
+        .where(and(eq(bookingRequests.officeId, office.id), inArray(bookingRequests.id, body.ids)))
+        .returning({ id: bookingRequests.id });
+      res.json({ updated: updated.length });
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not move enquiries" });
     }
   });
 

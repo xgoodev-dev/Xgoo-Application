@@ -21,6 +21,8 @@ import {
   Gift,
   Store,
   Bot,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import xgooLogo from "@assets/XGoo-Logo-Build_20251130_080529_0001_1770959369961.png";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
@@ -29,6 +31,7 @@ import { useHubStaff } from "@/hooks/use-hub-staff";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -155,7 +158,8 @@ const commandOpsItems: NavDef[] = [
 export function AppSidebar() {
   const [location] = useLocation();
   const [portalCopied, setPortalCopied] = useState(false);
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, state, toggleSidebar } = useSidebar();
+  const collapsed = state === "collapsed";
 
   // Close the slide-over menu after navigating on phones / small tablets.
   useEffect(() => {
@@ -221,17 +225,21 @@ export function AppSidebar() {
       collapsible="icon"
       className="border-r border-border/70 [&_[data-sidebar=sidebar]]:bg-card"
     >
-      <SidebarHeader className="border-b border-border/60 px-3 py-4">
+      <SidebarHeader className="border-b border-border/60 px-3 py-4 group-data-[collapsible=icon]:px-1.5">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
               asChild
               tooltip={isCommandWorkspace ? XGOO_MODULES.command.name : XGOO_MODULES.hub.name}
-              className="h-12 rounded-lg hover:bg-transparent"
+              className="h-12 rounded-lg hover:bg-transparent group-data-[collapsible=icon]:!size-11 group-data-[collapsible=icon]:!p-0"
             >
               <Link href="/" data-testid="link-home">
-                <img src={xgooLogo} alt="XGoo" className="size-10 shrink-0 object-contain" />
+                <img
+                  src={xgooLogo}
+                  alt="XGoo"
+                  className="size-10 shrink-0 object-contain group-data-[collapsible=icon]:size-11"
+                />
                 <div className="grid flex-1 text-left leading-tight">
                   <span className="truncate text-lg font-bold text-foreground">
                     {isCommandWorkspace ? XGOO_MODULES.command.name : XGOO_MODULES.hub.name}
@@ -355,6 +363,30 @@ export function AppSidebar() {
         </SidebarGroup>
 
       </SidebarContent>
+
+      {!isMobile ? (
+        <SidebarFooter className="border-t border-border/60 px-1.5 py-2">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={toggleSidebar}
+                tooltip={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-expanded={!collapsed}
+                data-testid="button-sidebar-collapse"
+                className="h-10 gap-3.5 rounded-lg px-3.5 text-sm font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground [&>svg]:size-5"
+              >
+                {collapsed ? (
+                  <PanelLeftOpen className="size-5 shrink-0" strokeWidth={1.75} />
+                ) : (
+                  <PanelLeftClose className="size-5 shrink-0" strokeWidth={1.75} />
+                )}
+                <span>Collapse sidebar</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      ) : null}
 
       <SidebarRail />
     </Sidebar>

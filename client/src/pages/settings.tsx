@@ -18,6 +18,7 @@ import {
   Clock3,
   Images,
   Truck,
+  Megaphone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,7 @@ import { PickupSlotSettings } from "@/components/settings/PickupSlotSettings";
 import { AppBannerSettings } from "@/components/settings/AppBannerSettings";
 import { DelhiveryApiSettings } from "@/components/settings/DelhiveryApiSettings";
 import { WorldFirstApiSettings } from "@/components/settings/WorldFirstApiSettings";
+import { MetaLeadsSettings } from "@/components/settings/MetaLeadsSettings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { useLocation } from "wouter";
@@ -146,6 +148,10 @@ export default function SettingsPage() {
           <TabsTrigger value="whatsapp" className="gap-2">
             <MessageCircle className="h-4 w-4" />
             WhatsApp Business
+          </TabsTrigger>
+          <TabsTrigger value="meta-leads" className="gap-2" data-testid="tab-meta-leads">
+            <Megaphone className="h-4 w-4" />
+            Meta Leads
           </TabsTrigger>
           <TabsTrigger value="banners" className="gap-2">
             <Images className="h-4 w-4" />
@@ -395,6 +401,10 @@ export default function SettingsPage() {
 
         <TabsContent value="banners" className="mt-0">
           <AppBannerSettings />
+        </TabsContent>
+
+        <TabsContent value="meta-leads" className="mt-0">
+          <MetaLeadsSettings />
         </TabsContent>
 
         <TabsContent value="pickup" className="mt-0">

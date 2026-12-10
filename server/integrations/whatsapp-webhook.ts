@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { applyShipmentWhatsAppDeliveryStatus } from "../shipment-whatsapp";
 import { sql, eq, and, desc } from "drizzle-orm";
 import { db } from "../db";
 import { offices, bookingRequests } from "@shared/schema";
@@ -12,6 +13,7 @@ import { configForMessaging, sendWhatsAppTextMessage } from "./whatsapp";
 import { acceptPickupQuotation, rejectPickupQuotation } from "../pickup-service";
 import { ensurePickupTables } from "../pickup-dispatch";
 import { storage } from "../storage";
+import { processMetaLeadsWebhookBody } from "./meta-leads";
 
 type WebhookMessage = {
   from?: string;
@@ -156,6 +158,11 @@ export async function handleWhatsAppWebhookPost(req: Request, res: Response): Pr
 
   try {
     const body = req.body as { object?: string; entry?: Array<{ changes?: WebhookChange[] }> };
+    if (body?.object === "page") {
+      // Same Meta app callback URL used for Page lead ads — hand off to the leads importer.
+      await processMetaLeadsWebhookBody(body as Parameters<typeof processMetaLeadsWebhookBody>[0]);
+      return;
+    }
     if (!body?.entry?.length) {
       recordWhatsAppWebhookDebug({
         level: "warn",
@@ -341,6 +348,14 @@ export async function handleWhatsAppWebhookPost(req: Request, res: Response): Pr
               errorTitle: errDetail?.title,
               errorMessage: errDetail?.message,
             });
+            // Shipment WhatsApp rows: show delivered / read / failed, not just "accepted by Meta".
+            void applyShipmentWhatsAppDeliveryStatus({
+              messageId: statusUpdate.id,
+              status: statusUpdate.status,
+              errorCode: errDetail?.code,
+              errorTitle: errDetail?.title,
+              errorMessage: errDetail?.message,
+            }).catch((error) => console.error("[WhatsApp] shipment delivery status update failed", error));
           }
           recordWhatsAppWebhookDebug({
             level: level === "error" ? "error" : "info",
