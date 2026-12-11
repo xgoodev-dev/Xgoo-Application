@@ -1,3 +1,4 @@
+import { ensureEnquiryFollowUpColumns } from "./enquiry-follow-ups";
 import {
   offices,
   branches,
@@ -281,6 +282,7 @@ export function ensureBookingPackageColumns() {
         ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS assigned_staff_name varchar(160);
         ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS assigned_at timestamp;
       `);
+      await ensureEnquiryFollowUpColumns();
     });
   }
   return bookingPackageColumnsReady;

@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { NotificationsMenu, UserMenu } from "@/components/hub-header-actions";
+import { FollowUpAlerts } from "@/components/enquiries/FollowUpAlerts";
 import { useAuth } from "@/hooks/use-auth";
 import {
   customerGoogleOAuthBookPath,
@@ -223,6 +224,7 @@ function AuthenticatedApp() {
             </Switch>
             </StaffPageGuard>
           </main>
+          <FollowUpAlerts />
         </div>
       </div>
     </SidebarProvider>

@@ -537,6 +537,18 @@ export function describeApiChange(method: string, path: string, reqBody: unknown
     return { action: "staff_profile.pin", entityType, entityId, entityLabel, summary: `Set the PIN for${suffix || " a staff profile"}` };
   }
 
+  if (resourceKey === "booking-requests" && (sub === "follow up" || sub === "follow up done")) {
+    const what = suffix ? ` for enquiry${suffix}` : "";
+    const summary =
+      sub === "follow up done"
+        ? `Follow-up done${what}`
+        : method === "DELETE"
+          ? `Removed the follow-up${what}`
+          : `Set a follow-up${what}`;
+    const action = sub === "follow up done" ? "follow_up.done" : method === "DELETE" ? "follow_up.clear" : "follow_up.set";
+    return { action: `${entityType}.${action}`, entityType, entityId, entityLabel, summary };
+  }
+
   if (sub) {
     const verb = cap(sub);
     return {

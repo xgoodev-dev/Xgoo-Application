@@ -790,6 +790,14 @@ export const bookingRequests = pgTable("booking_requests", {
   assignedStaffId: varchar("assigned_staff_id"),
   assignedStaffName: varchar("assigned_staff_name", { length: 160 }),
   assignedAt: timestamp("assigned_at"),
+  // Follow-up reminder ("call me on the 20th"); open while follow_up_done_at is null
+  followUpAt: timestamp("follow_up_at", { withTimezone: true }),
+  followUpAllDay: boolean("follow_up_all_day").notNull().default(false),
+  followUpNote: varchar("follow_up_note", { length: 500 }),
+  followUpSetByName: varchar("follow_up_set_by_name", { length: 160 }),
+  followUpSetAt: timestamp("follow_up_set_at", { withTimezone: true }),
+  followUpDoneAt: timestamp("follow_up_done_at", { withTimezone: true }),
+  followUpDoneByName: varchar("follow_up_done_by_name", { length: 160 }),
   convertedShipmentId: varchar("converted_shipment_id").references(() => shipments.id),
   isDemo: boolean("is_demo").default(false),
   

@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { clearHubStaffSession } from "@/lib/hub-staff-session";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, ChevronDown, ClipboardList, Inbox, LogOut, Moon, Settings, Sun } from "lucide-react";
+import { Bell, BellRing, ChevronDown, ClipboardList, Inbox, LogOut, Moon, Settings, Sun } from "lucide-react";
 import type { BookingRequest } from "@shared/schema";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { useAuth } from "@/hooks/use-auth";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { isCustomerBookingOrder } from "@/lib/booking-orders";
+import { useDueFollowUpCount } from "@/lib/enquiry-follow-ups";
 import { clearCommandStore } from "@/lib/command-store";
 import { workspaceLoginPath } from "@/lib/ops-workspace";
 import { queryClient } from "@/lib/queryClient";
@@ -34,7 +35,8 @@ export function NotificationsMenu() {
   const pendingBookings =
     bookingRequests?.filter((r) => isCustomerBookingOrder(r) && open(r) && !r.convertedShipmentId).length ?? 0;
   const pendingEnquiries = bookingRequests?.filter((r) => !isCustomerBookingOrder(r) && open(r)).length ?? 0;
-  const total = pendingBookings + pendingEnquiries;
+  const dueFollowUps = useDueFollowUpCount();
+  const total = pendingBookings + pendingEnquiries + dueFollowUps;
 
   return (
     <DropdownMenu>
@@ -48,7 +50,9 @@ export function NotificationsMenu() {
         >
           <Bell className="h-5 w-5" />
           {total > 0 ? (
-            <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-card bg-primary" />
+            <span
+              className={`absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-card ${dueFollowUps > 0 ? "bg-red-600" : "bg-primary"}`}
+            />
           ) : null}
         </Button>
       </DropdownMenuTrigger>
@@ -59,6 +63,16 @@ export function NotificationsMenu() {
           <p className="px-2 py-3 text-sm text-muted-foreground">You're all caught up.</p>
         ) : (
           <>
+            {dueFollowUps > 0 ? (
+              <DropdownMenuItem asChild className="cursor-pointer gap-3 py-2.5">
+                <Link href="/enquiries?view=follow-ups">
+                  <BellRing className="h-4 w-4 text-red-600" />
+                  <span className="flex-1 font-medium">
+                    {dueFollowUps} follow-up{dueFollowUps === 1 ? "" : "s"} due — call now
+                  </span>
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
             {pendingBookings > 0 ? (
               <DropdownMenuItem asChild className="cursor-pointer gap-3 py-2.5">
                 <Link href="/bookings">

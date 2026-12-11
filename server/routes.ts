@@ -110,6 +110,15 @@ import {
   sendEnquiryConfirmation,
   updateEnquiryDetails,
 } from "./enquiry-followup";
+import {
+  actorName,
+  clearEnquiryFollowUp,
+  completeEnquiryFollowUp,
+  followUpDoneSchema,
+  followUpInputSchema,
+  listEnquiryFollowUps,
+  setEnquiryFollowUp,
+} from "./enquiry-follow-ups";
 import { hubStaffProfiles } from "@shared/hub-staff";
 import { pickupPartners as pickupPartnersTable } from "@shared/schema";
 import {
@@ -6268,6 +6277,59 @@ export async function registerRoutes(
       .where(eq(bookingRequests.id, existing.id))
       .returning();
     res.json(updated);
+  });
+
+  /* ---------------- Enquiry follow-up reminders ---------------- */
+
+  // Open follow-ups for this office (and the caller's store, for Hub logins).
+  app.get("/api/enquiry-follow-ups", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      res.json(await listEnquiryFollowUps(scope.officeId, scope.branchId));
+    } catch (error) {
+      console.error("List enquiry follow-ups error:", error);
+      res.status(500).json({ message: "Could not load follow-ups" });
+    }
+  });
+
+  // Set or reschedule (snooze) the follow-up on an enquiry.
+  app.put("/api/booking-requests/:id/follow-up", isAuthenticated, async (req: any, res) => {
+    try {
+      const existing = await loadScopedEnquiry(req, res);
+      if (!existing) return;
+      const parsed = followUpInputSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid follow-up" });
+      }
+      res.json(await setEnquiryFollowUp(existing, parsed.data, actorName(req)));
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not set the follow-up" });
+    }
+  });
+
+  app.post("/api/booking-requests/:id/follow-up/done", isAuthenticated, async (req: any, res) => {
+    try {
+      const existing = await loadScopedEnquiry(req, res);
+      if (!existing) return;
+      if (!existing.followUpAt) return res.status(400).json({ message: "This enquiry has no follow-up" });
+      const parsed = followUpDoneSchema.safeParse(req.body || {});
+      if (!parsed.success) return res.status(400).json({ message: "Invalid outcome" });
+      res.json(await completeEnquiryFollowUp(existing, actorName(req), parsed.data.outcome));
+    } catch (error) {
+      console.error("Complete enquiry follow-up error:", error);
+      res.status(500).json({ message: "Could not mark the follow-up done" });
+    }
+  });
+
+  app.delete("/api/booking-requests/:id/follow-up", isAuthenticated, async (req: any, res) => {
+    try {
+      const existing = await loadScopedEnquiry(req, res);
+      if (!existing) return;
+      res.json(await clearEnquiryFollowUp(existing));
+    } catch (error) {
+      console.error("Clear enquiry follow-up error:", error);
+      res.status(500).json({ message: "Could not remove the follow-up" });
+    }
   });
 
   /** A staff profile or pickup partner in this organisation (and the caller's store, for Hub users). */

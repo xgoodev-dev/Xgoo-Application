@@ -24,6 +24,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Briefcase,
+  BellRing,
 } from "lucide-react";
 import xgooLogo from "@assets/XGoo-Logo-Build_20251130_080529_0001_1770959369961.png";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
@@ -45,6 +46,8 @@ import {
 } from "@/components/ui/sidebar";
 import type { Office, BookingRequest } from "@shared/schema";
 import { isCustomerBookingOrder } from "@/lib/booking-orders";
+import { useDueFollowUpCount } from "@/lib/enquiry-follow-ups";
+import { cn } from "@/lib/utils";
 
 const hubNavItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
@@ -85,6 +88,25 @@ function navIsActive(url: string, location: string) {
   if (url === "/bookings/new") return location === "/bookings/new" || location.startsWith("/bookings/new?");
   if (url === "/enquiries") return location === "/enquiries";
   return location === url;
+}
+
+/** Red bell badge on Enquiries: follow-ups due now (overdue or today's whose time has come). */
+function FollowUpNavBadge({ alone }: { alone: boolean }) {
+  const count = useDueFollowUpCount();
+  if (count === 0) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex h-6 min-w-6 items-center justify-center gap-0.5 rounded-md bg-red-600 px-1.5 text-xs font-bold tabular-nums text-white",
+        alone ? "ml-auto" : "ml-1",
+      )}
+      title={`${count} follow-up${count === 1 ? "" : "s"} due`}
+      data-testid="badge-follow-ups-due"
+    >
+      <BellRing className="h-3 w-3" />
+      {count > 99 ? "99+" : count}
+    </span>
+  );
 }
 
 function NavItem({
@@ -131,6 +153,7 @@ function NavItem({
               {pendingEnquiryCount > 99 ? "99+" : pendingEnquiryCount}
             </span>
           )}
+          {item.url === "/enquiries" ? <FollowUpNavBadge alone={pendingEnquiryCount === 0} /> : null}
           {item.url === "/pro-accounts" && pendingProCount > 0 && (
             <span
               className="ml-auto inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-primary px-1.5 text-xs font-bold tabular-nums text-primary-foreground"

@@ -4,6 +4,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { useHubStaff } from "@/hooks/use-hub-staff";
 import { ConfirmationBadge, EnquiryFollowUp } from "@/components/enquiries/EnquiryFollowUp";
+import { EnquiryFollowUpReminderCard, FollowUpChip, FollowUpDialog } from "@/components/enquiries/FollowUpReminder";
+import { FollowUpsPanel } from "@/components/enquiries/FollowUpsPanel";
+import { hasOpenFollowUp, isFollowUpDue, useEnquiryFollowUps } from "@/lib/enquiry-follow-ups";
 import type { Branch } from "@shared/schema";
 import { useLocation, useSearch } from "wouter";
 import { format, formatDistanceToNowStrict } from "date-fns";
@@ -240,6 +243,11 @@ function querySearchTerm(searchString: string): string {
   return new URLSearchParams(raw).get("q")?.trim() || "";
 }
 
+function queryParam(searchString: string, key: string): string {
+  const raw = searchString.startsWith("?") ? searchString.slice(1) : searchString;
+  return new URLSearchParams(raw).get(key)?.trim() || "";
+}
+
 function receivedLabel(date: string | Date | null | undefined) {
   if (!date) return { primary: "—", secondary: "" };
   const value = new Date(date);
@@ -309,6 +317,13 @@ export default function EnquiriesPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
+  const [followUpTarget, setFollowUpTarget] = useState<EnquiryRow | null>(null);
+  const [pendingOpenId, setPendingOpenId] = useState(() =>
+    queryParam(typeof window !== "undefined" ? window.location.search : "", "open"),
+  );
+  const view: "list" | "follow-ups" = queryParam(searchString, "view") === "follow-ups" ? "follow-ups" : "list";
+  const { items: followUps } = useEnquiryFollowUps();
+  const dueFollowUpCount = followUps.filter((item) => isFollowUpDue(item.followUpAt)).length;
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
@@ -316,6 +331,8 @@ export default function EnquiriesPage() {
   useEffect(() => {
     const q = querySearchTerm(searchString);
     if (q) setSearch(q);
+    const open = queryParam(searchString, "open");
+    if (open) setPendingOpenId(open);
   }, [searchString]);
 
   const { data: pickupPartners = [] } = useQuery<PickupPartner[]>({
@@ -363,7 +380,10 @@ export default function EnquiriesPage() {
       next.pickupJob?.status !== selectedRequest.pickupJob?.status ||
       next.quotation?.status !== selectedRequest.quotation?.status ||
       next.quotation?.totalAmount !== selectedRequest.quotation?.totalAmount ||
-      next.confirmationStatus !== selectedRequest.confirmationStatus
+      next.confirmationStatus !== selectedRequest.confirmationStatus ||
+      String(next.followUpAt ?? "") !== String(selectedRequest.followUpAt ?? "") ||
+      String(next.followUpDoneAt ?? "") !== String(selectedRequest.followUpDoneAt ?? "") ||
+      next.followUpNote !== selectedRequest.followUpNote
     ) {
       setSelectedRequest(next);
     }
@@ -551,6 +571,23 @@ export default function EnquiriesPage() {
     setIsDialogOpen(true);
   };
 
+  // /enquiries?open=<id> (from a follow-up reminder): open that enquiry once the list has loaded.
+  useEffect(() => {
+    if (!pendingOpenId || !bookingRequests) return;
+    const row = enquiryRows.find((request) => request.id === pendingOpenId);
+    setPendingOpenId("");
+    navigate(view === "follow-ups" ? "/enquiries?view=follow-ups" : "/enquiries", { replace: true });
+    if (row) {
+      handleViewDetails(row);
+    } else {
+      toast({ title: "Enquiry not found", description: "It may have been deleted or moved to another Hub.", variant: "destructive" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingOpenId, bookingRequests, enquiryRows]);
+
+  const setView = (next: "list" | "follow-ups") =>
+    navigate(next === "follow-ups" ? "/enquiries?view=follow-ups" : "/enquiries");
+
   const handleApprove = (request: EnquiryRow) => {
     updateStatusMutation.mutate(
       { id: request.id, status: "approved" },
@@ -706,6 +743,61 @@ export default function EnquiriesPage() {
         }
       />
 
+      <div className="inline-flex w-full rounded-lg border bg-card p-1 sm:w-auto" role="tablist" data-testid="tabs-enquiries-view">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "list"}
+          onClick={() => setView("list")}
+          className={cn(
+            "flex-1 rounded-md px-4 py-1.5 text-sm font-medium transition-colors sm:flex-none",
+            view === "list" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+          )}
+          data-testid="tab-enquiries-list"
+        >
+          All enquiries
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "follow-ups"}
+          onClick={() => setView("follow-ups")}
+          className={cn(
+            "flex flex-1 items-center justify-center gap-1.5 rounded-md px-4 py-1.5 text-sm font-medium transition-colors sm:flex-none",
+            view === "follow-ups" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+          )}
+          data-testid="tab-enquiries-follow-ups"
+        >
+          <CalendarClock className="h-4 w-4" />
+          Follow-ups
+          {followUps.length ? (
+            <span
+              className={cn(
+                "inline-flex h-5 min-w-5 items-center justify-center rounded px-1 text-xs font-bold tabular-nums",
+                dueFollowUpCount > 0
+                  ? "bg-red-600 text-white"
+                  : view === "follow-ups"
+                    ? "bg-white/25"
+                    : "bg-muted text-foreground",
+              )}
+              title={dueFollowUpCount > 0 ? `${dueFollowUpCount} due now` : `${followUps.length} scheduled`}
+            >
+              {dueFollowUpCount > 0 ? dueFollowUpCount : followUps.length}
+            </span>
+          ) : null}
+        </button>
+      </div>
+
+      {view === "follow-ups" ? (
+        <FollowUpsPanel
+          onOpenEnquiry={(id) => {
+            const row = enquiryRows.find((request) => request.id === id);
+            if (row) handleViewDetails(row);
+            else setPendingOpenId(id);
+          }}
+        />
+      ) : (
+      <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <StatTile
           label="All enquiries"
@@ -1044,6 +1136,7 @@ export default function EnquiriesPage() {
                           </div>
                           <StatusBadge status={request.status} />
                         </div>
+                        <FollowUpChip enquiry={request} />
                         <div className="flex items-center gap-2 text-sm">
                           <span className="min-w-0 truncate font-medium">{request.senderName}</span>
                           <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -1167,6 +1260,7 @@ export default function EnquiriesPage() {
                               <StatusBadge status={request.status} />
                               <ConfirmationBadge status={request.confirmationStatus} />
                               <AssigneeLine name={request.assignedStaffName} />
+                              <FollowUpChip enquiry={request} />
                             </div>
                           </TableCell>
                           <TableCell className="hidden lg:table-cell">
@@ -1218,6 +1312,13 @@ export default function EnquiriesPage() {
                                   <Eye className="mr-2 h-4 w-4" />
                                   View details
                                 </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => setFollowUpTarget(request)}
+                                  data-testid={`button-follow-up-enquiry-${request.id}`}
+                                >
+                                  <CalendarClock className="mr-2 h-4 w-4" />
+                                  {hasOpenFollowUp(request) ? "Reschedule follow-up" : "Set follow-up"}
+                                </DropdownMenuItem>
                                 {request.status === "pending" && (
                                   <>
                                     <DropdownMenuItem onClick={() => handleApprove(request)}>
@@ -1265,6 +1366,16 @@ export default function EnquiriesPage() {
           )}
         </CardContent>
       </Card>
+      </>
+      )}
+
+      <FollowUpDialog
+        open={Boolean(followUpTarget)}
+        onOpenChange={(open) => {
+          if (!open) setFollowUpTarget(null);
+        }}
+        enquiry={followUpTarget}
+      />
 
       <EnquiryDetailsSheet
         open={isDialogOpen}
@@ -1541,6 +1652,8 @@ function EnquiryDetailsSheet({
                   </SelectContent>
                 </Select>
               </div>
+
+              <EnquiryFollowUpReminderCard request={request} onUpdated={onUpdated} />
 
               <EnquiryFollowUp request={request} onUpdated={onUpdated} />
 
