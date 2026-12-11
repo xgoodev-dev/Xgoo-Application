@@ -1545,16 +1545,12 @@ export function WhatsAppBusinessSync() {
                               <WhatsAppHeaderImageUpload
                                 objectPath={
                                   testHeaderMediaPath ||
+                                  perTemplateRaw ||
                                   watched.defaultHeaderMediaPath ||
                                   ""
                                 }
                                 publicBaseUrl={publicAppBaseUrl}
-                                onPathChange={(path) => {
-                                  setTestHeaderMediaPath(path);
-                                  form.setValue("defaultHeaderMediaPath", path, {
-                                    shouldDirty: true,
-                                  });
-                                }}
+                                onPathChange={setTestHeaderMediaPath}
                                 label="Header image for this send"
                                 description={
                                   isWelcomeTemplate

@@ -25,6 +25,7 @@ import os from "os";
 import path from "path";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
+  branches,
   customers,
   offices,
   shipments,
@@ -128,6 +129,26 @@ export function normalizePhoneE164(raw?: string | null): string | null {
     if (digits.length >= 8 && digits.length <= 15 && !/^0/.test(digits)) return `+${digits}`;
   }
   return null;
+}
+
+function isIndiaCountry(country?: string | null): boolean {
+  const c = (country || "").trim().toLowerCase();
+  return !c || c === "india" || c === "in" || c === "ind" || c === "bharat";
+}
+
+/**
+ * Receiver phone for WhatsApp. For an overseas receiver, a bare 10-digit number is not an Indian
+ * mobile: partner pulls keep only the last 10 digits, so "+44 7911 123456" arrives as 7911123456
+ * and would otherwise be sent to +91 7911123456, a stranger. Only an explicit non-+91 number counts.
+ */
+function receiverPhoneE164(raw: string | null | undefined, country: string | null | undefined): string | null {
+  const phone = normalizePhoneE164(raw);
+  if (!phone || isIndiaCountry(country)) return phone;
+  return phone.startsWith("+91") ? null : phone;
+}
+
+function last10(value?: string | null): string {
+  return (value || "").replace(/\D/g, "").slice(-10);
 }
 
 // ---------------------------------------------------------------------------
@@ -346,11 +367,14 @@ function buildText(v: MessageValues, attachedPdf: boolean): string {
 /**
  * Template body: {{1}} name, {{2}} booking ID, {{3}} link.
  * Templates with a dynamic "Track shipment" URL button use {{3}} for the invoice link (the
- * button carries tracking); older templates without a button use {{3}} for the tracking link.
+ * button carries tracking); older templates without a button use {{3}} for the tracking link,
+ * and {{4}} for the invoice link when the template has a fourth body variable.
  */
-function bodyParams(v: MessageValues, hasTrackButton: boolean): string[] {
-  const third = hasTrackButton ? v.invoiceUrl || v.trackUrl : v.trackUrl;
-  return [v.name, v.bookingNumber, third];
+function bodyParams(v: MessageValues, hasTrackButton: boolean, templateParamCount?: number): string[] {
+  if (hasTrackButton) return [v.name, v.bookingNumber, v.invoiceUrl || v.trackUrl];
+  const params = [v.name, v.bookingNumber, v.trackUrl];
+  if (v.invoiceUrl && (templateParamCount ?? 0) >= 4) params.push(v.invoiceUrl);
+  return params;
 }
 
 /** The invoice (with prices) goes to the sender only; set WHATSAPP_INVOICE_TO_RECEIVER=1 to also attach it for the receiver. */
@@ -487,8 +511,27 @@ export async function notifyShipmentCreatedWhatsApp(
     return invoice;
   };
 
-  const senderPhone = normalizePhoneE164(shipment.senderPhone);
-  const receiverPhone = normalizePhoneE164(shipment.receiverPhone);
+  let senderPhone = normalizePhoneE164(shipment.senderPhone);
+  const receiverPhone = receiverPhoneE164(shipment.receiverPhone, shipment.receiverCountry);
+  // Partner pulls with no sender mobile (World First always, Delhivery sometimes) store the
+  // office / branch phone as the sender. That is us, not the customer: never message it.
+  let senderIsOfficePhone = false;
+  if (senderPhone && shipment.importSource && shipment.importSource !== "hub") {
+    const own = new Set([last10(office?.phone)]);
+    if (shipment.branchId) {
+      const [branch] = await db
+        .select({ phone: branches.phone })
+        .from(branches)
+        .where(eq(branches.id, shipment.branchId))
+        .limit(1);
+      own.add(last10(branch?.phone));
+    }
+    own.delete("");
+    if (own.has(last10(senderPhone))) {
+      senderIsOfficePhone = true;
+      senderPhone = null;
+    }
+  }
   const fromName = roles.has("receiver") ? await senderDisplayName(shipment) : "";
   const parties = ([
     { role: "sender", name: shipment.senderName?.trim() || "Customer", phone: senderPhone, rawPhone: shipment.senderPhone || "" },
@@ -510,7 +553,14 @@ export async function notifyShipmentCreatedWhatsApp(
     }
 
     if (!party.phone) {
-      outcome.detail = party.rawPhone ? `invalid phone "${party.rawPhone}"` : "no phone";
+      outcome.detail =
+        party.role === "sender" && senderIsOfficePhone
+          ? "no sender mobile from the courier partner (the office's own number is on file)"
+          : party.role === "receiver" && normalizePhoneE164(party.rawPhone) && !isIndiaCountry(shipment.receiverCountry)
+            ? `overseas receiver phone "${party.rawPhone}" has no country code`
+            : party.rawPhone
+              ? `invalid phone "${party.rawPhone}"`
+              : "no phone";
       await finishSlot(shipment.id, party.role, { status: "skipped", error: outcome.detail });
       continue;
     }
@@ -602,9 +652,15 @@ export async function notifyShipmentCreatedWhatsApp(
       const to = party.phone.replace(/^\+/, "");
       let messageId: string;
       if (templateName) {
+        // A receiver template without a Track button only carries tracking as a 4th body variable.
         const params = usesIncomingTemplate
-          ? [party.name, fromName, shipment.bookingNumber]
-          : bodyParams(messageValues, hasTrackButton);
+          ? [
+              party.name,
+              fromName,
+              shipment.bookingNumber,
+              ...(!hasTrackButton && (meta?.bodyParamCount ?? 0) >= 4 ? [values.trackUrl] : []),
+            ]
+          : bodyParams(messageValues, hasTrackButton, meta?.bodyParamCount);
         const count = meta?.bodyParamCount ?? params.length;
         let components =
           buildAutomationTemplateComponents(settings, meta, templateName, {

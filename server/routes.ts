@@ -197,6 +197,7 @@ import {
   resolveWhatsAppApiConfig,
   sendWhatsAppTemplateMessage,
   uploadWhatsAppMedia,
+  localUploadedImagePath,
   sendWhatsAppTextMessage,
   testWhatsAppConnection,
 } from "./integrations/whatsapp";
@@ -2746,7 +2747,12 @@ export async function registerRoutes(
         effectiveHeaderMediaUrl &&
         templateNeedsHeaderMedia(templateMeta)
       ) {
-        const mediaCheck = await verifyHeaderMediaReachable(effectiveHeaderMediaUrl);
+        // Images uploaded on this server are sent to Meta as a file, so the link isn't used.
+        const mediaCheck: Awaited<ReturnType<typeof verifyHeaderMediaReachable>> = localUploadedImagePath(
+          effectiveHeaderMediaUrl,
+        )
+          ? { ok: true }
+          : await verifyHeaderMediaReachable(effectiveHeaderMediaUrl);
         headerMediaReachable = mediaCheck.ok;
         headerMediaError = mediaCheck.error;
         if (!mediaCheck.ok) {

@@ -10,6 +10,9 @@ import {
   triggerReceiverTrackingWhatsApp,
 } from "./integrations/whatsapp-notifications";
 import { queueShipmentAwbWhatsApp } from "./shipment-whatsapp";
+import { shipmentInvoiceUrl } from "./shipment-links";
+import { shipmentHasInvoice } from "./shipment-invoice-pdf";
+import { normalizePublicAppBaseUrl } from "@shared/whatsapp";
 import {
   notifyShipmentStatusChannels,
   notifyShipmentTrackingChannels,
@@ -31,7 +34,12 @@ function publicOrigin(whatsappSettings?: unknown) {
     "publicAppBaseUrl" in whatsappSettings
       ? String((whatsappSettings as { publicAppBaseUrl?: string }).publicAppBaseUrl || "").trim()
       : "";
-  return fromSettings || process.env.PUBLIC_APP_URL?.trim() || "https://www.xgoo.in";
+  // Origin only: some offices saved a full image URL as their public app URL.
+  return (
+    normalizePublicAppBaseUrl(fromSettings) ||
+    normalizePublicAppBaseUrl(process.env.PUBLIC_APP_URL) ||
+    "https://www.xgoo.in"
+  );
 }
 
 export function publicQuoteUrl(acceptToken: string, whatsappSettings?: unknown) {
@@ -510,7 +518,16 @@ export async function notifyAwbCreated(shipment: Shipment) {
   const trackUrl = publicTrackUrl(shipment.bookingNumber, settings);
   // Sender + receiver "shipment booked" WhatsApp: idempotent, sent once per shipment.
   queueShipmentAwbWhatsApp(shipment);
-  triggerInvoiceWhatsApp(settings, shipment, invoice.invoiceNumber, trackUrl);
+  // Older "Invoice" automation rule (off unless an office turned it on): send the signed invoice
+  // link, not the tracking link, and only when the shipment has an amount to invoice.
+  if (shipmentHasInvoice(shipment)) {
+    triggerInvoiceWhatsApp(
+      settings,
+      shipment,
+      invoice.invoiceNumber,
+      shipmentInvoiceUrl(publicOrigin(settings), shipment.bookingNumber),
+    );
+  }
   const request = await storage.getBookingRequestByShipmentId(shipment.id);
   const storeName = await proStoreNameForRequest(request);
   notifyShipmentTrackingChannels(settings, shipment, trackUrl, storeName, { skipWhatsApp: true });

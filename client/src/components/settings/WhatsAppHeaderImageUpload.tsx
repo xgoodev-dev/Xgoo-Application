@@ -50,7 +50,8 @@ export function WhatsAppHeaderImageUpload({
       {previewUrl ? (
         <div className="flex items-start gap-3 rounded-lg border p-3">
           <img
-            src={previewUrl}
+            // Uploaded files live on the server you're using, so preview them from here.
+            src={objectPath.startsWith("/") ? objectPath : previewUrl}
             alt="WhatsApp header preview"
             className="h-20 w-auto max-w-[200px] rounded border object-contain bg-muted"
           />
@@ -70,9 +71,9 @@ export function WhatsAppHeaderImageUpload({
               typeof window !== "undefined" &&
               window.location.origin !== normalizePublicAppBaseUrl(publicBaseUrl) && (
                 <p className="text-xs text-amber-700 dark:text-amber-300">
-                  Upload saves files on this server ({window.location.origin}), but Public app URL
-                  is {publicBaseUrl}. Meta may not find the image — use Header image URL with a CDN
-                  link instead.
+                  This image is saved on {window.location.origin} only. Messages sent from here will
+                  use it, but for messages sent from {normalizePublicAppBaseUrl(publicBaseUrl)},
+                  upload it there too.
                 </p>
               )}
             <div className="flex flex-wrap gap-2">
@@ -128,7 +129,7 @@ export function WhatsAppHeaderImageUpload({
       <input
         ref={inputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept="image/png,image/jpeg"
         className="hidden"
         onChange={handleFileChange}
       />

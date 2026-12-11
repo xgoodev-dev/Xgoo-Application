@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import {
   CUSTOMER_OTP_TEMPLATE_NAME,
   normalizeWhatsAppPhone,
@@ -6,6 +8,7 @@ import {
   type WhatsAppSettings,
   type WhatsAppTemplate,
 } from "@shared/whatsapp";
+import { verifyHeaderMediaReachable } from "./whatsapp-delivery";
 
 export interface WhatsAppApiConfig {
   accessToken: string;
@@ -713,6 +716,75 @@ export async function sendWhatsAppTextMessage(
   });
 }
 
+/** Same folder the upload routes write to and /objects is served from. */
+const UPLOAD_DIR = process.env.VERCEL ? "/tmp/uploads" : "uploads";
+
+/** Image types Meta accepts as a template header, up to 5 MB. */
+const HEADER_IMAGE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+};
+const HEADER_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** File name of an image uploaded in XGoo settings (/objects/<uuid>.png), or null for any other URL. */
+function uploadedObjectName(url: string): string | null {
+  const match = /\/objects\/([0-9a-f-]{36}\.[a-z0-9]+)(?:[?#]|$)/i.exec(url);
+  return match ? match[1] : null;
+}
+
+/** Path on this server of an image uploaded in XGoo settings, or null when it isn't here. */
+export function localUploadedImagePath(url: string): string | null {
+  const name = uploadedObjectName(url);
+  if (!name) return null;
+  const file = path.join(UPLOAD_DIR, name);
+  return fs.existsSync(file) ? file : null;
+}
+
+/** Meta media ids last about 30 days; reuse them for a day so each send doesn't upload again. */
+const headerMediaIds = new Map<string, { id: string; expiresAt: number }>();
+
+async function headerImageMediaId(config: WhatsAppApiConfig, file: string): Promise<string> {
+  const key = `${config.phoneNumberId}:${path.basename(file)}`;
+  const cached = headerMediaIds.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.id;
+  const mimeType = HEADER_IMAGE_TYPES[path.extname(file).toLowerCase()];
+  if (!mimeType) throw new Error("WhatsApp header images must be PNG or JPG. Upload the image again in one of those formats.");
+  const bytes = await fs.promises.readFile(file);
+  if (bytes.length > HEADER_IMAGE_MAX_BYTES) {
+    throw new Error("The WhatsApp header image is over 5 MB. Upload a smaller one.");
+  }
+  const id = await uploadWhatsAppMedia(config, { bytes, mimeType, filename: path.basename(file) });
+  headerMediaIds.set(key, { id, expiresAt: Date.now() + 24 * 3_600_000 });
+  return id;
+}
+
+/**
+ * Header images uploaded in settings are sent to Meta as a file, not a link: the link points at the
+ * public site, which doesn't have images uploaded on another server (e.g. localhost).
+ * When the image isn't on this server, check the link first. Meta accepts a dead image link and
+ * only drops the message later, so it would wrongly read "sent".
+ */
+async function withUploadedHeaderImage(config: WhatsAppApiConfig, components: unknown[]): Promise<unknown[]> {
+  return Promise.all(
+    components.map(async (component) => {
+      const c = component as { type?: string; parameters?: Array<{ type?: string; image?: { link?: string } }> };
+      const link = c.type === "header" ? c.parameters?.[0]?.image?.link : undefined;
+      if (!link || !uploadedObjectName(link)) return component;
+      const file = localUploadedImagePath(link);
+      if (!file) {
+        const check = await verifyHeaderMediaReachable(link);
+        if (check.ok) return component;
+        throw new Error(
+          "The header image for this WhatsApp template is missing on this server. Upload it again in Settings → WhatsApp Business on this site, then save.",
+        );
+      }
+      const id = await headerImageMediaId(config, file);
+      return { ...c, parameters: [{ type: "image", image: { id } }] };
+    }),
+  );
+}
+
 export async function sendWhatsAppTemplateMessage(
   config: WhatsAppApiConfig,
   input: SendTemplateMessageInput,
@@ -722,7 +794,7 @@ export async function sendWhatsAppTemplateMessage(
     language: { code: input.languageCode },
   };
   if (input.components?.length) {
-    template.components = input.components;
+    template.components = await withUploadedHeaderImage(config, input.components);
   }
 
   return postWhatsAppMessage(config, {
