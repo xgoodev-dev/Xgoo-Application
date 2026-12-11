@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Lock, ShieldAlert, UserRound } from "lucide-react";
+import { BarChart3, KeyRound, Lock, ShieldAlert, UserRound } from "lucide-react";
 import { hubRoleLabel } from "@shared/hub-staff";
 import { switchHubStaff, useHubStaff } from "@/hooks/use-hub-staff";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { ChangeOwnPinDialog } from "@/components/staff/ChangeOwnPinDialog";
 export function ActiveStaffChip() {
   const queryClient = useQueryClient();
   const { active } = useHubStaff();
+  const [, navigate] = useLocation();
   const [pinOpen, setPinOpen] = useState(false);
   if (!active) return null;
   return (
@@ -55,6 +56,10 @@ export function ActiveStaffChip() {
             <p className="truncate text-xs text-muted-foreground">{hubRoleLabel(active.role, active.roleTitle)}</p>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem className="cursor-pointer gap-2" onSelect={() => navigate("/my-work")} data-testid="button-my-work">
+            <BarChart3 className="h-4 w-4" />
+            My work
+          </DropdownMenuItem>
           <DropdownMenuItem className="cursor-pointer gap-2" onSelect={() => setPinOpen(true)}>
             <KeyRound className="h-4 w-4" />
             Change my PIN

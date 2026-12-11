@@ -2,7 +2,7 @@ import { HUB_TABS_LIST, PageHeader, PageShell } from "@/components/layout/hub-pa
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Bike, Fuel, KeyRound, MapPinned, UserCog, Users } from "lucide-react";
+import { Activity, BarChart3, CalendarDays, ListChecks, Bike, Fuel, KeyRound, MapPinned, UserCog, Users } from "lucide-react";
 import type { BranchWithServiceAreas, PickupPartner } from "@shared/schema";
 import { PickupFuelDesk } from "@/components/settings/PickupFuelDesk";
 import { PickupLiveDesk } from "@/components/settings/PickupLiveDesk";
@@ -10,13 +10,15 @@ import { PickupPartners } from "@/components/settings/PickupPartners";
 import { StaffManagement } from "@/components/settings/StaffManagement";
 import { StaffProfiles } from "@/components/staff/StaffProfiles";
 import { StaffActivity } from "@/components/staff/StaffActivity";
+import { StaffPerformance } from "@/components/staff/StaffPerformance";
+import { StaffAttendanceAdmin, StaffTasksAdmin } from "@/components/staff/StaffWorkAdmin";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useStaffAccess } from "@/hooks/use-staff-access";
 import { useHubStaff } from "@/hooks/use-hub-staff";
 import { XGOO_MODULES } from "@/components/marketing/site-info";
 
-type TabKey = "team" | "activity" | "logins" | "partners" | "live" | "fuel";
+type TabKey = "team" | "performance" | "tasks" | "attendance" | "activity" | "logins" | "partners" | "live" | "fuel";
 
 export default function StaffPage() {
   const [, setLocation] = useLocation();
@@ -32,7 +34,15 @@ export default function StaffPage() {
 
   const tabs = useMemo(() => {
     const list: Array<{ key: TabKey; label: string; icon: typeof Users }> = [];
-    if (canStaff) list.push({ key: "team", label: "Team", icon: Users }, { key: "activity", label: "Activity", icon: Activity });
+    if (canStaff) {
+      list.push(
+        { key: "team", label: "Team", icon: Users },
+        { key: "tasks", label: "Tasks", icon: ListChecks },
+        { key: "attendance", label: "Attendance & leave", icon: CalendarDays },
+        { key: "performance", label: "Performance", icon: BarChart3 },
+        { key: "activity", label: "Activity", icon: Activity },
+      );
+    }
     if (canLogins) list.push({ key: "logins", label: "Hub logins", icon: KeyRound });
     if (canPickups) {
       list.push(
@@ -77,7 +87,7 @@ export default function StaffPage() {
   if (isLoading || hubStaff.isLoading || !allowed) return null;
 
   const storePicker =
-    isSuperAdmin && (tab === "team" || tab === "activity") && branches.length > 0 ? (
+    isSuperAdmin && (tab === "team" || tab === "activity" || tab === "performance" || tab === "tasks" || tab === "attendance") && branches.length > 0 ? (
       <Select value={commandStoreId || undefined} onValueChange={setCommandStoreId}>
         <SelectTrigger className="w-full sm:w-56" aria-label="Store">
           <SelectValue placeholder="Choose store" />
@@ -122,6 +132,15 @@ export default function StaffPage() {
         </TabsList>
         {canStaff ? (
           <>
+            <TabsContent value="tasks" className="mt-0">
+              {needsStore ? null : <StaffTasksAdmin key={storeId || "own"} storeId={storeId} />}
+            </TabsContent>
+            <TabsContent value="attendance" className="mt-0">
+              {needsStore ? null : <StaffAttendanceAdmin key={storeId || "own"} storeId={storeId} />}
+            </TabsContent>
+            <TabsContent value="performance" className="mt-0">
+              {needsStore ? null : <StaffPerformance key={storeId || "own"} storeId={storeId} />}
+            </TabsContent>
             <TabsContent value="team" className="mt-0">
               {needsStore ? null : (
                 <StaffProfiles

@@ -1,6 +1,6 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
-import { storage, ensureHubBookingColumns } from "./storage";
+import { storage, ensureHubBookingColumns, ensureBookingPackageColumns } from "./storage";
 import { isAuthenticated, supabaseAdmin, generateStaffToken } from "./auth";
 import { verifyGoogleToken } from "./google-verify";
 import multer from "multer";
@@ -103,6 +103,24 @@ import {
   updateMetaLeadsPreferences,
 } from "./integrations/meta-leads";
 import { saveLeadSheetSettings, startLeadSheetPoller, syncLeadSheet } from "./integrations/lead-sheet";
+import {
+  confirmationText,
+  confirmationWaLink,
+  enquiryDetailsSchema,
+  sendEnquiryConfirmation,
+  updateEnquiryDetails,
+} from "./enquiry-followup";
+import { hubStaffProfiles } from "@shared/hub-staff";
+import { pickupPartners as pickupPartnersTable } from "@shared/schema";
+import {
+  STAFF_TASK_TYPES,
+  createTask,
+  deleteTask,
+  getTask,
+  listTasksForEntity,
+  updateTask,
+  type StaffTaskType,
+} from "./staff-work";
 import {
   fetchWorldFirstAwbDocument,
   fetchWorldFirstAwbDocuments,
@@ -2081,6 +2099,7 @@ export async function registerRoutes(
   });
 
   startLeadSheetPoller();
+  void ensureBookingPackageColumns().catch((error) => console.error("booking_requests columns:", error));
 
   app.patch("/api/meta/leads/sheet", isAuthenticated, async (req: any, res) => {
     try {
@@ -6188,6 +6207,232 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Delete booking request error:", error);
       res.status(500).json({ message: "Failed to delete booking" });
+    }
+  });
+
+  async function loadScopedEnquiry(req: any, res: Response) {
+    const scope = await resolveHubDataScope(req);
+    const existing = await storage.getBookingRequest(req.params.id);
+    if (!existing || existing.officeId !== scope.officeId || !hubCanAccessStoreRecord(scope, existing.branchId)) {
+      res.status(404).json({ message: "Enquiry not found" });
+      return null;
+    }
+    return existing;
+  }
+
+  // Edit an enquiry after the call: status, call notes, parcel and route details, agreed price.
+  app.patch("/api/booking-requests/:id/details", isAuthenticated, async (req: any, res) => {
+    try {
+      const existing = await loadScopedEnquiry(req, res);
+      if (!existing) return;
+      const parsed = enquiryDetailsSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid details" });
+      }
+      res.json(await updateEnquiryDetails(existing, parsed.data));
+    } catch (error) {
+      console.error("Update enquiry details error:", error);
+      res.status(500).json({ message: "Could not save the enquiry" });
+    }
+  });
+
+  app.get("/api/booking-requests/:id/confirmation", isAuthenticated, async (req: any, res) => {
+    const existing = await loadScopedEnquiry(req, res);
+    if (!existing) return;
+    res.json({ text: confirmationText(existing), waLink: confirmationWaLink(existing) });
+  });
+
+  app.post("/api/booking-requests/:id/send-confirmation", isAuthenticated, async (req: any, res) => {
+    try {
+      const existing = await loadScopedEnquiry(req, res);
+      if (!existing) return;
+      res.json(await sendEnquiryConfirmation(existing));
+    } catch (error) {
+      console.error("Send enquiry confirmation error:", error);
+      res.status(500).json({ message: (error as Error).message || "Could not send the confirmation" });
+    }
+  });
+
+  // Staff sent it from their own WhatsApp (wa.me) — record it.
+  app.post("/api/booking-requests/:id/confirmation-sent-manually", isAuthenticated, async (req: any, res) => {
+    const existing = await loadScopedEnquiry(req, res);
+    if (!existing) return;
+    const [updated] = await db
+      .update(bookingRequests)
+      .set({
+        confirmationStatus: "sent",
+        confirmationSentAt: new Date(),
+        confirmationError: null,
+        ...(existing.status === "pending" ? { status: "reviewed", reviewedAt: new Date() } : {}),
+      })
+      .where(eq(bookingRequests.id, existing.id))
+      .returning();
+    res.json(updated);
+  });
+
+  /** A staff profile or pickup partner in this organisation (and the caller's store, for Hub users). */
+  async function resolveAssignee(req: any, officeId: string, type: string, id: string) {
+    const scope = await resolveHubDataScope(req);
+    if (type === "pickup_partner") {
+      const [p] = await db.select().from(pickupPartnersTable).where(eq(pickupPartnersTable.id, id));
+      if (!p || p.officeId !== officeId) return null;
+      if (scope.branchId !== undefined && p.branchId && p.branchId !== scope.branchId) return null;
+      return { type: "pickup_partner", id: p.id, name: p.name, branchId: p.branchId };
+    }
+    const [p] = await db.select().from(hubStaffProfiles).where(eq(hubStaffProfiles.id, id));
+    if (!p || p.officeId !== officeId) return null;
+    if (scope.branchId !== undefined && p.branchId !== scope.branchId) return null;
+    return { type: "staff", id: p.id, name: p.name, branchId: p.branchId };
+  }
+
+  // Assign enquiries to the staff member who will follow them up.
+  app.post("/api/booking-requests/assign-staff", isAuthenticated, async (req: any, res) => {
+    try {
+      const body = z.object({
+        ids: z.array(z.string().min(1)).min(1).max(500),
+        staffId: z.string().trim().max(80).nullable(),
+      }).parse(req.body || {});
+      const scope = await resolveHubDataScope(req);
+      let assignee: { id: string; name: string } | null = null;
+      if (body.staffId) {
+        assignee = await resolveAssignee(req, scope.officeId, "staff", body.staffId);
+        if (!assignee) return res.status(400).json({ message: "Pick a staff member from this store" });
+      }
+      const conditions = [eq(bookingRequests.officeId, scope.officeId), inArray(bookingRequests.id, body.ids)];
+      if (scope.branchId !== undefined) {
+        if (!scope.branchId) return res.status(403).json({ message: "This login isn't assigned to a store" });
+        conditions.push(eq(bookingRequests.branchId, scope.branchId));
+      }
+      const updated = await db
+        .update(bookingRequests)
+        .set({
+          assignedStaffId: assignee?.id ?? null,
+          assignedStaffName: assignee?.name ?? null,
+          assignedAt: assignee ? new Date() : null,
+        })
+        .where(and(...conditions))
+        .returning({ id: bookingRequests.id, requestNumber: bookingRequests.requestNumber });
+      res.json({
+        updated: updated.length,
+        name: assignee?.name || null,
+        requestNumber: updated.length === 1 ? updated[0].requestNumber : undefined,
+      });
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not assign" });
+    }
+  });
+
+  /* ---------------- Shipment staff tasks (packing, handling, …) ---------------- */
+
+  async function loadScopedShipment(req: any, res: Response, shipmentId: string) {
+    const scope = await resolveHubDataScope(req);
+    const shipment = await storage.getShipment(shipmentId);
+    if (!shipment || shipment.officeId !== scope.officeId || !hubCanAccessStoreRecord(scope, (shipment as any).branchId)) {
+      res.status(404).json({ message: "Shipment not found" });
+      return null;
+    }
+    return { shipment, scope };
+  }
+
+  app.get("/api/shipments/:id/staff-tasks", isAuthenticated, async (req: any, res) => {
+    try {
+      const loaded = await loadScopedShipment(req, res, req.params.id);
+      if (!loaded) return;
+      res.json(await listTasksForEntity(loaded.scope.officeId, "shipment", loaded.shipment.id));
+    } catch (error) {
+      res.status(500).json({ message: (error as Error).message || "Could not load tasks" });
+    }
+  });
+
+  app.post("/api/shipments/:id/staff-tasks", isAuthenticated, async (req: any, res) => {
+    try {
+      const loaded = await loadScopedShipment(req, res, req.params.id);
+      if (!loaded) return;
+      const body = z.object({
+        task: z.enum(Object.keys(STAFF_TASK_TYPES) as [StaffTaskType, ...StaffTaskType[]]),
+        staffType: z.enum(["staff", "pickup_partner"]).default("staff"),
+        staffId: z.string().trim().max(80).nullable().optional(),
+        notes: z.string().trim().max(500).nullable().optional(),
+        done: z.boolean().optional(),
+      }).parse(req.body || {});
+      const assignee = body.staffId
+        ? await resolveAssignee(req, loaded.scope.officeId, body.staffType, body.staffId)
+        : null;
+      if (body.staffId && !assignee) return res.status(400).json({ message: "Pick someone from this store" });
+      const actor = req.hubActor as { id?: string | null; name?: string; type?: string } | undefined;
+      const task = await createTask({
+        officeId: loaded.scope.officeId,
+        branchId: (loaded.shipment as any).branchId || null,
+        entityType: "shipment",
+        entityId: loaded.shipment.id,
+        entityLabel: loaded.shipment.bookingNumber,
+        task: body.task,
+        staffType: assignee?.type || body.staffType,
+        staffId: assignee?.id || null,
+        staffName: assignee?.name || null,
+        notes: body.notes,
+        assignedByName: actor?.name || "Hub",
+      });
+      const result = body.done
+        ? await updateTask(task.id, {
+            status: "done",
+            doneBy: assignee ? { id: assignee.id, name: assignee.name } : { id: actor?.id || null, name: actor?.name || "Hub" },
+          })
+        : task;
+      res.json({ ...result, bookingNumber: loaded.shipment.bookingNumber });
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not add the task" });
+    }
+  });
+
+  app.patch("/api/staff-tasks/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const task = await getTask(scope.officeId, req.params.id);
+      if (!task || !hubCanAccessStoreRecord(scope, task.branch_id)) {
+        return res.status(404).json({ message: "Task not found" });
+      }
+      const body = z.object({
+        status: z.enum(["assigned", "done"]).optional(),
+        staffType: z.enum(["staff", "pickup_partner"]).optional(),
+        staffId: z.string().trim().max(80).nullable().optional(),
+      }).parse(req.body || {});
+      let staff: { type: string; id: string | null; name: string | null } | undefined;
+      if (body.staffId !== undefined) {
+        if (body.staffId) {
+          const a = await resolveAssignee(req, scope.officeId, body.staffType || task.staff_type, body.staffId);
+          if (!a) return res.status(400).json({ message: "Pick someone from this store" });
+          staff = { type: a.type, id: a.id, name: a.name };
+        } else {
+          staff = { type: task.staff_type, id: null, name: null };
+        }
+      }
+      const actor = req.hubActor as { id?: string | null; name?: string; type?: string } | undefined;
+      // Signed-in staff get the credit for what they finish; an admin ticking it off credits the assignee.
+      const doneBy =
+        actor?.type === "staff" && actor.id
+          ? { id: actor.id, name: actor.name || "Staff" }
+          : (staff?.id || task.staff_id)
+            ? { id: (staff?.id || task.staff_id) as string, name: (staff?.name || task.staff_name || "Staff") as string }
+            : { id: actor?.id || null, name: actor?.name || "Hub" };
+      const updated = await updateTask(task.id, { status: body.status, staff, doneBy });
+      res.json({ ...updated, bookingNumber: task.entity_label });
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not update the task" });
+    }
+  });
+
+  app.delete("/api/staff-tasks/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const scope = await resolveHubDataScope(req);
+      const task = await getTask(scope.officeId, req.params.id);
+      if (!task || !hubCanAccessStoreRecord(scope, task.branch_id)) {
+        return res.status(404).json({ message: "Task not found" });
+      }
+      await deleteTask(task.id);
+      res.json({ deleted: true });
+    } catch (error) {
+      res.status(400).json({ message: (error as Error).message || "Could not delete the task" });
     }
   });
 

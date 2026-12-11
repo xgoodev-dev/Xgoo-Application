@@ -14,6 +14,7 @@ import { acceptPickupQuotation, rejectPickupQuotation } from "../pickup-service"
 import { ensurePickupTables } from "../pickup-dispatch";
 import { storage } from "../storage";
 import { processMetaLeadsWebhookBody } from "./meta-leads";
+import { markEnquiryConfirmedByReply } from "../enquiry-followup";
 
 type WebhookMessage = {
   from?: string;
@@ -275,6 +276,19 @@ export async function handleWhatsAppWebhookPost(req: Request, res: Response): Pr
                   text: msg,
                 });
               }
+              continue;
+            }
+          }
+
+          // "YES" to an enquiry confirmation sent after a sales call.
+          if (!intent.forceWelcome) {
+            const confirmed = await markEnquiryConfirmedByReply(office.id, message.from, intent.text).catch(() => false);
+            const replyConfig = confirmed ? configForMessaging(settings) : null;
+            if (confirmed && replyConfig) {
+              await sendWhatsAppTextMessage(replyConfig, {
+                to: normalizeWhatsAppPhone(message.from),
+                text: "Thank you for confirming! ✅ Our team will contact you shortly to schedule the pickup.",
+              }).catch((error) => console.warn("[WhatsApp] enquiry confirm reply failed", error));
               continue;
             }
           }

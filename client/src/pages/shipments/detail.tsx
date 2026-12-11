@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { PartnerSyncPanel } from "@/components/shipments/PartnerSyncPanel";
 import { ShipmentWhatsAppPanel } from "@/components/shipments/ShipmentWhatsAppPanel";
+import { ShipmentStaffTasks } from "@/components/shipments/ShipmentStaffTasks";
 import {
   CustomerTypeBadge,
   ShipmentCustomerDialog,
@@ -400,6 +401,7 @@ export default function ShipmentDetailPage() {
       <PartnerSyncPanel shipment={shipment} />
 
       <ShipmentWhatsAppPanel shipment={shipment} />
+      <ShipmentStaffTasks shipmentId={shipment.id} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         {(

@@ -24,6 +24,48 @@ import {
   type HubActor,
 } from "./hub-staff";
 import { storage } from "./storage";
+import { pickupPartners } from "@shared/schema";
+import { dayKey, recordPresence, staffPerformance, teamPerformance, updateTask, getTask, deleteTask } from "./staff-work";
+import {
+  DEPARTMENTS,
+  LEAVE_TYPES,
+  attendanceFor,
+  clock,
+  createGeneralTask,
+  departmentsFor,
+  getDepartments,
+  getLeave,
+  leaveDays,
+  listLeave,
+  listTasks,
+  requestLeave,
+  setDepartments,
+  setLeaveStatus,
+  setTaskProgress,
+  summarizeAttendance,
+  type Actor,
+} from "./staff-hr";
+
+const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a valid date");
+
+function monthBounds(month?: unknown): { from: string; to: string } {
+  const m = typeof month === "string" && /^\d{4}-\d{2}$/.test(month) ? month : dayKey(new Date()).slice(0, 7);
+  const [y, mo] = m.split("-").map(Number);
+  const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  return { from: `${m}-01`, to: `${m}-${String(last).padStart(2, "0")}` };
+}
+
+function parseRange(q: any): { from: Date; to: Date } {
+  const to = q.to ? new Date(String(q.to)) : new Date();
+  const from = q.from ? new Date(String(q.from)) : new Date(Date.now() - 7 * 86_400_000);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from >= to) {
+    throw Object.assign(new Error("Invalid date range"), { status: 400 });
+  }
+  if (to.getTime() - from.getTime() > 400 * 86_400_000) {
+    throw Object.assign(new Error("Pick a range of at most one year"), { status: 400 });
+  }
+  return { from, to };
+}
 
 const MAX_PIN_ATTEMPTS = 5;
 const PIN_LOCK_MINUTES = 5;
@@ -488,6 +530,493 @@ export function registerHubStaffRoutes(app: Express) {
       );
     } catch (error) {
       sendError(res, error, "Could not load activity");
+    }
+  });
+
+  /* ----------------------------- Work tracking --------------------------- */
+
+  // Signed-in app pings this every few minutes → sign-in, sign-off and active time per day.
+  app.post("/api/hub-staff/me/heartbeat", isAuthenticated, async (req: any, res) => {
+    try {
+      const actor = req.hubActor as HubActor | undefined;
+      if (!actor?.id) return res.json({ ok: false });
+      const officeId = actor.officeId || (await storage.getOfficeByUserId(req.user.id))?.id;
+      if (!officeId) return res.json({ ok: false });
+      await recordPresence({ type: actor.type, id: actor.id, name: actor.name, officeId, branchId: actor.branchId });
+      res.json({ ok: true });
+    } catch (error) {
+      sendError(res, error, "Heartbeat failed");
+    }
+  });
+
+  // People work can be assigned to (any Hub user of the store may read this).
+  app.get("/api/hub-staff/assignees", isAuthenticated, async (req: any, res) => {
+    try {
+      const office = await storage.getOfficeByUserId(req.user.id);
+      if (!office) return res.status(404).json({ message: "XGoo organization was not found" });
+      await ensureHubStaffTables();
+      const isCommand = req.staffRole === "super_admin";
+      const branchId = isCommand
+        ? (typeof req.query.branchId === "string" && req.query.branchId) || null
+        : req.staffMember?.branchId || null;
+      if (!isCommand && !branchId) return res.json({ staff: [], partners: [] });
+      const staffRows = await db
+        .select()
+        .from(hubStaffProfiles)
+        .where(
+          branchId
+            ? and(eq(hubStaffProfiles.officeId, office.id), eq(hubStaffProfiles.branchId, branchId), eq(hubStaffProfiles.status, "active"))
+            : and(eq(hubStaffProfiles.officeId, office.id), eq(hubStaffProfiles.status, "active")),
+        )
+        .orderBy(hubStaffProfiles.name);
+      const partnerRows = await db
+        .select({ id: pickupPartners.id, name: pickupPartners.name, branchId: pickupPartners.branchId, status: pickupPartners.status })
+        .from(pickupPartners)
+        .where(eq(pickupPartners.officeId, office.id));
+      res.json({
+        staff: staffRows.map((p) => ({
+          type: "staff",
+          id: p.id,
+          name: p.name,
+          role: hubRoleLabel(p.role),
+          branchId: p.branchId,
+        })),
+        partners: partnerRows
+          .filter((p) => p.status === "active" && (!branchId || !p.branchId || p.branchId === branchId))
+          .map((p) => ({ type: "pickup_partner", id: p.id, name: p.name, role: "Pickup partner", branchId: p.branchId })),
+      });
+    } catch (error) {
+      sendError(res, error, "Could not load staff");
+    }
+  });
+
+  // One person's work: hours, sign-in/off, enquiries, shipments, packing, km — per day.
+  app.get("/api/hub-staff/performance", isAuthenticated, async (req: any, res) => {
+    try {
+      const actorType = String(req.query.actorType || "staff");
+      const actorId = String(req.query.actorId || "");
+      if (!actorId) return res.status(400).json({ message: "Choose a person" });
+      const { from, to } = parseRange(req.query);
+      const actor = req.hubActor as HubActor | undefined;
+      const isSelf = actor?.id === actorId;
+      let officeId: string;
+      if (isSelf && actor?.officeId) {
+        officeId = actor.officeId;
+      } else {
+        // Admins only: Command, or the store admin of that person's store.
+        let branchId: string | undefined = typeof req.query.branchId === "string" ? req.query.branchId : undefined;
+        if (!branchId && actorType === "staff") {
+          const [p] = await db.select().from(hubStaffProfiles).where(eq(hubStaffProfiles.id, actorId));
+          branchId = p?.branchId;
+        }
+        if (!branchId && actorType === "pickup_partner") {
+          const [p] = await db.select().from(pickupPartners).where(eq(pickupPartners.id, actorId));
+          branchId = p?.branchId || undefined;
+        }
+        const ctx = await requireStaffAdmin(req, res, branchId);
+        if (!ctx) return;
+        officeId = ctx.officeId;
+      }
+      res.json(await staffPerformance({ officeId, actorType, actorId, from, to }));
+    } catch (error) {
+      sendError(res, error, "Could not load performance");
+    }
+  });
+
+  app.get("/api/hub-staff/team-performance", isAuthenticated, async (req: any, res) => {
+    try {
+      const ctx = await requireStaffAdmin(req, res, req.query.branchId as string | undefined);
+      if (!ctx) return;
+      const { from, to } = parseRange(req.query);
+      await ensureHubStaffTables();
+      const staffRows = await db
+        .select()
+        .from(hubStaffProfiles)
+        .where(and(eq(hubStaffProfiles.officeId, ctx.officeId), eq(hubStaffProfiles.branchId, ctx.branchId)))
+        .orderBy(hubStaffProfiles.name);
+      const partnerRows = await db
+        .select({ id: pickupPartners.id, name: pickupPartners.name, branchId: pickupPartners.branchId, status: pickupPartners.status })
+        .from(pickupPartners)
+        .where(eq(pickupPartners.officeId, ctx.officeId));
+      const people = [
+        ...staffRows
+          .filter((p) => p.status === "active")
+          .map((p) => ({ actorType: "staff", actorId: p.id, name: p.name, role: hubRoleLabel(p.role) })),
+        ...partnerRows
+          .filter((p) => p.status === "active" && (!p.branchId || p.branchId === ctx.branchId))
+          .map((p) => ({ actorType: "pickup_partner", actorId: p.id, name: p.name, role: "Pickup partner" })),
+      ];
+      const depts = await departmentsFor(ctx.officeId);
+      const team = await teamPerformance({ officeId: ctx.officeId, people, from, to });
+      res.json({
+        today: dayKey(new Date()),
+        people: team.map((p) => ({ ...p, departments: depts.get(`${p.actorType}:${p.actorId}`) || [] })),
+        catalog: { departments: DEPARTMENTS },
+      });
+    } catch (error) {
+      sendError(res, error, "Could not load team performance");
+    }
+  });
+
+  /* -------------------- My work (any signed-in person) -------------------- */
+
+  async function meActor(req: any, res: Response): Promise<Actor | null> {
+    const actor = req.hubActor as HubActor | undefined;
+    if (!actor?.id) {
+      res.status(400).json({ message: "Sign in to your staff profile first." });
+      return null;
+    }
+    const officeId = actor.officeId || (await storage.getOfficeByUserId(req.user.id))?.id;
+    if (!officeId) {
+      res.status(404).json({ message: "XGoo organization was not found" });
+      return null;
+    }
+    return { type: actor.type, id: actor.id, name: actor.name, officeId, branchId: actor.branchId };
+  }
+
+  app.get("/api/hub-staff/me/work", isAuthenticated, async (req: any, res) => {
+    try {
+      const me = await meActor(req, res);
+      if (!me) return;
+      const today = dayKey(new Date());
+      const [departments, tasks, done, leaves, todayAtt, activity] = await Promise.all([
+        getDepartments(me.type, me.id),
+        listTasks({ officeId: me.officeId, staffId: me.id, status: "open" }),
+        listTasks({ officeId: me.officeId, staffId: me.id, status: "done", limit: 20 }),
+        listLeave({ officeId: me.officeId, actorType: me.type, actorId: me.id, limit: 30 }),
+        attendanceFor(me.type, me.id, today, today),
+        listHubActivity({ officeId: me.officeId, actorId: me.id, actorType: me.type, since: new Date(`${today}T00:00:00+05:30`), limit: 100 }),
+      ]);
+      res.json({
+        me: { type: me.type, id: me.id, name: me.name },
+        departments,
+        today: todayAtt[0],
+        tasks,
+        doneTasks: done,
+        leaves: leaves.map((l) => ({ ...l, days: leaveDays(l) })),
+        activityToday: activity,
+        catalog: { departments: DEPARTMENTS, leaveTypes: LEAVE_TYPES },
+      });
+    } catch (error) {
+      sendError(res, error, "Could not load your work");
+    }
+  });
+
+  app.get("/api/hub-staff/me/attendance", isAuthenticated, async (req: any, res) => {
+    try {
+      const me = await meActor(req, res);
+      if (!me) return;
+      const { from, to } = monthBounds(req.query.month);
+      const days = await attendanceFor(me.type, me.id, from, to);
+      res.json({ from, to, days, summary: summarizeAttendance(days) });
+    } catch (error) {
+      sendError(res, error, "Could not load attendance");
+    }
+  });
+
+  app.post("/api/hub-staff/me/clock", isAuthenticated, async (req: any, res) => {
+    try {
+      const me = await meActor(req, res);
+      if (!me) return;
+      const body = z.object({ kind: z.enum(["in", "out"]), note: z.string().trim().max(300).optional() }).parse(req.body || {});
+      await clock(me, body.kind, body.note);
+      await recordPresence({ type: me.type, id: me.id, name: me.name, officeId: me.officeId, branchId: me.branchId });
+      void recordHubActivity({
+        officeId: me.officeId,
+        branchId: me.branchId,
+        actorType: me.type as any,
+        actorId: me.id,
+        actorName: me.name,
+        accountUserId: req.user.id,
+        action: body.kind === "in" ? "attendance.start_day" : "attendance.end_day",
+        entityType: "attendance",
+        entityId: me.id,
+        summary: body.kind === "in" ? "Started the work day" : "Ended the work day",
+      }).catch(() => undefined);
+      const today = dayKey(new Date());
+      res.json((await attendanceFor(me.type, me.id, today, today))[0]);
+    } catch (error) {
+      sendError(res, error, "Could not record attendance");
+    }
+  });
+
+  app.post("/api/hub-staff/me/leave", isAuthenticated, async (req: any, res) => {
+    try {
+      const me = await meActor(req, res);
+      if (!me) return;
+      const body = z.object({
+        leaveType: z.enum(Object.keys(LEAVE_TYPES) as [string, ...string[]]),
+        fromDate: dateStr,
+        toDate: dateStr,
+        halfDay: z.boolean().default(false),
+        reason: z.string().trim().max(1000).nullable().optional(),
+      }).parse(req.body || {});
+      const leave = await requestLeave(me, {
+        leaveType: body.leaveType,
+        fromDate: body.fromDate,
+        toDate: body.halfDay ? body.fromDate : body.toDate,
+        halfDay: body.halfDay,
+        reason: body.reason || null,
+      });
+      void recordHubActivity({
+        officeId: me.officeId,
+        branchId: me.branchId,
+        actorType: me.type as any,
+        actorId: me.id,
+        actorName: me.name,
+        accountUserId: req.user.id,
+        action: "leave.request",
+        entityType: "leave",
+        entityId: leave.id,
+        summary: `Requested ${LEAVE_TYPES[body.leaveType as keyof typeof LEAVE_TYPES].toLowerCase()} ${leave.from_date}${leave.to_date !== leave.from_date ? ` to ${leave.to_date}` : ""}`,
+      }).catch(() => undefined);
+      res.json(leave);
+    } catch (error) {
+      sendError(res, error, "Could not request leave");
+    }
+  });
+
+  app.post("/api/hub-staff/me/leave/:id/cancel", isAuthenticated, async (req: any, res) => {
+    try {
+      const me = await meActor(req, res);
+      if (!me) return;
+      const leave = await getLeave(me.officeId, req.params.id);
+      if (!leave || leave.actor_id !== me.id) return res.status(404).json({ message: "Leave request not found" });
+      if (leave.status !== "pending" && !(leave.status === "approved" && leave.from_date > dayKey(new Date()))) {
+        return res.status(400).json({ message: "Only pending or future leave can be cancelled." });
+      }
+      res.json(await setLeaveStatus(leave.id, "cancelled", me.name));
+    } catch (error) {
+      sendError(res, error, "Could not cancel");
+    }
+  });
+
+  // Staff update their own tasks (start / done / note).
+  app.patch("/api/hub-staff/me/tasks/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const me = await meActor(req, res);
+      if (!me) return;
+      const body = z.object({
+        status: z.enum(["assigned", "in_progress", "done"]),
+        note: z.string().trim().max(1000).optional(),
+      }).parse(req.body || {});
+      const task = await getTask(me.officeId, req.params.id);
+      if (!task || task.staff_id !== me.id) return res.status(404).json({ message: "Task not found" });
+      await setTaskProgress(task.id, body.status, { id: me.id, name: me.name }, body.note);
+      if (body.status === "done") {
+        const t = task as any;
+        void recordHubActivity({
+          officeId: me.officeId,
+          branchId: me.branchId,
+          actorType: me.type as any,
+          actorId: me.id,
+          actorName: me.name,
+          accountUserId: req.user.id,
+          action: "task.done",
+          entityType: task.entity_type === "shipment" ? "shipment" : "staff_task",
+          entityId: task.entity_type === "shipment" ? task.entity_id : task.id,
+          entityLabel: task.entity_label,
+          summary: `Finished task: ${t.title || task.task}${task.entity_type === "shipment" ? ` (${task.entity_label})` : ""}`,
+        }).catch(() => undefined);
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      sendError(res, error, "Could not update the task");
+    }
+  });
+
+  /* ----------------------- Admin: tasks, attendance, leave ----------------------- */
+
+  async function personInStore(ctx: { officeId: string; branchId: string }, type: string, id: string) {
+    if (type === "pickup_partner") {
+      const [p] = await db.select().from(pickupPartners).where(eq(pickupPartners.id, id));
+      if (!p || p.officeId !== ctx.officeId || (p.branchId && p.branchId !== ctx.branchId)) return null;
+      return { type, id: p.id, name: p.name };
+    }
+    const [p] = await db.select().from(hubStaffProfiles).where(eq(hubStaffProfiles.id, id));
+    if (!p || p.officeId !== ctx.officeId || p.branchId !== ctx.branchId) return null;
+    return { type: "staff", id: p.id, name: p.name };
+  }
+
+  async function storePeople(ctx: { officeId: string; branchId: string }) {
+    await ensureHubStaffTables();
+    const staffRows = await db
+      .select()
+      .from(hubStaffProfiles)
+      .where(and(eq(hubStaffProfiles.officeId, ctx.officeId), eq(hubStaffProfiles.branchId, ctx.branchId)))
+      .orderBy(hubStaffProfiles.name);
+    const partnerRows = await db
+      .select({ id: pickupPartners.id, name: pickupPartners.name, branchId: pickupPartners.branchId, status: pickupPartners.status })
+      .from(pickupPartners)
+      .where(eq(pickupPartners.officeId, ctx.officeId));
+    return [
+      ...staffRows
+        .filter((p) => p.status === "active")
+        .map((p) => ({ actorType: "staff", actorId: p.id, name: p.name, role: hubRoleLabel(p.role, p.roleTitle) })),
+      ...partnerRows
+        .filter((p) => p.status === "active" && (!p.branchId || p.branchId === ctx.branchId))
+        .map((p) => ({ actorType: "pickup_partner", actorId: p.id, name: p.name, role: "Pickup partner" })),
+    ];
+  }
+
+  app.get("/api/hub-staff/tasks", isAuthenticated, async (req: any, res) => {
+    try {
+      const ctx = await requireStaffAdmin(req, res, req.query.branchId as string | undefined);
+      if (!ctx) return;
+      const status = ["open", "done", "all"].includes(String(req.query.status)) ? (String(req.query.status) as any) : "open";
+      res.json(
+        await listTasks({
+          officeId: ctx.officeId,
+          branchId: ctx.branchId,
+          status,
+          staffId: typeof req.query.staffId === "string" && req.query.staffId ? req.query.staffId : null,
+          department: typeof req.query.department === "string" && req.query.department ? req.query.department : null,
+        }),
+      );
+    } catch (error) {
+      sendError(res, error, "Could not load tasks");
+    }
+  });
+
+  app.post("/api/hub-staff/tasks", isAuthenticated, async (req: any, res) => {
+    try {
+      const body = z.object({
+        branchId: z.string().optional(),
+        title: z.string().trim().min(2, "Describe the task").max(200),
+        department: z.enum(Object.keys(DEPARTMENTS) as [string, ...string[]]).nullable().optional(),
+        dueDate: dateStr.nullable().optional(),
+        priority: z.enum(["low", "normal", "high"]).default("normal"),
+        notes: z.string().trim().max(1000).nullable().optional(),
+        staffType: z.enum(["staff", "pickup_partner"]).default("staff"),
+        staffId: z.string().nullable().optional(),
+      }).parse(req.body || {});
+      const ctx = await requireStaffAdmin(req, res, body.branchId);
+      if (!ctx) return;
+      const person = body.staffId ? await personInStore(ctx, body.staffType, body.staffId) : null;
+      if (body.staffId && !person) return res.status(400).json({ message: "Pick someone from this store" });
+      const actor = req.hubActor as HubActor | undefined;
+      res.json(
+        await createGeneralTask({
+          officeId: ctx.officeId,
+          branchId: ctx.branchId,
+          title: body.title,
+          department: body.department || null,
+          dueDate: body.dueDate || null,
+          priority: body.priority,
+          notes: body.notes || null,
+          staff: person,
+          assignedByName: actor?.name || "Admin",
+        }),
+      );
+    } catch (error) {
+      sendError(res, error, "Could not create the task");
+    }
+  });
+
+  app.patch("/api/hub-staff/tasks/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const body = z.object({
+        branchId: z.string().optional(),
+        status: z.enum(["assigned", "in_progress", "done", "cancelled"]).optional(),
+        staffType: z.enum(["staff", "pickup_partner"]).optional(),
+        staffId: z.string().nullable().optional(),
+      }).parse(req.body || {});
+      const ctx = await requireStaffAdmin(req, res, body.branchId);
+      if (!ctx) return;
+      const task = await getTask(ctx.officeId, req.params.id);
+      if (!task || (task.branch_id && task.branch_id !== ctx.branchId)) return res.status(404).json({ message: "Task not found" });
+      if (body.staffId !== undefined) {
+        const person = body.staffId ? await personInStore(ctx, body.staffType || task.staff_type, body.staffId) : null;
+        if (body.staffId && !person) return res.status(400).json({ message: "Pick someone from this store" });
+        await updateTask(task.id, { staff: { type: person?.type || task.staff_type, id: person?.id || null, name: person?.name || null } });
+      }
+      if (body.status) {
+        // An admin ticking it off credits the person it's assigned to.
+        const credit = task.staff_id ? { id: task.staff_id, name: task.staff_name || "Staff" } : { id: null, name: (req.hubActor as HubActor)?.name || "Admin" };
+        await setTaskProgress(task.id, body.status, credit);
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      sendError(res, error, "Could not update the task");
+    }
+  });
+
+  app.delete("/api/hub-staff/tasks/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const ctx = await requireStaffAdmin(req, res, req.query.branchId as string | undefined);
+      if (!ctx) return;
+      const task = await getTask(ctx.officeId, req.params.id);
+      if (!task || (task.branch_id && task.branch_id !== ctx.branchId)) return res.status(404).json({ message: "Task not found" });
+      await deleteTask(task.id);
+      res.json({ deleted: true });
+    } catch (error) {
+      sendError(res, error, "Could not delete the task");
+    }
+  });
+
+  app.put("/api/hub-staff/departments", isAuthenticated, async (req: any, res) => {
+    try {
+      const body = z.object({
+        branchId: z.string().optional(),
+        actorType: z.enum(["staff", "pickup_partner"]),
+        actorId: z.string().min(1),
+        departments: z.array(z.string()).max(12),
+      }).parse(req.body || {});
+      const ctx = await requireStaffAdmin(req, res, body.branchId);
+      if (!ctx) return;
+      const person = await personInStore(ctx, body.actorType, body.actorId);
+      if (!person) return res.status(404).json({ message: "Person not found in this store" });
+      res.json({ departments: await setDepartments(ctx.officeId, body.actorType, body.actorId, body.departments) });
+    } catch (error) {
+      sendError(res, error, "Could not save departments");
+    }
+  });
+
+  app.get("/api/hub-staff/attendance", isAuthenticated, async (req: any, res) => {
+    try {
+      const ctx = await requireStaffAdmin(req, res, req.query.branchId as string | undefined);
+      if (!ctx) return;
+      const { from, to } = monthBounds(req.query.month);
+      const people = await storePeople(ctx);
+      const depts = await departmentsFor(ctx.officeId);
+      const rows = [];
+      for (const p of people) {
+        const days = await attendanceFor(p.actorType, p.actorId, from, to);
+        rows.push({ ...p, departments: depts.get(`${p.actorType}:${p.actorId}`) || [], days, summary: summarizeAttendance(days) });
+      }
+      res.json({ from, to, today: dayKey(new Date()), people: rows, catalog: { departments: DEPARTMENTS, leaveTypes: LEAVE_TYPES } });
+    } catch (error) {
+      sendError(res, error, "Could not load attendance");
+    }
+  });
+
+  app.get("/api/hub-staff/leave", isAuthenticated, async (req: any, res) => {
+    try {
+      const ctx = await requireStaffAdmin(req, res, req.query.branchId as string | undefined);
+      if (!ctx) return;
+      const status = typeof req.query.status === "string" && req.query.status !== "all" ? req.query.status : null;
+      const rows = await listLeave({ officeId: ctx.officeId, branchId: ctx.branchId, status });
+      res.json(rows.map((l) => ({ ...l, days: leaveDays(l) })));
+    } catch (error) {
+      sendError(res, error, "Could not load leave requests");
+    }
+  });
+
+  app.post("/api/hub-staff/leave/:id/review", isAuthenticated, async (req: any, res) => {
+    try {
+      const body = z.object({
+        branchId: z.string().optional(),
+        status: z.enum(["approved", "rejected"]),
+        note: z.string().trim().max(500).optional(),
+      }).parse(req.body || {});
+      const ctx = await requireStaffAdmin(req, res, body.branchId);
+      if (!ctx) return;
+      const leave = await getLeave(ctx.officeId, req.params.id);
+      if (!leave || (leave.branch_id && leave.branch_id !== ctx.branchId)) return res.status(404).json({ message: "Leave request not found" });
+      const actor = req.hubActor as HubActor | undefined;
+      res.json(await setLeaveStatus(leave.id, body.status, actor?.name || "Admin", body.note));
+    } catch (error) {
+      sendError(res, error, "Could not review the leave request");
     }
   });
 

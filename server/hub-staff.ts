@@ -471,6 +471,10 @@ const RESOURCE_LABELS: Record<string, [string, string]> = {
   whatsapp: ["whatsapp", "WhatsApp"],
   integrations: ["integration", "integration"],
   "demo-data": ["demo_data", "demo data"],
+  "staff-tasks": ["staff_task", "shipment task"],
+  "hub-staff/tasks": ["staff_task", "task"],
+  "hub-staff/leave": ["leave", "leave request"],
+  "hub-staff/departments": ["staff_profile", "staff departments"],
 };
 
 function looksLikeId(segment: string | undefined) {

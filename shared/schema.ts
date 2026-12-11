@@ -779,6 +779,17 @@ export const bookingRequests = pgTable("booking_requests", {
   // Status
   status: varchar("status", { length: 20 }).notNull().default("pending"), // pending, reviewed, approved, rejected, converted
   notes: text("notes"),
+  // Follow-up after the call (Enquiries page)
+  staffNotes: text("staff_notes"),
+  agreedPrice: decimal("agreed_price", { precision: 12, scale: 2 }),
+  neededBy: varchar("needed_by", { length: 60 }),
+  confirmationStatus: varchar("confirmation_status", { length: 20 }),
+  confirmationSentAt: timestamp("confirmation_sent_at"),
+  confirmationError: text("confirmation_error"),
+  // Staff member responsible for following up this enquiry
+  assignedStaffId: varchar("assigned_staff_id"),
+  assignedStaffName: varchar("assigned_staff_name", { length: 160 }),
+  assignedAt: timestamp("assigned_at"),
   convertedShipmentId: varchar("converted_shipment_id").references(() => shipments.id),
   isDemo: boolean("is_demo").default(false),
   

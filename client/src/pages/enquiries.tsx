@@ -2,6 +2,8 @@ import { EmptyState, PageHeader, PageShell, StatTile } from "@/components/layout
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useStaffAccess } from "@/hooks/use-staff-access";
+import { useHubStaff } from "@/hooks/use-hub-staff";
+import { ConfirmationBadge, EnquiryFollowUp } from "@/components/enquiries/EnquiryFollowUp";
 import type { Branch } from "@shared/schema";
 import { useLocation, useSearch } from "wouter";
 import { format, formatDistanceToNowStrict } from "date-fns";
@@ -33,6 +35,7 @@ import {
   XCircle,
   Store,
   Megaphone,
+  UserCheck,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -250,6 +253,17 @@ function joinAddress(parts: Array<string | null | undefined>) {
   return parts.filter((part) => part && String(part).trim()).join(", ");
 }
 
+type Assignee = { type: string; id: string; name: string; role?: string | null; branchId?: string | null };
+
+function AssigneeLine({ name }: { name?: string | null }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs", name ? "text-foreground/80" : "text-muted-foreground")}>
+      <UserCheck className="h-3 w-3" />
+      {name || "Unassigned"}
+    </span>
+  );
+}
+
 function StatusBadge({ status }: { status: string }) {
   return (
     <span
@@ -287,6 +301,8 @@ export default function EnquiriesPage() {
   const [statusFilter, setStatusFilter] = useState<EnquiryStatus | "all">("all");
   const [channelFilter, setChannelFilter] = useState<EnquiryChannel | "all">("all");
   const [hubFilter, setHubFilter] = useState<string>("all");
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
+  const { active: activeStaff } = useHubStaff();
   const { isCommandWorkspace } = useStaffAccess();
   const [dateFilter, setDateFilter] = useState<DateFilterValue>(() => defaultDateFilter());
   const [selectedRequest, setSelectedRequest] = useState<EnquiryRow | null>(null);
@@ -313,6 +329,10 @@ export default function EnquiriesPage() {
     enabled: isCommandWorkspace,
   });
   const hubNames = useMemo(() => new Map(hubs.map((hub) => [hub.id, hub.name])), [hubs]);
+  const { data: assigneeData } = useQuery<{ staff: Assignee[]; partners: Assignee[] }>({
+    queryKey: ["/api/hub-staff/assignees"],
+  });
+  const staffAssignees = assigneeData?.staff || [];
 
   const { data: bookingRequests, isLoading, isFetching, refetch } = useQuery<EnquiryRow[]>({
     queryKey: ["/api/booking-requests"],
@@ -342,7 +362,8 @@ export default function EnquiriesPage() {
       next.pickupJob?.partnerId !== selectedRequest.pickupJob?.partnerId ||
       next.pickupJob?.status !== selectedRequest.pickupJob?.status ||
       next.quotation?.status !== selectedRequest.quotation?.status ||
-      next.quotation?.totalAmount !== selectedRequest.quotation?.totalAmount
+      next.quotation?.totalAmount !== selectedRequest.quotation?.totalAmount ||
+      next.confirmationStatus !== selectedRequest.confirmationStatus
     ) {
       setSelectedRequest(next);
     }
@@ -473,6 +494,29 @@ export default function EnquiriesPage() {
       toast({ title: "Could not move enquiries", description: error.message, variant: "destructive" }),
   });
 
+  const assignStaffMutation = useMutation({
+    mutationFn: async ({ ids, staffId }: { ids: string[]; staffId: string | null }) => {
+      const res = await apiRequest("POST", "/api/booking-requests/assign-staff", { ids, staffId });
+      return (await res.json()) as { updated: number; name: string | null };
+    },
+    onSuccess: (result, variables) => {
+      invalidate();
+      if (variables.ids.length > 1) setSelectedIds(new Set());
+      setSelectedRequest((prev) =>
+        prev && variables.ids.includes(prev.id)
+          ? { ...prev, assignedStaffId: variables.staffId, assignedStaffName: result.name, assignedAt: variables.staffId ? new Date() : null }
+          : prev,
+      );
+      toast({
+        title: result.name
+          ? `Assigned ${result.updated} enquir${result.updated === 1 ? "y" : "ies"} to ${result.name}`
+          : `Unassigned ${result.updated} enquir${result.updated === 1 ? "y" : "ies"}`,
+      });
+    },
+    onError: (error: Error) =>
+      toast({ title: "Could not assign", description: error.message, variant: "destructive" }),
+  });
+
   const syncMetaMutation = useMutation({
     mutationFn: async () => {
       // Lead sheet first (the team's tracker), then Meta directly if a Page is connected.
@@ -539,9 +583,22 @@ export default function EnquiriesPage() {
         !isCommandWorkspace ||
         hubFilter === "all" ||
         (hubFilter === "none" ? !request.branchId : request.branchId === hubFilter);
-      return matchesSearch && matchesChannel && matchesHub && matchesDateFilter(dateFilter, request.createdAt);
+      const matchesAssignee =
+        assigneeFilter === "all" ||
+        (assigneeFilter === "none"
+          ? !request.assignedStaffId
+          : assigneeFilter === "mine"
+            ? Boolean(activeStaff?.id) && request.assignedStaffId === activeStaff?.id
+            : request.assignedStaffId === assigneeFilter);
+      return (
+        matchesSearch &&
+        matchesChannel &&
+        matchesHub &&
+        matchesAssignee &&
+        matchesDateFilter(dateFilter, request.createdAt)
+      );
     });
-  }, [enquiryRows, search, channelFilter, hubFilter, isCommandWorkspace, dateFilter]);
+  }, [enquiryRows, search, channelFilter, hubFilter, assigneeFilter, activeStaff?.id, isCommandWorkspace, dateFilter]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -562,6 +619,7 @@ export default function EnquiriesPage() {
     statusFilter !== "all" ||
     channelFilter !== "all" ||
     (isCommandWorkspace && hubFilter !== "all") ||
+    assigneeFilter !== "all" ||
     dateFilter.preset !== "all";
 
   const clearFilters = () => {
@@ -569,6 +627,7 @@ export default function EnquiriesPage() {
     setStatusFilter("all");
     setChannelFilter("all");
     setHubFilter("all");
+    setAssigneeFilter("all");
     setDateFilter(defaultDateFilter());
   };
 
@@ -596,7 +655,11 @@ export default function EnquiriesPage() {
     });
 
   const bulkBusy =
-    bulkStatusMutation.isPending || bulkAssignMutation.isPending || moveHubMutation.isPending || deleteMutation.isPending;
+    bulkStatusMutation.isPending ||
+    bulkAssignMutation.isPending ||
+    moveHubMutation.isPending ||
+    assignStaffMutation.isPending ||
+    deleteMutation.isPending;
   const bulkAssignableIds = selectedRows.filter(canAssign).map((row) => row.id);
   // Partners usable for every selected enquiry (store-matched).
   const bulkPartners = pickupPartners.filter(
@@ -729,6 +792,23 @@ export default function EnquiriesPage() {
                 </SelectContent>
               </Select>
             ) : null}
+            {staffAssignees.length || activeStaff ? (
+              <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+                <SelectTrigger className="w-full sm:w-[170px]" data-testid="select-assignee-filter">
+                  <SelectValue placeholder="Assigned to" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Anyone</SelectItem>
+                  {activeStaff ? <SelectItem value="mine">Assigned to me</SelectItem> : null}
+                  <SelectItem value="none">Not assigned</SelectItem>
+                  {staffAssignees.map((person) => (
+                    <SelectItem key={person.id} value={person.id}>
+                      {person.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
             {hasFilters ? (
               <Button
                 type="button"
@@ -828,6 +908,33 @@ export default function EnquiriesPage() {
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
+            {staffAssignees.length ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" className="bg-card" disabled={bulkBusy} data-testid="button-bulk-assign-staff">
+                    {assignStaffMutation.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <UserCheck className="mr-1.5 h-4 w-4" />}
+                    Assign to staff
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+                  <DropdownMenuLabel>Who follows up {selectedIds.size} enquir{selectedIds.size === 1 ? "y" : "ies"}?</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {staffAssignees.map((person) => (
+                    <DropdownMenuItem
+                      key={person.id}
+                      onClick={() => assignStaffMutation.mutate({ ids: Array.from(selectedIds), staffId: person.id })}
+                    >
+                      {person.name}
+                      <span className="ml-auto pl-3 text-xs text-muted-foreground">{person.role}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => assignStaffMutation.mutate({ ids: Array.from(selectedIds), staffId: null })}>
+                    Remove assignment
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
             {isCommandWorkspace ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -930,6 +1037,7 @@ export default function EnquiriesPage() {
                             <p className="text-xs text-muted-foreground">
                               {enquirySourceLabel(request)}
                               {isCommandWorkspace ? ` · ${request.branchId ? hubNames.get(request.branchId) || "Hub" : "No Hub yet"}` : ""}
+                              {request.assignedStaffName ? ` · ${request.assignedStaffName}` : ""}
                               {" · "}
                               {received.secondary || received.primary}
                             </p>
@@ -1055,7 +1163,11 @@ export default function EnquiriesPage() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <StatusBadge status={request.status} />
+                            <div className="flex flex-col items-start gap-1">
+                              <StatusBadge status={request.status} />
+                              <ConfirmationBadge status={request.confirmationStatus} />
+                              <AssigneeLine name={request.assignedStaffName} />
+                            </div>
                           </TableCell>
                           <TableCell className="hidden lg:table-cell">
                             {request.pickupJob ? (
@@ -1168,6 +1280,14 @@ export default function EnquiriesPage() {
         onReject={handleReject}
         statusPending={updateStatusMutation.isPending}
         onDelete={(id) => setPendingDeleteIds([id])}
+        assignees={staffAssignees}
+        onAssignStaff={(staffId) =>
+          selectedRequest && assignStaffMutation.mutate({ ids: [selectedRequest.id], staffId })
+        }
+        assigningStaff={assignStaffMutation.isPending}
+        onUpdated={(next) =>
+          setSelectedRequest((prev) => (prev && prev.id === next.id ? { ...prev, ...next } : prev))
+        }
       />
 
       <AlertDialog open={pendingDeleteIds !== null} onOpenChange={(open) => !open && setPendingDeleteIds(null)}>
@@ -1211,6 +1331,35 @@ export default function EnquiriesPage() {
 /* -------------------------------------------------------------------------- */
 /* Details panel                                                               */
 /* -------------------------------------------------------------------------- */
+
+type ActivityEntry = { id: string; actorName: string; summary: string; createdAt: string };
+
+/** Who did what on this enquiry (from the Hub activity log). */
+function EnquiryHistory({ requestId }: { requestId: string }) {
+  const { data = [], isLoading } = useQuery<ActivityEntry[]>({
+    queryKey: [`/api/hub-staff/activity?entityId=${encodeURIComponent(requestId)}&limit=30`],
+    staleTime: 10_000,
+  });
+  if (isLoading || data.length === 0) return null;
+  return (
+    <DetailSection icon={Clock} title="History">
+      <ol className="space-y-2.5">
+        {data.map((entry) => (
+          <li key={entry.id} className="flex gap-3 text-sm">
+            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary/60" />
+            <div className="min-w-0">
+              <p className="truncate">
+                <span className="font-medium">{entry.actorName}</span>
+                <span className="text-muted-foreground"> · {entry.summary}</span>
+              </p>
+              <p className="text-xs text-muted-foreground">{format(new Date(entry.createdAt), "d MMM yyyy, h:mm a")}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </DetailSection>
+  );
+}
 
 function DetailSection({
   icon: Icon,
@@ -1298,6 +1447,10 @@ function EnquiryDetailsSheet({
   onReject,
   statusPending,
   onDelete,
+  onUpdated,
+  assignees,
+  onAssignStaff,
+  assigningStaff,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -1309,6 +1462,10 @@ function EnquiryDetailsSheet({
   onReject: (request: EnquiryRow) => void;
   statusPending: boolean;
   onDelete: (id: string) => void;
+  onUpdated: (next: BookingRequest) => void;
+  assignees: Assignee[];
+  onAssignStaff: (staffId: string | null) => void;
+  assigningStaff: boolean;
 }) {
   const received = receivedLabel(request?.createdAt);
   const dims = request
@@ -1328,6 +1485,7 @@ function EnquiryDetailsSheet({
               <div className="flex flex-wrap items-center gap-2 pr-8">
                 <StatusBadge status={request.status} />
                 <ChannelBadge request={request} />
+                <ConfirmationBadge status={request.confirmationStatus} />
                 <Badge variant="secondary" className="font-normal">
                   {request.shipmentType === "international" ? "International" : "Domestic"}
                   {request.shipmentType === "international" && request.destinationCountry
@@ -1349,6 +1507,45 @@ function EnquiryDetailsSheet({
             </SheetHeader>
 
             <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="flex flex-col gap-2 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 text-sm font-semibold">
+                    <UserCheck className="h-4 w-4 text-primary" />
+                    Assigned to
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {request.assignedStaffName && request.assignedAt
+                      ? `${request.assignedStaffName} since ${format(new Date(request.assignedAt), "d MMM, h:mm a")}`
+                      : "The staff member responsible for following up this enquiry."}
+                  </p>
+                </div>
+                <Select
+                  value={request.assignedStaffId || "none"}
+                  onValueChange={(value) => onAssignStaff(value === "none" ? null : value)}
+                  disabled={assigningStaff}
+                >
+                  <SelectTrigger className="w-full sm:w-56" data-testid="select-enquiry-assignee">
+                    <SelectValue placeholder="Choose staff" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not assigned</SelectItem>
+                    {request.assignedStaffId && !assignees.some((a) => a.id === request.assignedStaffId) ? (
+                      <SelectItem value={request.assignedStaffId}>{request.assignedStaffName || "Staff"}</SelectItem>
+                    ) : null}
+                    {assignees.map((person) => (
+                      <SelectItem key={person.id} value={person.id}>
+                        {person.name}
+                        {person.role ? ` · ${person.role}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <EnquiryFollowUp request={request} onUpdated={onUpdated} />
+
+              <EnquiryHistory requestId={request.id} />
+
               <DetailSection icon={UserRound} title="Sender & receiver">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <PartyCard
@@ -1511,7 +1708,7 @@ function EnquiryDetailsSheet({
               ) : null}
 
               {request.notes ? (
-                <DetailSection icon={StickyNote} title="Notes">
+                <DetailSection icon={StickyNote} title={request.source === "meta_ads" ? "Lead details" : "Notes"}>
                   <p className="whitespace-pre-wrap text-sm">{request.notes}</p>
                 </DetailSection>
               ) : null}
@@ -1527,7 +1724,7 @@ function EnquiryDetailsSheet({
                 <Trash2 className="mr-2 h-4 w-4" />
                 Delete
               </Button>
-              {request.status === "pending" ? (
+              {["pending", "reviewed", "approved"].includes(request.status) ? (
                 <>
                   <Button variant="outline" onClick={() => onReject(request)} disabled={statusPending}>
                     {statusPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <XCircle className="mr-2 h-4 w-4" />}

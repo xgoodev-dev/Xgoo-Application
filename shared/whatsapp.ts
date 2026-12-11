@@ -42,6 +42,12 @@ export const WHATSAPP_MESSAGE_TYPES = [
       "Sent to the store's customer after they submit delivery details. Tracking is sent when Hub or Command books the shipment.",
   },
   {
+    key: "enquiry_confirmation",
+    label: "Enquiry confirmation (after call)",
+    description:
+      "Sent from an enquiry when staff press Send confirmation after the call. Body: {{1}} name, {{2}} service, {{3}} approx. weight / pieces, {{4}} pickup from, {{5}} deliver to, {{6}} agreed price, {{7}} enquiry ID. Ask the customer to reply YES to confirm.",
+  },
+  {
     key: "booking_success",
     label: "Booking Success",
     description: "Confirmation after a shipment is booked successfully.",

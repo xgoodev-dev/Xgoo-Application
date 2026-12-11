@@ -54,6 +54,7 @@ import KioskPage from "@/pages/kiosk";
 import StoresPage from "@/pages/stores";
 import ProAccountsPage from "@/pages/pro-accounts";
 import StaffPage from "@/pages/staff";
+import MyWorkPage from "@/pages/my-work";
 import CustomerPortalPage from "@/pages/customer-portal";
 import TrackPage from "@/pages/track";
 import QuoteAcceptPage from "@/pages/quote";
@@ -75,6 +76,7 @@ import {
 import { GoogleTagManager } from "@/components/analytics/GoogleTagManager";
 import { MetaPixel } from "@/components/analytics/MetaPixel";
 import { WhatsAppFloatingButton } from "@/components/marketing/WhatsAppFloatingButton";
+import { useStaffHeartbeat } from "@/hooks/use-staff-heartbeat";
 
 function QuotationsRedirect() {
   const [, setLocation] = useLocation();
@@ -130,6 +132,8 @@ function readSidebarOpen() {
 function AuthenticatedApp() {
   const { isLoading } = useStaffAccess();
   const hubStaff = useHubStaff();
+  // Sign-in / sign-off / active time per person (Staff → Performance).
+  useStaffHeartbeat(!isLoading && !hubStaff.isLoading && !hubStaff.needsPin, hubStaff.active?.id ?? null);
   // The Hub shell scrolls inside <main>; stop the page itself from showing a second scrollbar.
   useEffect(() => {
     const root = document.documentElement;
@@ -211,6 +215,7 @@ function AuthenticatedApp() {
               <Route path="/pro-accounts" component={ProAccountsPage} />
               <Route path="/referrals" component={ReferralsPage} />
               <Route path="/staff" component={StaffPage} />
+              <Route path="/my-work" component={MyWorkPage} />
               <Route path="/hub-settings" component={HubSettingsPage} />
               <Route path="/bot-assistant" component={BotAssistantPage} />
               <Route path="/settings" component={SettingsPage} />

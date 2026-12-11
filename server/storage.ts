@@ -270,6 +270,17 @@ export function ensureBookingPackageColumns() {
         ALTER TABLE shipments ADD COLUMN IF NOT EXISTS receiver_address_line2 text;
         ALTER TABLE customer_addresses ADD COLUMN IF NOT EXISTS address_line2 text;
       `);
+      await db.execute(sql`
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS staff_notes text;
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS agreed_price decimal(12, 2);
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS needed_by varchar(60);
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS confirmation_status varchar(20);
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS confirmation_sent_at timestamp;
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS confirmation_error text;
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS assigned_staff_id varchar;
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS assigned_staff_name varchar(160);
+        ALTER TABLE booking_requests ADD COLUMN IF NOT EXISTS assigned_at timestamp;
+      `);
     });
   }
   return bookingPackageColumnsReady;

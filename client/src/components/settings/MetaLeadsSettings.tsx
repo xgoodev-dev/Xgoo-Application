@@ -349,6 +349,8 @@ export function MetaLeadsSettings() {
                   <Label htmlFor="meta-page-id">Facebook Page ID</Label>
                   <Input
                     id="meta-page-id"
+                    name="meta-page-id"
+                    autoComplete="off"
                     value={pageId}
                     onChange={(e) => setPageId(e.target.value)}
                     placeholder="e.g. 102345678901234"
@@ -360,7 +362,10 @@ export function MetaLeadsSettings() {
                   <Input
                     id="meta-page-token"
                     type="password"
-                    autoComplete="off"
+                    name="meta-page-access-token"
+                    autoComplete="new-password"
+                    data-1p-ignore
+                    data-lpignore="true"
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
                     placeholder={data?.hasPageAccessToken ? `Saved (${data.pageAccessTokenHint}) — paste to replace` : "Paste the long-lived Page token"}
