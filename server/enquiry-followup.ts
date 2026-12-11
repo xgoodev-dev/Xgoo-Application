@@ -226,7 +226,9 @@ export async function sendEnquiryConfirmation(r: BookingRequest): Promise<Confir
 
 /** Customer replied YES on WhatsApp → mark the latest sent confirmation as confirmed. */
 export async function markEnquiryConfirmedByReply(officeId: string, fromPhone: string, text: string): Promise<boolean> {
-  if (!/^\s*(yes|yes\.|yes!|confirm|confirmed|ok|okay|haan|ha)\s*$/i.test(text)) return false;
+  // Typed replies ("yes", "ok", "haan") and the template's quick-reply button ("Yes, confirm").
+  const reply = text.replace(/[^a-zA-Z\u0900-\u097F\s]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!/^(yes|yes confirm|yes confirmed|yes please|confirm|confirmed|ok|okay|haan|ha|yes i confirm)$/.test(reply)) return false;
   const last10 = fromPhone.replace(/\D/g, "").slice(-10);
   if (last10.length < 10) return false;
   const rows = await db

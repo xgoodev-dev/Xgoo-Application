@@ -64,6 +64,7 @@ import {
   type WhatsAppDeliveryPreflightCheck,
 } from "@shared/whatsapp";
 import { WhatsAppHeaderImageUpload } from "@/components/settings/WhatsAppHeaderImageUpload";
+import { WhatsAppTemplateImages } from "@/components/settings/WhatsAppTemplateImages";
 
 const SETTINGS_QUERY_KEY = ["/api/whatsapp/settings"];
 
@@ -432,7 +433,13 @@ export function WhatsAppBusinessSync() {
     watched.publicAppBaseUrl?.trim() ||
     (typeof window !== "undefined" ? window.location.origin : "");
 
+  const perTemplateRaw = watched.templateHeaderMedia?.[effectiveTestTemplate.trim().toLowerCase()]?.trim() || "";
+  const perTemplateImageUrl = perTemplateRaw.startsWith("http")
+    ? perTemplateRaw
+    : resolvePublicObjectUrl(perTemplateRaw, publicAppBaseUrl) || "";
   const effectiveHeaderMediaUrl =
+    (testHeaderMediaPath ? resolvePublicObjectUrl(testHeaderMediaPath, publicAppBaseUrl) : "") ||
+    perTemplateImageUrl ||
     watched.defaultHeaderMediaUrl?.trim() ||
     resolvePublicObjectUrl(
       testHeaderMediaPath || watched.defaultHeaderMediaPath,
@@ -1049,6 +1056,24 @@ export function WhatsAppBusinessSync() {
                       </FormItem>
                     )}
                   />
+
+                  <div className="space-y-2 rounded-lg border p-3">
+                    <div>
+                      <p className="text-sm font-medium">Image for each template</p>
+                      <p className="text-xs text-muted-foreground">
+                        WhatsApp does not reuse the image you attached when creating a template in Meta. That one
+                        is only for review. Set the image each template should send here; templates
+                        without one use the default header image above. Press Save after changing.
+                      </p>
+                    </div>
+                    <WhatsAppTemplateImages
+                      templates={allTemplates}
+                      value={watched.templateHeaderMedia || {}}
+                      onChange={(next) => form.setValue("templateHeaderMedia", next, { shouldDirty: true })}
+                      publicBaseUrl={publicAppBaseUrl}
+                      defaultImageUrl={watched.defaultHeaderMediaUrl?.trim() || undefined}
+                    />
+                  </div>
 
                   <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100">
                     <p className="font-medium">Auto welcome on first chat, Hi, Hello, Menu</p>

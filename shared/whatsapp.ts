@@ -45,7 +45,7 @@ export const WHATSAPP_MESSAGE_TYPES = [
     key: "enquiry_confirmation",
     label: "Enquiry confirmation (after call)",
     description:
-      "Sent from an enquiry when staff press Send confirmation after the call. Body: {{1}} name, {{2}} service, {{3}} approx. weight / pieces, {{4}} pickup from, {{5}} deliver to, {{6}} agreed price, {{7}} enquiry ID. Ask the customer to reply YES to confirm.",
+      "Sent from an enquiry when staff press Send confirmation after the call. Body: {{1}} name, {{2}} service, {{3}} approx. weight / pieces, {{4}} pickup from, {{5}} deliver to, {{6}} agreed price, {{7}} enquiry ID. Add a quick-reply button \"Yes, confirm\" (or ask them to reply YES): it marks the enquiry Customer confirmed.",
   },
   {
     key: "booking_success",
@@ -175,6 +175,12 @@ export const whatsAppSettingsSchema = z.object({
   defaultHeaderMediaPath: z.string().default(""),
   /** Public HTTPS URL for template image headers — auto-set from upload or manual entry. */
   defaultHeaderMediaUrl: z.string().default(""),
+  /**
+   * Header image per template (lower-case template name → HTTPS URL or uploaded /objects path).
+   * Meta never reuses the sample image from template review, so every send must carry one;
+   * this wins over the default header image.
+   */
+  templateHeaderMedia: z.record(z.string()).default({}),
   /** Base URL Meta uses to fetch uploaded images (e.g. https://app.xgoo.in). Falls back to request host. */
   publicAppBaseUrl: z.string().default(""),
   /** Defaults for welcome_message template buttons and body {{1}}. */
@@ -616,11 +622,24 @@ export function resolveAppBaseUrl(
   );
 }
 
+export function templateHeaderMediaFor(
+  settings: Partial<Pick<WhatsAppSettings, "templateHeaderMedia" | "publicAppBaseUrl">>,
+  templateName: string,
+  baseUrl?: string,
+): string | undefined {
+  const raw = settings.templateHeaderMedia?.[templateName.trim().toLowerCase()]?.trim();
+  if (!raw) return undefined;
+  if (raw.startsWith("https://")) return raw;
+  const resolved = resolvePublicObjectUrl(raw, resolveAppBaseUrl(settings as WhatsAppSettings, baseUrl));
+  return resolved?.startsWith("http") ? resolved : undefined;
+}
+
 export function resolveMessagingHeaderMediaUrl(
   settings: Pick<
     WhatsAppSettings,
     "defaultHeaderMediaUrl" | "defaultHeaderMediaPath" | "publicAppBaseUrl"
-  >,
+  > &
+    Partial<Pick<WhatsAppSettings, "templateHeaderMedia">>,
   template: WhatsAppTemplate | undefined,
   templateName: string,
   explicitUrl?: string,
@@ -628,6 +647,9 @@ export function resolveMessagingHeaderMediaUrl(
 ): string | undefined {
   const explicit = explicitUrl?.trim();
   if (explicit?.startsWith("http")) return explicit;
+
+  const perTemplate = templateHeaderMediaFor(settings, templateName, baseUrl);
+  if (perTemplate) return perTemplate;
 
   const directUrl = settings.defaultHeaderMediaUrl?.trim();
   if (directUrl?.startsWith("https://")) return directUrl;
@@ -1087,7 +1109,8 @@ export function resolveHeaderMediaUrlForAutomation(
   settings: Pick<
     WhatsAppSettings,
     "defaultHeaderMediaUrl" | "defaultHeaderMediaPath" | "publicAppBaseUrl"
-  >,
+  > &
+    Partial<Pick<WhatsAppSettings, "templateHeaderMedia">>,
   template: WhatsAppTemplate | undefined,
   templateName = "",
 ): string | undefined {
